@@ -45,7 +45,7 @@ check("master token still works (curl/automation)", c.get("/api/admin/agents/lis
 exp = int(time.time()) - 5
 forged = f"s1.{exp}.{main._sign_admin_session(exp)}"
 check("expired session rejected", c.get("/api/admin/agents/list", headers={"x-admin-token": forged}).status_code == 401)
-check("tampered session rejected", c.get("/api/admin/agents/list", headers={"x-admin-token": tok[:-2] + "00"}).status_code == 401)
+check("tampered session rejected", c.get("/api/admin/agents/list", headers={"x-admin-token": tok[:-1] + ("0" if tok[-1] != "0" else "1")}).status_code == 401)  # always differs from the real token (the old "00" suffix matched about 1 run in 256)
 exp2 = int(time.time()) + 99999
 check("forged expiry rejected", c.get("/api/admin/agents/list", headers={"x-admin-token": f"s1.{exp2}.{'0'*64}"}).status_code == 401)
 

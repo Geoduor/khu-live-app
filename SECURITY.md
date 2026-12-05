@@ -194,6 +194,26 @@ Still open:
 
 Google Analytics and Google AdSense now load **only after the visitor taps Accept** (`src/utils/consent.js`). Before a choice, after Decline, and for browsers sending Do Not Track / Global Privacy Control, no request goes to Google. Revoking after Accept removes Google's cookies and reloads the app. AdSense also needs `REACT_APP_ADSENSE_ID` (public Publisher ID) set in Vercel; without it nothing ad-related loads. Site ownership is shown with a meta tag and `public/ads.txt` (no script, no cookies). The public pages' security policy was widened for Google's ad domains (script, frame, image and connect sources, each limited to named Google hosts); the admin, agent and shop-checkout pages carry no ads. This was tested with stubbed Google responses only: after approval, check the browser console on a real ad page for any blocked address and tell the developer.
 
+## Audit 7 (December 2026) — everything added since audit 6, attacked again
+
+Scope: the Vite build, admin redesign, cookie consent + AdSense, address-based tabs (`#/results`), the Terms / Refunds / About pages and contact email, the Hockey5s World Cup data, and a re-run of every test. **No new vulnerabilities found.**
+
+| # | Severity | What was checked (attacker's view) | Result |
+|---|---|---|---|
+| 1 | Info | **Address tricks.** `#/table/<anything>` is read from the web address. A hostile value (`<script>`, `../../`, 80 letters, `javascript:`) could try to inject markup or call a strange API path. | Safe. Only five known tab names are accepted and a league must match `[a-z0-9_-]{1,60}`; anything else opens Home. Covered by `tabHash.test.js` and a browser test. |
+| 2 | Info | **Markup injection.** Searched all pages and code for `innerHTML`, `outerHTML`, `document.write`, `eval`, `new Function`, `dangerouslySetInnerHTML`. | None used. The only hits are comments saying "never innerHTML". |
+| 3 | Info | **Secrets in the built site.** Searched the production build for keys, tokens and `.map` source maps. | None. The only matches were the words "secret key" in help text. No source maps are published. |
+| 4 | Info | **New pages.** `terms`, `refunds`, `about`, `privacy`. | Plain HTML, no scripts, no inline handlers. They sit behind the strict public security policy. External links use `rel="noopener"`. |
+| 5 | Low | **Contact email is public** (geofryoduor108@gmail.com), so it will attract spam and phishing. | Accepted. Use a separate address for the site when the new domain mailbox exists. |
+| 6 | Low | **Every `REACT_APP_*` variable set in Vercel is copied into the public site** (that is how Create React App always worked). | By design. Only put public values there (API address, GA ID, AdSense publisher ID). Never put a secret in a `REACT_APP_` variable. |
+| 7 | Info | **Tournament writes.** Hockey5s and other tournament endpoints. | Admin-only to add, edit or delete. Agents can only score an existing fixture, with team names limited to that tournament's roster; stage, date and venue are locked. |
+| 8 | Info | **Seed data.** The tournament seed is loaded with parameterised SQL and never overwrites a game that has a score or was edited by a person. Retiring an old event id only removes it if no score was entered. | Safe. `verify_u18.py` tests the upgrade path. |
+| 9 | Info | **Dependencies.** `npm audit` (frontend) and `pip-audit` (backend). | 0 known vulnerabilities in both. |
+
+**A flaky test, not a hole.** `verify_security.py` failed about 1 run in 256 on "tampered session rejected": it "tampered" a login token by writing `00` over its last two characters, and when the token already ended in `00` nothing changed. It now changes the last character to a different one every time.
+
+**Still your decisions (unchanged):** rotate `ADMIN_TOKEN` on Render; put `TURNSTILE_SECRET` in the **Cloudflare Worker** (not Render) and the public site key in the frontend; get a parent's permission before showing a player's photo (under-18s); and test M-Pesa callbacks on the live Daraja set-up before taking real payments.
+
 ## Contributor access (November 2026)
 
 A contributor was added with the **Write** role. What that role can and cannot do, and the settings that keep it safe.
