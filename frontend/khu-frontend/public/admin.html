@@ -401,6 +401,17 @@
 
   <div id="tnMatchBox" style="display:none; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border, #ddd);">
     <div class="section-title" id="tnMatchTitle">Matches</div>
+    <div style="margin-bottom: 16px; padding: 12px; border: 1px dashed var(--border, #ccc); border-radius: 10px;">
+      <strong>Paste results</strong>
+      <div class="subtitle" style="margin: 4px 0 8px;">One game per line, like <code>Kenya 3-1 Poland</code>. Put <code>Men</code> or <code>Women</code> on its own line first (or add <code>(Women)</code> at the end of a line). It only fills scores for games already listed, and never changes a score that is already there.</div>
+      <textarea id="tpText" rows="6" placeholder="Women&#10;Kenya 3-1 Poland&#10;India 2-0 Brazil&#10;Men&#10;Kenya 2-2 Austria" style="width:100%;"></textarea>
+      <div class="row" style="margin-top: 8px;">
+        <button type="button" id="tpPreviewBtn" onclick="pasteResults(false)" style="background: transparent; color: inherit; border: 1px solid currentColor;">Check first</button>
+        <button type="button" id="tpApplyBtn" onclick="pasteResults(true)">Save results</button>
+      </div>
+      <div id="tpMsg" class="msg"></div>
+      <div id="tpReport" style="margin-top: 8px;"></div>
+    </div>
     <div class="row">
       <div><label>Stage</label><input id="tmStage" placeholder="e.g. Group A, Semi-final, Final" /></div>
       <div><label>Group (for tables)</label><input id="tmGroup" placeholder="e.g. Group A (blank for knockouts)" /></div>
@@ -1345,6 +1356,24 @@
         delBtn('Delete', () => deleteTournamentMatch(m.match_id)),
       )));
     } catch (e) { setKids(list, note(e.message)); }
+  }
+
+  async function pasteResults(apply) {
+    const msg = $('tpMsg'), box = $('tpReport');
+    if (!currentTournamentId) { showMsg(msg, 'Pick a tournament first.', true); return; }
+    const text = $('tpText').value;
+    if (!text.trim()) { showMsg(msg, 'Paste some results first.', true); return; }
+    try {
+      const res = await fetch(`${apiBase()}/api/admin/tournaments/${encodeURIComponent(currentTournamentId)}/paste-results`, {
+        method: 'POST', headers: adminHeaders(), body: JSON.stringify({ text, apply }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not read that.');
+      const icon = { apply: '✅', same: '➖', conflict: '⚠️' };
+      setKids(box, data.report.map((r) => h('div', { class: 'result-meta' }, `${icon[r.status] || '❌'} ${r.line} — ${r.why}`)));
+      showMsg(msg, apply ? `Saved ${data.saved} result(s).` : `${data.would_save} result(s) ready to save. Press "Save results" to confirm.`, false);
+      if (apply) { await loadTournamentMatches(); }
+    } catch (e) { showMsg(msg, e.message, true); }
   }
 
   async function addTournamentMatch() {

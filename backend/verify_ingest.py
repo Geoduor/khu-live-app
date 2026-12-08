@@ -1,0 +1,85 @@
+"""Pasted/feed tournament results: parsing, matching, 'manual wins', safety, auth."""
+import os, sys, json, tempfile, logging
+os.environ["ADMIN_TOKEN"] = "tok-123"
+logging.getLogger("apscheduler").setLevel(logging.ERROR)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import database as db
+if not os.environ.get("DATABASE_URL"):
+    db.DB_PATH = os.path.join(tempfile.mkdtemp(), "t.db")
+import main, tournament_ingest as ti
+from fastapi.testclient import TestClient
+fails = []
+def check(label, ok):
+    print(f"  [{'PASS' if ok else 'FAIL'}] {label}")
+    if not ok: fails.append(label)
+db.init_db(); db.init_tournament_tables()
+seed = json.load(open(os.path.join(os.path.dirname(__file__), "tournaments_seed.json")))
+TID = "fih-youth-hockey5s-world-cup-2026-cairo"
+db.import_tournaments_seed(seed["tournaments"], seed["matches"], seed.get("retired_tournament_ids"))
+H = {"x-admin-token": "tok-123"}
+c = TestClient(main.app)
+URL = f"/api/admin/tournaments/{TID}/paste-results"
+post = lambda text, apply=False, **kw: c.post(URL, headers=H, json={"text": text, "apply": apply, **kw})
+games = lambda: {m["match_id"]: m for m in db.load_tournament_matches(TID)}
+
+# --- names
+check("aliases: RSA / IR Iran / south africa", ti.normalize_team("RSA") == "South Africa" and ti.normalize_team("IR Iran") == "Iran" and ti.normalize_team(" south  africa ") == "South Africa")
+check("unknown team -> None", ti.normalize_team("Atlantis") is None and ti.normalize_team("") is None)
+# --- parsing
+rows, probs = ti.parse_pasted("Women\nKenya 3-1 Poland\nMen\nKenya 2 – 2 Austria\nrubbish line\nIran 1:0 Kenya (Women)")
+check("parses 3 games, flags 1 unreadable", len(rows) == 3 and len(probs) == 1)
+check("section + inline tag set the gender", [r["gender"] for r in rows] == ["Women", "Men", "Women"])
+# --- auth
+check("no token -> 401", c.post(URL, json={"text": "x"}).status_code == 401)
+check("wrong token -> 401", c.post(URL, headers={"x-admin-token": "nope"}, json={"text": "x"}).status_code == 401)
+check("unknown tournament -> 404", c.post("/api/admin/tournaments/nope/paste-results", headers=H, json={"text": "x"}).status_code == 404)
+check("oversized text -> 422", post("a" * 7000).status_code == 422)
+# --- preview does not save
+r = post("Women\nKenya 3-1 Poland\nMen\nKenya 2-2 Austria").json()
+check("preview: 2 would save, none saved", r["would_save"] == 2 and r["saved"] == 0 and not any(m["home_score"] is not None for m in games().values()))
+# --- apply orients scores to OUR home/away (Kenya is home in both here, so also test a flipped one)
+r = post("Women\nKenya 3-1 Poland\nMen\nKenya 2-2 Austria", apply=True).json()
+g = {(m["stage"], m["home_team"], m["away_team"]): (m["home_score"], m["away_score"], m["entered_by"]) for m in games().values() if m["home_score"] is not None}
+check("saved both with the right scores", g.get(("Women – Pool B", "Kenya", "Poland"))[:2] == (3, 1) and g.get(("Men – Pool C", "Kenya", "Austria"))[:2] == (2, 2))
+check("attributed to the writer", g[("Women – Pool B", "Kenya", "Poland")][2] == "Admin")
+flip = next(m for m in games().values() if m["stage"] == "Men – Pool A" and m["home_team"] == "Poland" and m["away_team"] == "South Africa")
+post("Men\nSouth Africa 4-0 Poland", apply=True)
+f2 = games()[flip["match_id"]]
+check("score flipped to our order (Poland 0 - 4 South Africa)", (f2["home_score"], f2["away_score"]) == (0, 4))
+# --- manual wins
+r = post("Women\nKenya 0-5 Poland", apply=True).json()
+check("existing score is never overwritten", r["saved"] == 0 and r["report"][0]["status"] == "conflict")
+check("score unchanged in the database", next(m for m in games().values() if m["stage"] == "Women – Pool B" and "Kenya" in (m["home_team"], m["away_team"]) and "Poland" in (m["home_team"], m["away_team"]))["home_score"] == 3)
+r = post("Women\nKenya 3-1 Poland").json()
+check("same score again -> 'same', nothing to do", r["report"][0]["status"] == "same" and r["would_save"] == 0)
+# --- ambiguity & unknowns (Iran v Kenya is in both Men C and Women B)
+r = post("Iran 1-0 Kenya").json()
+check("ambiguous pair without Men/Women is refused", r["report"][0]["status"] == "ambiguous" and r["would_save"] == 0)
+r = post("Women\nIran 1-0 Kenya").json()
+check("same line works once Women is given", r["would_save"] == 1)
+check("unknown team reported, not created", post("Kenya 1-0 Atlantis").json()["report"][0]["status"] == "unknown_team")
+check("pair that isn't scheduled reported", post("Women\nKenya 1-0 Brazil").json()["report"][0]["status"] == "no_game")
+before = len(games())
+post("Women\nKenya 1-0 Brazil\nKenya 1-0 Atlantis", apply=True)
+check("never adds games or teams", len(games()) == before)
+# --- bad scores
+check("score over 99 refused", ti.plan_updates([{"home": "Kenya", "away": "Poland", "home_score": 100, "away_score": 0, "gender": "Women"}], list(games().values()))[0][0]["status"] == "bad_score")
+check("non-integer score refused", ti.plan_updates([{"home": "Kenya", "away": "Poland", "home_score": "3", "away_score": 0, "gender": "Women"}], list(games().values()))[0][0]["status"] == "bad_score")
+# --- hostile text stays text
+r = post("<script>alert(1)</script> 3-1 <img src=x onerror=alert(1)>", apply=True).json()
+check("markup in a line is just an unknown team", r["saved"] == 0 and r["report"][0]["status"] == "unknown_team")
+# --- feed source may refresh only its own earlier write
+fm = next(m for m in games().values() if m["stage"] == "Men – Pool B" and not m["home_score"] and m["home_score"] is None)
+rowsF = [{"home": fm["home_team"], "away": fm["away_team"], "home_score": 1, "away_score": 0, "gender": "Men"}]
+rep, ups = ti.plan_updates(rowsF, list(games().values()), source="feed"); ti.apply_updates(ups, "fih-feed", db.save_tournament_match)
+rowsF[0]["home_score"] = 2
+rep2, ups2 = ti.plan_updates(rowsF, list(games().values()), source="feed")
+check("feed can correct its own earlier score", rep2[0]["status"] == "apply")
+rep3, _ = ti.plan_updates([{"home": "Kenya", "away": "Poland", "home_score": 9, "away_score": 9, "gender": "Women"}], list(games().values()), source="feed")
+check("feed can NOT touch a manual score", rep3[0]["status"] == "conflict")
+# --- the group table picks it up
+det = c.get(f"/api/tournaments/{TID}").json()
+tab = {x["group"]: {r["team"]: r for r in x["rows"]} for x in det["group_tables"]}
+check("Women Pool B table: Kenya 3 pts after 3-1 over Poland", tab["Women Pool B"]["Kenya"]["points"] >= 3 and tab["Women Pool B"]["Poland"]["lost"] == 1)
+print("\nRESULT:", "all checks passed" if not fails else f"{len(fails)} FAILURE(S): {fails}")
+sys.exit(1 if fails else 0)

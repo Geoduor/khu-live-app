@@ -52,6 +52,7 @@ from pdf_fixtures import parse_pdf_fixtures, merge_pdf_fixtures_into_scraped
 import database as db
 import dbconn
 import tournaments as tn
+import tournament_ingest as ti
 import push
 
 # league_short (e.g. "PLM") -> that league's full LEAGUES entry —
@@ -4589,6 +4590,27 @@ def save_tournament_match_endpoint(tournament_id: str, payload: TournamentMatchI
     data["entered_by"] = entered_by
     db.save_tournament_match(data)
     return {"message": "Match saved.", "match_id": data["match_id"]}
+
+
+class PasteResultsInput(BaseModel):
+    text: str = Field(max_length=6000)
+    apply: bool = False
+    gender: Optional[str] = Field(default=None, max_length=10)
+
+
+@app.post("/api/admin/tournaments/{tournament_id}/paste-results")
+def paste_tournament_results(tournament_id: str, payload: PasteResultsInput,
+                             x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
+    """Fill scores for EXISTING tournament games from pasted lines like 'Kenya 3-1 Poland (Women)'.
+    apply=false previews; apply=true saves. Never changes a game that already has a score and never
+    creates a game or team. Admin or an active agent."""
+    entered_by = _authorize_writer(x_admin_token, x_agent_token)
+    if not db.get_tournament(tournament_id):
+        raise HTTPException(status_code=404, detail="Tournament not found.")
+    rows, problems = ti.parse_pasted(payload.text, payload.gender)
+    report, updates = ti.plan_updates(rows, db.load_tournament_matches(tournament_id), source="paste")
+    saved = ti.apply_updates(updates, entered_by, db.save_tournament_match) if payload.apply else 0
+    return {"applied": bool(payload.apply), "saved": saved, "would_save": len(updates), "report": problems + report}
 
 
 @app.delete("/api/admin/tournaments/matches/{match_id}")
