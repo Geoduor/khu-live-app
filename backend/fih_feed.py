@@ -167,9 +167,17 @@ def fetch(url: str):
     r = requests.get(url, timeout=12, headers={"User-Agent": "KHU-Live/1.0 (+https://khulive.co.ke/about.html)",
                                                 "Accept": "application/json"}, stream=True)
     r.raise_for_status()
+    # How fresh is FIH's own copy? (their CDN may hold it for a while — shown on the admin status page)
+    STATUS["source"] = {k: r.headers.get(h, "")[:80] for k, h in (("age", "Age"), ("cache_control", "Cache-Control"),
+                        ("last_modified", "Last-Modified"), ("cdn", "X-Cache"), ("date", "Date"))}
     body = r.raw.read(MAX_BYTES + 1, decode_content=True)
     if len(body) > MAX_BYTES:
         raise ValueError("FIH feed too large")
+    import hashlib
+    h = hashlib.sha1(body).hexdigest()
+    if h != STATUS.get("_hash"):
+        STATUS["_hash"] = h
+        STATUS["feed_changed_at"] = datetime.now(EAT).isoformat(timespec="seconds")
     import json
     return json.loads(body)
 

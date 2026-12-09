@@ -71,11 +71,14 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
       .then((arr) => setTours((arr || []).filter(Boolean)))
       .catch(() => {});
   }, []);
+  const anyLive = tours.some(({ matches }) => matches.some((m) => m.live));
   useEffect(() => {
     loadTours();
-    const iv = setInterval(() => { if (document.visibilityState === "visible") loadTours(); }, 20000);
-    return () => clearInterval(iv);
-  }, [loadTours]);
+    const tick = () => { if (document.visibilityState === "visible") loadTours(); };
+    const iv = setInterval(tick, anyLive ? 10000 : 20000);   // faster while a game is live
+    document.addEventListener("visibilitychange", tick);      // and at once when the app is reopened
+    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", tick); };
+  }, [loadTours, anyLive]);
 
   const items = useMemo(() => {
     const out = { live: [], results: [], next: [] };

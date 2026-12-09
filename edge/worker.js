@@ -128,13 +128,16 @@ async function retryPending(env) {
 // [fresh seconds] a copy younger than this is served without asking the API.
 // A copy older than that (but under STALE_OK_S) is still served at once while a new one is fetched behind the scenes.
 // If the API errors or is unreachable, a copy up to ERROR_OK_S old is served instead of an error.
+// A third value of LIVE means: never show an old copy while refreshing — a fan opening the app must
+// get the current score, not the one from whoever asked last (that made live scores minutes behind).
+const LIVE = true;
 const CACHE_RULES = [
-  [/^\/api\/live$/, 15],
-  [/^\/api\/match$/, 15],
+  [/^\/api\/live$/, 10, LIVE],
+  [/^\/api\/match$/, 15, LIVE],
   [/^\/api\/(fixtures|results|match-notices|team|matches\/history|teams\/all|standings\/all|leagues|playoffs\/nlm)$/, 60],
   [/^\/api\/standings\/[A-Za-z0-9_-]+$/, 60],
-  [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5],
-  [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 15],   // one game's match centre    // one tournament: very short, so FIH live scores move
+  [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
+  [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|players\/top-scorers)$/, 120],
 ];
 const STALE_OK_S = 300;       // serve-and-refresh window beyond "fresh"
@@ -149,6 +152,10 @@ function freshSeconds(request, url) {
   for (const h of SECRET_HEADERS) if (request.headers.has(h)) return 0;
   for (const [re, ttl] of CACHE_RULES) if (re.test(url.pathname)) return ttl;
   return 0;
+}
+
+function isLive(url) {
+  return CACHE_RULES.some(([re, , live]) => live && re.test(url.pathname));
 }
 
 function cacheKey(url) {
@@ -203,7 +210,7 @@ async function cachedGet(request, env, ctx, url, ip, ttl, store) {
     const age = (Date.now() - at) / 1000;
     const edited = at < (await lastWriteTime(store));
     if (!edited && age < ttl) return withCors(request, env, hit, "HIT");
-    if (!edited && age < ttl + STALE_OK_S) {
+    if (!edited && age < ttl + STALE_OK_S && !isLive(url)) {
       if (ctx && ctx.waitUntil) ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key).catch(() => {}));
       return withCors(request, env, hit, "STALE");
     }
