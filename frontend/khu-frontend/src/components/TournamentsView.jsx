@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { getTournaments, getTournament } from "../api";
 import ShareButton from "./ShareButton";
+import Flag from "./Flag";
+import { isKenya } from "../utils/flags";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
@@ -35,39 +37,6 @@ function liveStatus(t, played, total) {
   if (total > 0 && played >= total) return "completed";
   if (played > 0 || (t.start_date && t.start_date <= today)) return "ongoing";
   return t.status;
-}
-
-// ── team badges: FIH-style three-letter codes for national teams, initials for clubs ──
-const CODES = {
-  austria: "AUT", bangladesh: "BAN", brazil: "BRA", chile: "CHI", china: "CHN", egypt: "EGY", india: "IND",
-  iran: "IRI", kazakhstan: "KAZ", kenya: "KEN", nigeria: "NGR", poland: "POL", "south africa": "RSA",
-  switzerland: "SUI", ukraine: "UKR", uruguay: "URU", uganda: "UGA", tanzania: "TAN", zambia: "ZAM", ghana: "GHA",
-  zimbabwe: "ZIM", namibia: "NAM", england: "ENG", germany: "GER", netherlands: "NED", argentina: "ARG",
-  australia: "AUS", belgium: "BEL", spain: "ESP", pakistan: "PAK", malaysia: "MAS", japan: "JPN", korea: "KOR",
-};
-function badgeText(name) {
-  const n = (name || "").trim();
-  const code = CODES[n.toLowerCase()];
-  if (code) return code;
-  const words = n.replace(/[^A-Za-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
-  if (!words.length) return "?";
-  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
-  return words.slice(0, 3).map((w) => w[0]).join("").toUpperCase();
-}
-function badgeHue(name) {
-  let h = 0;
-  for (const ch of (name || "").toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return h;
-}
-const isKenya = (name) => /^kenya\b/i.test((name || "").trim());
-
-function Crest({ name, size = "md" }) {
-  const k = isKenya(name);
-  return (
-    <span className={`cx-crest cx-crest-${size} ${k ? "cx-crest-ke" : ""}`} style={k ? undefined : { "--h": badgeHue(name) }} aria-hidden="true">
-      {badgeText(name)}
-    </span>
-  );
 }
 
 function ProgressRing({ played, total }) {
@@ -178,16 +147,15 @@ function MatchCard({ m, onWatch }) {
   const done = hasScore(m);
   const live = !done && m.live ? m.live : null;
   const w = winnerOf(m);
-  const ke = isKenya(m.home_team) || isKenya(m.away_team);
   const side = (team, score) => (
     <div className={`cx-side ${done && w ? (w === team ? "cx-win" : "cx-lose") : ""}`}>
-      <Crest name={team} />
+      <Flag name={team} />
       <span className="cx-team">{team}</span>
       <span className="cx-score">{done || live ? score : ""}</span>
     </div>
   );
   return (
-    <article className={`cx-match ${done ? "cx-ft" : live ? "cx-live" : "cx-up"} ${ke ? "cx-ke" : ""}`}
+    <article className={`cx-match ${done ? "cx-ft" : live ? "cx-live" : "cx-up"}`}
       aria-label={done ? `${m.home_team} ${m.home_score}, ${m.away_team} ${m.away_score}` : live ? `Live: ${m.home_team} ${live.home_score}, ${m.away_team} ${live.away_score}` : `${m.home_team} v ${m.away_team}`}>
       <div className="cx-mhead">
         <span className="cx-stage">{stageName(m.stage) || "Match"}</span>
@@ -200,9 +168,12 @@ function MatchCard({ m, onWatch }) {
       {side(m.home_team, live ? live.home_score : m.home_score)}
       {side(m.away_team, live ? live.away_score : m.away_score)}
       {m.highlight && onWatch && (
-        <button type="button" className="cx-hl-btn" onClick={() => onWatch(m)} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
-          <span className="cx-hl-play" aria-hidden="true">▶</span> Watch highlights
-        </button>
+        <div className="cx-mfoot">
+          <button type="button" className="cx-hl-link" onClick={() => onWatch(m)} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
+            Highlights
+          </button>
+        </div>
       )}
     </article>
   );
@@ -265,7 +236,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const setTab = (v) => { setTabState(v); onPlace && onPlace({ cat: catSlug || null, view: v }); };
   const setCat = (c) => { const sl = (c || "").toLowerCase(); setCatSlug(sl); onPlace && onPlace({ cat: sl || null, view: tab }); };
   const [day, setDay] = useState(null); // null = pick automatically
-  const [kenyaOnly, setKenyaOnly] = useState(false);
+  const [team, setTeam] = useState(""); // "" = all teams
   const [showDesc, setShowDesc] = useState(false);
   const [watching, setWatching] = useState(null);
 
@@ -304,11 +275,17 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const active = cats.find((c) => c.toLowerCase() === catSlug) || cats[0] || "";
 
   const mine = useMemo(() => matches.filter((m) => !active || catOf(m.stage) === active), [matches, active]);
-  const hasKenya = useMemo(() => mine.some((m) => isKenya(m.home_team) || isKenya(m.away_team)), [mine]);
+  // Teams in this competition, for the "Team" picker (Kenya first, then A–Z).
+  const teamList = useMemo(() => {
+    const set = new Set();
+    mine.forEach((m) => { if (m.home_team) set.add(m.home_team); if (m.away_team) set.add(m.away_team); });
+    return [...set].sort((a, b) => (isKenya(a) ? -1 : isKenya(b) ? 1 : a.localeCompare(b)));
+  }, [mine]);
+  const pick = teamList.includes(team) ? team : "";
   const shown = useMemo(
-    () => (kenyaOnly && hasKenya ? mine.filter((m) => isKenya(m.home_team) || isKenya(m.away_team)) : mine)
+    () => (pick ? mine.filter((m) => m.home_team === pick || m.away_team === pick) : mine)
       .slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")),
-    [mine, kenyaOnly, hasKenya]
+    [mine, pick]
   );
 
   // Days that have games ("" = date to be confirmed, listed last).
@@ -448,8 +425,15 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
             ) : (
               <>
                 <div className="cx-chips" role="group" aria-label="Choose a day">
-                  {hasKenya && (
-                    <button type="button" className={`cx-chip cx-chip-ke ${kenyaOnly ? "on" : ""}`} aria-pressed={kenyaOnly} onClick={() => setKenyaOnly((v) => !v)}>🇰🇪 Kenya</button>
+                  {teamList.length > 2 && (
+                    <label className={`cx-team-pick ${pick ? "on" : ""}`}>
+                      {pick && <Flag name={pick} size="xs" />}
+                      <select value={pick} onChange={(e) => { setTeam(e.target.value); setDay("all"); }} aria-label="Show games for one team">
+                        <option value="">All teams</option>
+                        {teamList.map((tm) => <option key={tm} value={tm}>{tm}</option>)}
+                      </select>
+                      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+                    </label>
                   )}
                   {days.length > 1 && ["all", ...days].map((k) => (
                     <button key={k || "tbc"} type="button" className={`cx-chip ${curDay === k ? "on" : ""}`} aria-pressed={curDay === k} onClick={() => setDay(k)}>{dayChip(k)}</button>
@@ -485,8 +469,8 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
                     </thead>
                     <tbody>
                       {g.rows.map((r) => (
-                        <tr key={r.team} className={isKenya(r.team) ? "cx-row-ke" : ""}>
-                          <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.position}</span><Crest name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
+                        <tr key={r.team} className={(pick ? r.team === pick : isKenya(r.team)) ? "cx-row-ke" : ""}>
+                          <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.position}</span><Flag name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
                           <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
                           <td className={r.goal_diff > 0 ? "cx-gd-p" : r.goal_diff < 0 ? "cx-gd-n" : ""}>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
                           <td className="cx-pts">{r.points}</td>

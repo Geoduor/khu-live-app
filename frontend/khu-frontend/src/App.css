@@ -1435,3 +1435,50 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 .tk-nav button:hover{ background:rgba(127,127,127,.15); }
 .tk-nav button:focus-visible{ outline:2px solid var(--amber); }
 @media (max-width:420px){ .tk{ top:96px; } .tk-card{ width:212px; } .tk-team{ font-size:15px; } }
+
+/* ───────── flags, team picker, calmer cards (v3) ───────── */
+.fl{ display:inline-block; flex:none; object-fit:cover; border-radius:3px; box-shadow:0 0 0 1px rgba(0,0,0,.12); background:#eee; }
+:root[data-theme="dark"] .fl{ box-shadow:0 0 0 1px rgba(255,255,255,.16); }
+.fl-md{ width:28px; height:21px; }
+.fl-sm{ width:22px; height:16.5px; border-radius:2px; }
+.fl-xs{ width:18px; height:13.5px; border-radius:2px; }
+.fl-mono{ display:inline-grid; place-items:center; background:var(--surface); color:var(--muted); box-shadow:inset 0 0 0 1px var(--border);
+  font-size:10px; font-weight:800; letter-spacing:.3px; }
+.fl-md.fl-mono{ width:28px; height:28px; border-radius:50%; }
+.fl-sm.fl-mono{ width:22px; height:22px; border-radius:50%; font-size:9px; }
+
+/* cards: flatter, quieter */
+.cx-match{ box-shadow:none; border:1px solid var(--border); border-radius:14px; padding:10px 14px 8px; }
+.cx-side{ grid-template-columns:28px 1fr auto; gap:12px; padding:6px 0; }
+.cx-team{ font-size:15.5px; font-weight:600; }
+.cx-win .cx-team{ font-weight:700; }
+.cx-score{ font-size:21px; font-weight:800; }
+.cx-stage{ font-weight:700; letter-spacing:.6px; }
+.cx-state{ background:transparent; padding:0; font-weight:700; color:var(--muted); }
+.cx-state-ft{ background:transparent; color:var(--muted); }
+.cx-state-live{ background:transparent; color:#E0281F; }
+.cx-live{ border-color:rgba(224,40,31,.5); box-shadow:none; }
+.cx-mfoot{ display:flex; justify-content:flex-end; border-top:1px solid var(--border); margin-top:6px; padding-top:6px; }
+.cx-hl-link{ all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:700; color:#BB0000; padding:4px 2px; }
+:root[data-theme="dark"] .cx-hl-link{ color:#ff6b62; }
+.cx-hl-link:hover{ text-decoration:underline; }
+.cx-hl-link:focus-visible{ outline:2px solid var(--amber); outline-offset:2px; border-radius:4px; }
+
+/* team picker (native select, styled like the day chips) */
+.cx-team-pick{ position:relative; flex:none; display:inline-flex; align-items:center; gap:7px; padding:0 12px; height:36px; border-radius:999px;
+  background:var(--surface); border:1px solid var(--border); color:var(--white); font-size:12.5px; font-weight:700; }
+.cx-team-pick.on{ border-color:var(--white); }
+.cx-team-pick select{ all:unset; cursor:pointer; padding-right:2px; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cx-team-pick select option{ color:#1A1414; background:#fff; }
+.cx-team-pick:focus-within{ outline:2px solid var(--amber); outline-offset:2px; }
+.cx-team-pick svg{ opacity:.6; pointer-events:none; }
+.cx-chip{ height:36px; padding:0 14px; }
+
+/* tables: flag + name */
+.cx-tcell{ gap:10px; }
+.cx-row-ke td{ background:rgba(187,0,0,.05); }
+.cx-row-ke td.cx-tl{ box-shadow:inset 3px 0 0 #BB0000; }
+
+/* ticker flags */
+.tk-team{ display:flex; align-items:center; gap:6px; }
+.tk-away{ justify-content:flex-end; }
