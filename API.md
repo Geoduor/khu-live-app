@@ -246,3 +246,10 @@ All error responses follow FastAPI's default shape: `{"detail": "message"}`.
 - `/api/admin/team-stats/*` and `/api/admin/player-stats/*` are admin-only; agents can add/list/delete results.
 - `POST /api/refresh` is limited to once per 5 minutes.
 - Request bodies have length/range limits (422 when exceeded).
+
+
+## Paste tournament results (admin or agent)
+
+`POST /api/admin/tournaments/{tournament_id}/paste-results` with `{"text": "...", "apply": false, "gender": null}`.
+One game per line (`Kenya 3-1 Poland`, optional `(Men)` / `(Women)` or a `Men` / `Women` heading line). `apply:false` previews, `apply:true` saves.
+Only fills scores for games that already exist; never changes a game that already has a score; never creates games or teams; scores 0-99. Returns a per-line report. Rules live in `backend/tournament_ingest.py` so an automatic feed can reuse them.
