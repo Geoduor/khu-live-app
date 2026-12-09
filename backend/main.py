@@ -55,6 +55,7 @@ import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
 import yt_highlights
+import match_centre
 import push
 
 # league_short (e.g. "PLM") -> that league's full LEAGUES entry —
@@ -4704,6 +4705,22 @@ def yt_highlights_run(request: Request, x_admin_token: str = Header(default=""))
     return yt_highlights.run_once(db, force=True)
 
 
+@app.get("/api/tournaments/{tournament_id}/match/{match_id}")
+def tournament_match_centre(tournament_id: str, match_id: str):
+    """Public: one game's match centre — goal scorers with minutes, cards, strokes, score by half."""
+    m = next((x for x in db.load_tournament_matches(tournament_id) if x["match_id"] == match_id), None)
+    if not m:
+        raise HTTPException(status_code=404, detail="Game not found.")
+    return {"match_id": match_id, "details": db.load_match_detail(match_id)}
+
+
+@app.get("/api/admin/match-centre/status")
+def match_centre_status(x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {**match_centre.STATUS, "linked_games": len(db.load_match_detail_links())}
+
+
 class PasteResultsInput(BaseModel):
     text: str = Field(max_length=6000)
     apply: bool = False
@@ -5098,6 +5115,7 @@ def _reconcile_shop_payments():
 scheduler.add_job(_reconcile_shop_payments, "interval", minutes=1, id="shop_reconcile", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=20, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: match_centre.run_once(db, live_ids=set(fih_feed.LIVE)), "interval", seconds=60, id="match_centre", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
 
 

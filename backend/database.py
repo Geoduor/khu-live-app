@@ -1024,6 +1024,16 @@ def init_tournament_tables():
             created_at    TEXT NOT NULL
         )
     """)
+    # Match-centre details (scorers, cards, halves) per tournament game, from FIH's match centre.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS tournament_match_details (
+            match_id   TEXT PRIMARY KEY,
+            sr_id      TEXT NOT NULL,
+            data_json  TEXT DEFAULT '',
+            is_final   INTEGER DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )
+    """)
     # One highlight video per tournament game (YouTube video id only — never a free URL).
     cur.execute("""
         CREATE TABLE IF NOT EXISTS tournament_highlights (
@@ -1076,6 +1086,7 @@ def get_tournament(tournament_id: str):
 def delete_tournament(tournament_id: str) -> bool:
     conn = get_connection()
     conn.execute("DELETE FROM tournament_highlights WHERE tournament_id = ?", (tournament_id,))
+    conn.execute("DELETE FROM tournament_match_details WHERE match_id IN (SELECT match_id FROM tournament_matches WHERE tournament_id = ?)", (tournament_id,))
     conn.execute("DELETE FROM tournament_matches WHERE tournament_id = ?", (tournament_id,))
     cur = conn.execute("DELETE FROM tournaments WHERE id = ?", (tournament_id,))
     conn.commit()
@@ -1098,6 +1109,45 @@ def save_tournament_match(m: dict):
           m.get("date", ""), m.get("venue", ""), m.get("entered_by", ""), datetime.now().isoformat()))
     conn.commit()
     conn.close()
+
+
+def link_match_detail(match_id: str, sr_id: str):
+    """Remember which FIH match-centre fixture belongs to our game (keeps any details already saved)."""
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO tournament_match_details (match_id, sr_id, data_json, is_final, updated_at)
+        VALUES (?, ?, '', 0, ?)
+        ON CONFLICT(match_id) DO UPDATE SET sr_id=excluded.sr_id
+    """, (match_id, sr_id, ""))
+    conn.commit()
+    conn.close()
+
+
+def save_match_detail(match_id: str, data: dict, is_final: bool):
+    conn = get_connection()
+    conn.execute("UPDATE tournament_match_details SET data_json = ?, is_final = ?, updated_at = ? WHERE match_id = ?",
+                 (json.dumps(data, ensure_ascii=False), 1 if is_final else 0, datetime.now().isoformat(), match_id))
+    conn.commit()
+    conn.close()
+
+
+def load_match_detail_links() -> list:
+    conn = get_connection()
+    rows = conn.execute("SELECT match_id, sr_id, is_final, updated_at FROM tournament_match_details").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def load_match_detail(match_id: str):
+    conn = get_connection()
+    r = conn.execute("SELECT data_json, is_final, updated_at FROM tournament_match_details WHERE match_id = ?", (match_id,)).fetchone()
+    conn.close()
+    if not r or not r["data_json"]:
+        return None
+    try:
+        return {**json.loads(r["data_json"]), "final": bool(r["is_final"]), "updated_at": r["updated_at"]}
+    except ValueError:
+        return None
 
 
 def save_highlight(h: dict):
@@ -1141,6 +1191,7 @@ def load_tournament_matches(tournament_id: str = None) -> list:
 def delete_tournament_match(match_id: str) -> bool:
     conn = get_connection()
     conn.execute("DELETE FROM tournament_highlights WHERE match_id = ?", (match_id,))
+    conn.execute("DELETE FROM tournament_match_details WHERE match_id = ?", (match_id,))
     cur = conn.execute("DELETE FROM tournament_matches WHERE match_id = ?", (match_id,))
     conn.commit()
     conn.close()

@@ -63,6 +63,7 @@ export const getTopScorers = (leagueShort = "") =>
 // ── Tournaments (separate from league data) ──
 export const getTournaments = () => api.get("/api/tournaments").then(r => r.data);
 export const getTournament = (id) => api.get(`/api/tournaments/${encodeURIComponent(id)}`).then(r => r.data);
+export const getTournamentMatch = (id, matchId) => api.get(`/api/tournaments/${encodeURIComponent(id)}/match/${encodeURIComponent(matchId)}`).then(r => r.data);
 
 // ── Past matches archive + status notices ──
 export const getMatchHistory = (params = {}) => api.get("/api/matches/history", { params }).then(r => r.data);

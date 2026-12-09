@@ -78,6 +78,7 @@ def parse_feed(payload, series_text: str) -> list:
         gender = "Men" if g == "M" else "Women" if g in ("F", "W") else None
         out.append({
             "fih_id": re.sub(r"[^0-9A-Za-z-]", "", str(it.get("game_id") or ""))[:20],
+            "sr_id": str(it.get("sr_game_id") or "") if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", str(it.get("sr_game_id") or "")) else "",
             "home": str(ps[0].get("name") or ps[0].get("short_name") or "")[:60],
             "away": str(ps[1].get("name") or ps[1].get("short_name") or "")[:60],
             "home_alt": str(ps[0].get("short_name") or "")[:10], "away_alt": str(ps[1].get("short_name") or "")[:10],
@@ -102,7 +103,7 @@ def _canon(row, side):
     return None
 
 
-def sync(rows: list, tournament_id: str, load_matches, save_match, now=None) -> dict:
+def sync(rows: list, tournament_id: str, load_matches, save_match, now=None, link=None) -> dict:
     """Apply parsed rows to one tournament. Returns counts."""
     now = now or time.time()
     matches = load_matches(tournament_id)
@@ -118,6 +119,8 @@ def sync(rows: list, tournament_id: str, load_matches, save_match, now=None) -> 
         knockout = not r["pool"] and r["stage"] and not re.search(r"pool|group|round robin|rr", r["stage"], re.I)
         if knockout:   # the same pair can meet twice (pool + knockout): only match a game in the same stage
             cands = [m for m in cands if ti._prefix(m) == r["gender"] and m["stage"].split(" – ", 1)[-1].lower() == r["stage"].lower()]
+        if link and r.get("sr_id") and len(cands) == 1:
+            link(cands[0]["match_id"], r["sr_id"])   # for the match centre (scorers, cards, halves)
         if r["state"] == "live" and r["home_score"] is not None and r["away_score"] is not None and len(cands) == 1:
             m = cands[0]
             hs, as_ = (r["home_score"], r["away_score"]) if m["home_team"] == h else (r["away_score"], r["home_score"])
@@ -205,7 +208,7 @@ def run_once(db, force=False):
         rows = []
         for p in payloads:
             rows += parse_feed(p, TOURNAMENTS[tid])
-        res = sync(rows, tid, db.load_tournament_matches, db.save_tournament_match)
+        res = sync(rows, tid, db.load_tournament_matches, db.save_tournament_match, link=db.link_match_detail)
         for k in tot: tot[k] = tot[k] + res[k]
     tot["conflicts"] = tot["conflicts"][:10]
     STATUS.update(tot, last_ok=STATUS["last_run"], last_error="")
