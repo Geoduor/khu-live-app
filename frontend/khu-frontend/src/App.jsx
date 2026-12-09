@@ -13,6 +13,7 @@ import PastMatches from "./components/PastMatches";
 import PlayerProfile from "./components/PlayerProfile";
 import SponsorSlot from "./components/SponsorSlot";
 import CupsTab from "./components/CupsTab";
+import ScoreTicker from "./components/ScoreTicker";
 import { trackView } from "./utils/track";
 import MatchDetail from "./components/MatchDetail";
 import PlayoffBracket from "./components/PlayoffBracket";
@@ -72,6 +73,12 @@ function App() {
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
+  // Score ticker taps: open a league match, or jump to a tournament's page (Men/Women kept).
+  const tickerOpenMatch = useCallback((url) => setOverlay({ type: "match", url }), []);
+  const tickerOpenTournament = useCallback((tid, cat) => {
+    setOverlay(null); setTab("tournaments"); setCups({ mode: "cups", tid, cat: cat || null, view: "matches" });
+    window.scrollTo(0, 0);
+  }, []);
   // The Shop button only appears once at least one store has been set up.
   const [shopOpen, setShopOpen] = useState(false);
   useEffect(() => {
@@ -477,6 +484,9 @@ function App() {
       <ConsentBanner />
 
       {/* Bottom Nav */}
+      <ScoreTicker live={live} results={results} fixtures={fixtures}
+        onOpenMatch={tickerOpenMatch} onOpenTournament={tickerOpenTournament}
+        hidden={Boolean(overlay) || (tab === "tournaments" && Boolean(cups.tid))} />
       <div className="bnav">
         {TABS.map(t => (
           <button key={t.id} className={`bnav-btn ${tab === t.id && !overlay ? "active" : ""}`} onClick={() => { setTab(t.id); closeOverlay(); }}>
