@@ -1,32 +1,110 @@
-// Remembers the open tab (and the league on the Table tab) in the web address, e.g.
-//   khulive.co.ke/#/results        khulive.co.ke/#/table/premier_league_men
-// so a refresh, or a link sent to a friend, opens the same place instead of Home.
-// Home keeps the clean address. Only known tab names and a plain league key are
-// accepted, so a hand-edited or hostile address can never do anything else.
+// Remembers WHERE you are in the web address, so a refresh (or a link sent to a
+// friend) opens the same screen instead of Home. Examples:
+//   #/results                                   a tab
+//   #/table/premier_league_men                  the Table tab on a league
+//   #/tournaments/past                          Cups → Past seasons
+//   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
+//   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
+//   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket
+// Home with nothing open keeps the clean address. Every part is checked against a
+// strict pattern (and team/match links must point at kenyahockeyunion.org), so a
+// hand-edited or hostile address can never do anything but open Home.
 export const TAB_IDS = ["home", "table", "fixtures", "results", "tournaments"];
-const LEAGUE_RE = /^[a-z0-9_-]{1,60}$/;
+const KEY_RE = /^[a-z0-9_-]{1,60}$/;
+const TID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const CAT_RE = /^[a-z]{1,20}$/;
+const VIEWS = ["matches", "tables"];
+const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
+const HOME = { tab: "home", league: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
 
-export function parseHash(hash) {
-  const m = /^#\/([a-z]+)(?:\/([^/?#]*))?/.exec(String(hash || ""));
-  if (!m || !TAB_IDS.includes(m[1])) return { tab: "home", league: null };
-  const league = m[1] === "table" && m[2] && LEAGUE_RE.test(m[2]) ? m[2] : null;
-  return { tab: m[1], league };
+function khuUrl(u) {
+  if (typeof u !== "string" || u.length > 400) return null;
+  try {
+    const x = new URL(u);
+    return (x.protocol === "https:" || x.protocol === "http:") && /^(www\.)?kenyahockeyunion\.org$/i.test(x.hostname) ? u : null;
+  } catch (e) { return null; }
+}
+const clean = (s, n) => (typeof s === "string" ? s.replace(/[\u0000-\u001f<>]/g, "").slice(0, n) : "");
+
+function parseOverlay(q) {
+  if (!q) return null;
+  let p;
+  try { p = new URLSearchParams(q); } catch (e) { return null; }
+  const o = p.get("o");
+  if (o === "shop" || o === "bracket") return { type: o };
+  if (o === "player") { const id = p.get("id"); return id && ID_RE.test(id) ? { type: "player", id } : null; }
+  if (o === "match") { const u = khuUrl(p.get("u")); return u ? { type: "match", url: u } : null; }
+  if (o === "team") {
+    const u = p.get("u") ? khuUrl(p.get("u")) : "";
+    const name = clean(p.get("n"), 80), league = p.get("l") && KEY_RE.test(p.get("l")) ? p.get("l") : "";
+    if (u === null || (!u && !name)) return null;
+    return { type: "team", url: u, name, league };
+  }
+  return null;
 }
 
-export function buildHash(tab, league) {
-  if (!TAB_IDS.includes(tab) || tab === "home") return "";
-  return tab === "table" && league && LEAGUE_RE.test(league) ? `#/table/${league}` : `#/${tab}`;
+export function parseHash(hash) {
+  const raw = String(hash || "");
+  const qi = raw.indexOf("?");
+  const path = qi >= 0 ? raw.slice(0, qi) : raw;
+  const overlay = parseOverlay(qi >= 0 ? raw.slice(qi + 1) : "");
+  const parts = /^#\//.test(path) ? path.slice(2).split("/") : [];
+  const tab = TAB_IDS.includes(parts[0]) ? parts[0] : "home";
+  const out = { ...HOME, cups: { ...HOME.cups }, tab, overlay };
+  if (tab === "table" && parts[1] && KEY_RE.test(parts[1])) out.league = parts[1];
+  if (tab === "tournaments") {
+    if (parts[1] === "past") out.cups.mode = "seasons";
+    else if (parts[1] === "t" && parts[2] && TID_RE.test(parts[2])) {
+      out.cups.tid = parts[2];
+      if (parts[3] && CAT_RE.test(parts[3])) out.cups.cat = parts[3];
+      if (parts[4] && VIEWS.includes(parts[4])) out.cups.view = parts[4];
+    }
+  }
+  return out;
+}
+
+export function buildHash(place) {
+  const p = place || HOME;
+  let path = "";
+  if (TAB_IDS.includes(p.tab) && p.tab !== "home") {
+    path = `#/${p.tab}`;
+    if (p.tab === "table" && p.league && KEY_RE.test(p.league)) path += `/${p.league}`;
+    if (p.tab === "tournaments" && p.cups) {
+      const c = p.cups;
+      if (c.mode === "seasons") path += "/past";
+      else if (c.tid && TID_RE.test(c.tid)) {
+        path += `/t/${c.tid}`;
+        const cat = c.cat && CAT_RE.test(c.cat) ? c.cat : null;
+        const view = VIEWS.includes(c.view) ? c.view : null;
+        if (cat || view) path += `/${cat || "all"}${view ? `/${view}` : ""}`;
+      }
+    }
+  }
+  const o = p.overlay;
+  let q = null;
+  if (o && o.type === "shop") q = new URLSearchParams({ o: "shop" });
+  else if (o && o.type === "bracket") q = new URLSearchParams({ o: "bracket" });
+  else if (o && o.type === "player" && ID_RE.test(String(o.id || ""))) q = new URLSearchParams({ o: "player", id: String(o.id) });
+  else if (o && o.type === "match" && khuUrl(o.url)) q = new URLSearchParams({ o: "match", u: o.url });
+  else if (o && o.type === "team" && (khuUrl(o.url) || (!o.url && o.name))) {
+    q = new URLSearchParams({ o: "team" });
+    if (o.url) q.set("u", o.url);
+    if (o.name) q.set("n", clean(o.name, 80));
+    if (o.league && KEY_RE.test(o.league)) q.set("l", o.league);
+  }
+  if (q) return `${path || "#/"}?${q.toString()}`;
+  return path;
 }
 
 export function readInitial(win = typeof window !== "undefined" ? window : null) {
-  try { return parseHash(win && win.location ? win.location.hash : ""); } catch (e) { return { tab: "home", league: null }; }
+  try { return parseHash(win && win.location ? win.location.hash : ""); } catch (e) { return parseHash(""); }
 }
 
 /** Update the address bar without adding history entries or reloading. */
-export function writeHash(tab, league, win = typeof window !== "undefined" ? window : null) {
+export function writeHash(place, win = typeof window !== "undefined" ? window : null) {
   try {
     if (!win || !win.history || !win.location) return;
-    const next = buildHash(tab, league);
+    const next = buildHash(place);
     if ((win.location.hash || "") === next) return;
     win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + next);
   } catch (e) { /* never let this break the app */ }
