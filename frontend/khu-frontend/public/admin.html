@@ -412,6 +412,19 @@
       <div id="tpMsg" class="msg"></div>
       <div id="tpReport" style="margin-top: 8px;"></div>
     </div>
+    <div style="margin-bottom: 16px; padding: 12px; border: 1px dashed var(--border, #ccc); border-radius: 10px;">
+      <strong>Highlights video</strong>
+      <div class="subtitle" style="margin: 4px 0 8px;">Pick a game and paste its YouTube link (watch, youtu.be or shorts). Fans see a <b>Watch highlights</b> button on that game. Saving again replaces the video.</div>
+      <label>Game</label>
+      <select id="hlMatch"></select>
+      <label>YouTube link</label>
+      <input id="hlUrl" placeholder="https://youtu.be/..." autocomplete="off" />
+      <label>Credit (channel name, optional)</label>
+      <input id="hlCredit" maxlength="60" placeholder="e.g. Hockey Kenya TV" />
+      <button type="button" onclick="saveHighlight()">Save highlights</button>
+      <div id="hlMsg" class="msg"></div>
+      <div id="hlList" style="margin-top: 8px;"></div>
+    </div>
     <div class="row">
       <div><label>Stage</label><input id="tmStage" placeholder="e.g. Group A, Semi-final, Final" /></div>
       <div><label>Group (for tables)</label><input id="tmGroup" placeholder="e.g. Group A (blank for knockouts)" /></div>
@@ -1348,6 +1361,16 @@
       $('tnMatchTitle').textContent = 'Matches — ' + data.tournament.name;
       const names = [...new Set(Object.values(data.rosters || {}).flat())].sort((a, b) => a.localeCompare(b));
       setKids($('tmTeams'), names.map((n) => h('option', { value: n })));
+      // highlights picker: finished games first (newest first), then the rest
+      const byDate = (a, b) => (b.date || '').localeCompare(a.date || '');
+      const sorted = [...data.matches.filter((m) => m.state === 'FT').sort(byDate), ...data.matches.filter((m) => m.state !== 'FT').sort((a, b) => (a.date || '').localeCompare(b.date || ''))];
+      setKids($('hlMatch'), sorted.map((m) => h('option', { value: m.match_id },
+        `${m.highlight ? '▶ ' : ''}${m.stage} · ${m.home_team} ${m.state === 'FT' ? m.home_score + '-' + m.away_score : 'v'} ${m.away_team}${m.date ? ' · ' + m.date : ''}`)));
+      const withHl = data.matches.filter((m) => m.highlight);
+      setKids($('hlList'), withHl.length ? withHl.map((m) => rowOf(
+        h('div', {}, h('div', {}, `▶ ${m.home_team} v ${m.away_team}`), h('div', { class: 'result-meta' }, `${m.stage} · youtu.be/${m.highlight.youtube_id}${m.highlight.credit ? ' · ' + m.highlight.credit : ''}`)),
+        delBtn('Remove', () => deleteHighlight(m.match_id)),
+      )) : note('No highlight videos yet.'));
       if (!data.matches.length) { setKids(list, note('No matches yet.')); return; }
       setKids(list, data.matches.map((m) => rowOf(
         h('div', {},
@@ -1374,6 +1397,29 @@
       showMsg(msg, apply ? `Saved ${data.saved} result(s).` : `${data.would_save} result(s) ready to save. Press "Save results" to confirm.`, false);
       if (apply) { await loadTournamentMatches(); }
     } catch (e) { showMsg(msg, e.message, true); }
+  }
+
+  async function saveHighlight() {
+    const msg = $('hlMsg');
+    if (!currentTournamentId) { showMsg(msg, 'Pick a tournament first.', true); return; }
+    const match_id = $('hlMatch').value, url = $('hlUrl').value.trim(), credit = $('hlCredit').value.trim();
+    if (!match_id || !url) { showMsg(msg, 'Pick a game and paste a YouTube link.', true); return; }
+    try {
+      const res = await fetch(`${apiBase()}/api/admin/tournaments/${encodeURIComponent(currentTournamentId)}/highlights`, {
+        method: 'POST', headers: adminHeaders(), body: JSON.stringify({ match_id, url, credit }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not save.');
+      showMsg(msg, 'Highlights saved. Fans will see a "Watch highlights" button on that game.', false);
+      $('hlUrl').value = '';
+      await loadTournamentMatches();
+    } catch (e) { showMsg(msg, e.message, true); }
+  }
+
+  async function deleteHighlight(matchId) {
+    if (!confirm('Remove the highlights video from this game?')) return;
+    await fetch(`${apiBase()}/api/admin/tournaments/highlights/${encodeURIComponent(matchId)}`, { method: 'DELETE', headers: adminHeaders() });
+    await loadTournamentMatches();
   }
 
   async function addTournamentMatch() {
@@ -2004,7 +2050,7 @@
         get('matches/export'), get('players/profiles/export'), get('match-corrections/export-seed'),
       ]);
       const out = { agents: ag.agents, results: rs.results, stats: ts.stats, match_corrections: mc.corrections, players: ps.players,
-                    tournaments: tn.tournaments, matches: tn.matches, player_profiles: pp.player_profiles, seasons: sn.seasons,
+                    tournaments: tn.tournaments, matches: tn.matches, highlights: tn.highlights || [], player_profiles: pp.player_profiles, seasons: sn.seasons,
                     match_archive: mh.match_archive, match_statuses: mh.match_statuses,
                     analytics_daily: mh.analytics_daily, sponsors: mh.sponsors, exported_at: new Date().toISOString() };
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });

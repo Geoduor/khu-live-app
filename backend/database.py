@@ -1024,6 +1024,17 @@ def init_tournament_tables():
             created_at    TEXT NOT NULL
         )
     """)
+    # One highlight video per tournament game (YouTube video id only — never a free URL).
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS tournament_highlights (
+            match_id      TEXT PRIMARY KEY,
+            tournament_id TEXT NOT NULL,
+            youtube_id    TEXT NOT NULL,
+            credit        TEXT DEFAULT '',
+            added_by      TEXT DEFAULT '',
+            created_at    TEXT NOT NULL
+        )
+    """)
     conn.commit()
     conn.close()
 
@@ -1064,6 +1075,7 @@ def get_tournament(tournament_id: str):
 
 def delete_tournament(tournament_id: str) -> bool:
     conn = get_connection()
+    conn.execute("DELETE FROM tournament_highlights WHERE tournament_id = ?", (tournament_id,))
     conn.execute("DELETE FROM tournament_matches WHERE tournament_id = ?", (tournament_id,))
     cur = conn.execute("DELETE FROM tournaments WHERE id = ?", (tournament_id,))
     conn.commit()
@@ -1088,6 +1100,35 @@ def save_tournament_match(m: dict):
     conn.close()
 
 
+def save_highlight(h: dict):
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO tournament_highlights (match_id, tournament_id, youtube_id, credit, added_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(match_id) DO UPDATE SET tournament_id=excluded.tournament_id, youtube_id=excluded.youtube_id,
+            credit=excluded.credit, added_by=excluded.added_by
+    """, (h["match_id"], h["tournament_id"], h["youtube_id"], h.get("credit", ""), h.get("added_by", ""), datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def delete_highlight(match_id: str) -> bool:
+    conn = get_connection()
+    cur = conn.execute("DELETE FROM tournament_highlights WHERE match_id = ?", (match_id,))
+    conn.commit()
+    conn.close()
+    return cur.rowcount > 0
+
+
+def load_highlights(tournament_id: str = None) -> list:
+    conn = get_connection()
+    q = "SELECT match_id, tournament_id, youtube_id, credit, added_by FROM tournament_highlights"
+    rows = conn.execute(q + (" WHERE tournament_id = ?" if tournament_id else ""),
+                        (tournament_id,) if tournament_id else ()).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 def load_tournament_matches(tournament_id: str = None) -> list:
     conn = get_connection()
     q = "SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, date, venue, entered_by FROM tournament_matches"
@@ -1099,6 +1140,7 @@ def load_tournament_matches(tournament_id: str = None) -> list:
 
 def delete_tournament_match(match_id: str) -> bool:
     conn = get_connection()
+    conn.execute("DELETE FROM tournament_highlights WHERE match_id = ?", (match_id,))
     cur = conn.execute("DELETE FROM tournament_matches WHERE match_id = ?", (match_id,))
     conn.commit()
     conn.close()
