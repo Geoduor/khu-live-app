@@ -259,7 +259,7 @@ Only fills scores for games that already exist; never changes a game that alread
 
 `backend/fih_feed.py` polls the public feed that fih.hockey's schedule page uses
 (`https://www.fih.hockey/default.aspx?methodtype=3&client=8696669363&sport=5&league=0&timezone=0530&language=en&gamestate=4`)
-every 60 s, only between 08:00 and midnight Nairobi time on the tournament's dates.
+every 20 s, only between 08:00 and midnight Nairobi time on the tournament's dates.
 Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name`).
 
 * Finished games fill scores through `tournament_ingest` rules (never over a score a person entered; may correct its own). Entered by `fih-feed`.

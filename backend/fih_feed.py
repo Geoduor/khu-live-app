@@ -31,7 +31,7 @@ FEED_URLS = [u.strip() for u in os.environ.get("FIH_FEED_URLS", DEFAULT_URL).spl
 # Our tournament id -> text that must appear in FIH's series_name
 TOURNAMENTS = {"fih-youth-hockey5s-world-cup-2026-cairo": "Youth Hockey5s World Cup 2026"}
 MAX_BYTES = 2_000_000
-LIVE_TTL = 15 * 60          # forget a live score not refreshed for 15 minutes
+LIVE_TTL = 5 * 60           # safety net: forget a live score not refreshed for 5 minutes
 EAT = timezone(timedelta(hours=3))
 
 LIVE = {}                   # match_id -> {"home_score", "away_score", "status", "at"}
@@ -41,8 +41,10 @@ STATUS = {"last_run": None, "last_ok": None, "last_error": "", "saved": 0, "adde
 def _state(item) -> str:
     s = str(item.get("event_state") or "").upper()
     txt = str(item.get("event_status") or "").lower()
-    if s == "R" or "complete" in txt or txt in ("ft", "full time", "result"):
+    if s in ("R", "C", "F") or any(w in txt for w in ("complete", "full time", "full-time", "ended", "end of match", "finished", "final result")) or txt in ("ft", "result"):
         return "final"
+    if any(w in txt for w in ("abandon", "postpone", "cancel", "suspend")):
+        return "other"
     if s == "U" or "yet to" in txt or "scheduled" in txt:
         return "upcoming"
     if s == "L" or any(w in txt for w in ("progress", "live", "half", "quarter", "break", "shoot")):
@@ -106,6 +108,7 @@ def sync(rows: list, tournament_id: str, load_matches, save_match, now=None) -> 
     matches = load_matches(tournament_id)
     saved = added = live = 0
     finals, conflicts = [], []
+    live_now = set()
     for r in rows:
         h, a = _canon(r, "home"), _canon(r, "away")
         if not h or not a or h == a or not r["gender"]:
@@ -119,6 +122,7 @@ def sync(rows: list, tournament_id: str, load_matches, save_match, now=None) -> 
             m = cands[0]
             hs, as_ = (r["home_score"], r["away_score"]) if m["home_team"] == h else (r["away_score"], r["home_score"])
             LIVE[m["match_id"]] = {"home_score": hs, "away_score": as_, "status": r["status"] or "Live", "at": now}
+            live_now.add(m["match_id"])
             live += 1
         elif r["state"] == "final" and r["home_score"] is not None and r["away_score"] is not None:
             if cands:
@@ -144,7 +148,13 @@ def sync(rows: list, tournament_id: str, load_matches, save_match, now=None) -> 
             rep, ups = ti.plan_updates([f], pool, source="feed")
             saved += ti.apply_updates(ups, "fih-feed", save_match)
             conflicts += [f"{f['gender']}: {f['home']} {f['home_score']}-{f['away_score']} {f['away']} — {x['why']}" for x in rep if x["status"] == "conflict"]
-    # drop stale live scores
+    # The moment FIH stops calling a game live (finished, abandoned, or gone from the feed), it stops
+    # being LIVE here too — no waiting for a timeout. Only for this tournament's games, and only after a
+    # successful fetch (this function is never called when the fetch failed).
+    ours = {m["match_id"] for m in matches}
+    for k in [k for k in LIVE if k in ours and k not in live_now]:
+        LIVE.pop(k, None)
+    # safety net: forget anything not refreshed for a long time
     for k in [k for k, v in LIVE.items() if now - v["at"] > LIVE_TTL]:
         LIVE.pop(k, None)
     return {"saved": saved, "added": added, "live": live, "seen": len(rows), "conflicts": conflicts[:10]}

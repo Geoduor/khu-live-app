@@ -231,9 +231,10 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
     return () => { alive = false; };
   }, [id]);
 
-  // While a tournament is on, refresh quietly every 30 s (only when the page is visible)
+  // While a tournament is on, refresh quietly (every 10 s while a game is live, else 20 s; only when visible)
   // so live scores and new results appear without pulling down.
   const ongoing = data?.tournament && liveStatus(data.tournament, data?.totals?.played ?? 0, data?.totals?.matches ?? 0) === "ongoing";
+  const liveOn = (data?.live_count || 0) > 0;
   useEffect(() => {
     if (!ongoing) return undefined;
     let alive = true;
@@ -241,10 +242,10 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
       if (document.visibilityState !== "visible") return;
       getTournament(id).then((d) => alive && d && d.tournament && setData(d)).catch(() => {});
     };
-    const iv = setInterval(tick, 30000);
+    const iv = setInterval(tick, liveOn ? 10000 : 20000);
     document.addEventListener("visibilitychange", tick);
     return () => { alive = false; clearInterval(iv); document.removeEventListener("visibilitychange", tick); };
-  }, [id, ongoing]);
+  }, [id, ongoing, liveOn]);
 
   const t = data?.tournament;
   const matches = useMemo(() => data?.matches || [], [data]);

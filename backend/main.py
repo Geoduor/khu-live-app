@@ -5002,7 +5002,7 @@ def _reconcile_shop_payments():
 
 
 scheduler.add_job(_reconcile_shop_payments, "interval", minutes=1, id="shop_reconcile", replace_existing=True, max_instances=1, coalesce=True)
-scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=60, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=20, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
 
 
