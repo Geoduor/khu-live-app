@@ -53,6 +53,7 @@ import database as db
 import dbconn
 import tournaments as tn
 import tournament_ingest as ti
+import fih_feed
 import push
 
 # league_short (e.g. "PLM") -> that league's full LEAGUES entry —
@@ -4521,6 +4522,13 @@ def get_tournament_detail(tournament_id: str):
     logo_lookup = build_team_logo_lookup()
     if logo_lookup:
         backfill_match_logos(detail["matches"], logo_lookup, build_fuzzy_team_records())
+    # Live scores from the FIH feed (memory only — never saved as a result until FIH says it's finished).
+    live_n = 0
+    for m in detail["matches"]:
+        lv = fih_feed.live_for(m["match_id"]) if m.get("home_score") is None else None
+        if lv:
+            m["live"] = lv; live_n += 1
+    detail["live_count"] = live_n
     return detail
 
 
@@ -4590,6 +4598,23 @@ def save_tournament_match_endpoint(tournament_id: str, payload: TournamentMatchI
     data["entered_by"] = entered_by
     db.save_tournament_match(data)
     return {"message": "Match saved.", "match_id": data["match_id"]}
+
+
+@app.get("/api/admin/fih-feed/status")
+def fih_feed_status(x_admin_token: str = Header(default="")):
+    """Admin: when the FIH feed last ran, what it saved, and any scores it refused to overwrite."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {**fih_feed.STATUS, "live_now": len(fih_feed.LIVE)}
+
+
+@app.post("/api/admin/fih-feed/run")
+def fih_feed_run(request: Request, x_admin_token: str = Header(default="")):
+    """Admin: fetch from FIH right now (ignores the match-day time window)."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "fihrun", 6, 60)
+    return fih_feed.run_once(db, force=True)
 
 
 class PasteResultsInput(BaseModel):
@@ -4977,6 +5002,7 @@ def _reconcile_shop_payments():
 
 
 scheduler.add_job(_reconcile_shop_payments, "interval", minutes=1, id="shop_reconcile", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=60, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
 
 

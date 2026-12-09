@@ -253,3 +253,18 @@ All error responses follow FastAPI's default shape: `{"detail": "message"}`.
 `POST /api/admin/tournaments/{tournament_id}/paste-results` with `{"text": "...", "apply": false, "gender": null}`.
 One game per line (`Kenya 3-1 Poland`, optional `(Men)` / `(Women)` or a `Men` / `Women` heading line). `apply:false` previews, `apply:true` saves.
 Only fills scores for games that already exist; never changes a game that already has a score; never creates games or teams; scores 0-99. Returns a per-line report. Rules live in `backend/tournament_ingest.py` so an automatic feed can reuse them.
+
+
+## FIH feed (automatic tournament results + live scores)
+
+`backend/fih_feed.py` polls the public feed that fih.hockey's schedule page uses
+(`https://www.fih.hockey/default.aspx?methodtype=3&client=8696669363&sport=5&league=0&timezone=0530&language=en&gamestate=4`)
+every 60 s, only between 08:00 and midnight Nairobi time on the tournament's dates.
+Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name`).
+
+* Finished games fill scores through `tournament_ingest` rules (never over a score a person entered; may correct its own). Entered by `fih-feed`.
+* Games in progress are kept in memory only and returned as `match.live = {home_score, away_score, status}` plus `live_count` on `GET /api/tournaments/{id}`.
+* Knockout games FIH lists that we don't have are added (stage `Men – Semi-final` etc.).
+* `GET /api/admin/fih-feed/status` (admin): last run, counts, last error, scores it refused to overwrite.
+* `POST /api/admin/fih-feed/run` (admin, 6/min): fetch now.
+* Env: `FIH_FEED_ENABLED=0` turns it off; `FIH_FEED_URLS` (comma-separated, fih.hockey only) overrides the address.
