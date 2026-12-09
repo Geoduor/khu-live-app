@@ -5,7 +5,7 @@ import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 
-const STATUS_LABEL = { upcoming: "Upcoming", ongoing: "Happening now", completed: "Completed" };
+const STATUS_LABEL = { upcoming: "Upcoming", ongoing: "Live now", completed: "Completed" };
 
 function fmt(s, withYear) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
@@ -20,12 +20,15 @@ function dateRange(t) {
   }
   return fmt(t.start_date || t.end_date, true);
 }
+const todayKey = () => {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+};
 // The stored status is set by hand, so work it out from the dates first
 // (a tournament whose last day has passed is over, whatever its scores say),
 // then from the scores.
 function liveStatus(t, played, total) {
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const today = todayKey();
   const end = t.end_date || t.start_date;
   if (end && end < today) return "completed";
   if (t.start_date && t.start_date > today) return "upcoming";
@@ -34,10 +37,54 @@ function liveStatus(t, played, total) {
   return t.status;
 }
 
+// ── team badges: FIH-style three-letter codes for national teams, initials for clubs ──
+const CODES = {
+  austria: "AUT", bangladesh: "BAN", brazil: "BRA", chile: "CHI", china: "CHN", egypt: "EGY", india: "IND",
+  iran: "IRI", kazakhstan: "KAZ", kenya: "KEN", nigeria: "NGR", poland: "POL", "south africa": "RSA",
+  switzerland: "SUI", ukraine: "UKR", uruguay: "URU", uganda: "UGA", tanzania: "TAN", zambia: "ZAM", ghana: "GHA",
+  zimbabwe: "ZIM", namibia: "NAM", england: "ENG", germany: "GER", netherlands: "NED", argentina: "ARG",
+  australia: "AUS", belgium: "BEL", spain: "ESP", pakistan: "PAK", malaysia: "MAS", japan: "JPN", korea: "KOR",
+};
+function badgeText(name) {
+  const n = (name || "").trim();
+  const code = CODES[n.toLowerCase()];
+  if (code) return code;
+  const words = n.replace(/[^A-Za-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  return words.slice(0, 3).map((w) => w[0]).join("").toUpperCase();
+}
+function badgeHue(name) {
+  let h = 0;
+  for (const ch of (name || "").toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+}
+const isKenya = (name) => /^kenya\b/i.test((name || "").trim());
+
+function Crest({ name, size = "md" }) {
+  const k = isKenya(name);
+  return (
+    <span className={`cx-crest cx-crest-${size} ${k ? "cx-crest-ke" : ""}`} style={k ? undefined : { "--h": badgeHue(name) }} aria-hidden="true">
+      {badgeText(name)}
+    </span>
+  );
+}
+
+function ProgressRing({ played, total }) {
+  const pct = total ? Math.min(1, played / total) : 0;
+  const r = 15, c = 2 * Math.PI * r;
+  return (
+    <svg className="cx-ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle cx="18" cy="18" r={r} className="cx-ring-bg" />
+      <circle cx="18" cy="18" r={r} className="cx-ring-fg" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 18 18)" />
+    </svg>
+  );
+}
+
 /**
  * TournamentsView — hosted tournaments, kept completely separate from
  * the league tables/fixtures/results. List → tap a tournament → its
- * matches (grouped by stage, first game to last) and computed group tables.
+ * matches (by day) and computed group tables.
  */
 export default function TournamentsView() {
   const [list, setList] = useState(null);
@@ -57,6 +104,11 @@ export default function TournamentsView() {
     return <TournamentDetail id={selectedId} onBack={() => setSelectedId(null)} />;
   }
 
+  const order = { ongoing: 0, upcoming: 1, completed: 2 };
+  const sorted = (list || []).map((t) => ({ t, st: liveStatus(t, t.matches_played, t.matches_total) }))
+    .sort((a, b) => (order[a.st] ?? 3) - (order[b.st] ?? 3)
+      || (a.st === "completed" ? (b.t.start_date || "").localeCompare(a.t.start_date || "") : (a.t.start_date || "").localeCompare(b.t.start_date || "")));
+
   return (
     <div className="section">
       <div className="sec-head">
@@ -68,32 +120,29 @@ export default function TournamentsView() {
       ) : list === null ? (
         <LoadingState message="Loading tournaments..." />
       ) : list.length === 0 ? (
-        <ErrorState
-          title="No tournaments yet"
-          message="When a tournament is added, its fixtures, results and group tables will show up here."
-          compact
-        />
+        <ErrorState title="No tournaments yet" message="When a tournament is added, its fixtures, results and group tables will show up here." compact />
       ) : (
-        <div className="match-list">
-          {list.map((t) => {
-            const st = liveStatus(t, t.matches_played, t.matches_total);
-            const pct = t.matches_total > 0 ? Math.min(100, Math.round((t.matches_played / t.matches_total) * 100)) : 0;
+        <div className="cx-list">
+          {sorted.map(({ t, st }) => {
+            const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.start_date || "");
+            const day = d ? +d[3] : "";
+            const mon = d ? new Date(+d[1], +d[2] - 1, 1).toLocaleDateString("en-GB", { month: "short" }).toUpperCase() : "TBC";
             return (
-              <div key={t.id} className={`tour-card tour-card-${st}`} onClick={() => setSelectedId(t.id)}>
-                <div className="tour-card-top">
-                  <span className={`tour-status tour-status-${st}`}>{STATUS_LABEL[st] || t.status}</span>
-                  <span className="tour-dates">{dateRange(t)}</span>
-                </div>
-                <div className="tour-name">{t.name}</div>
-                {t.venue && <div className="tour-venue">📍 {t.venue}</div>}
-                <div className="tour-progress">
-                  <div className="tour-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
-                  <div className="tour-count">
-                    <span>{t.matches_played} of {t.matches_total} matches played</span>
-                    <span className="tour-open">View ›</span>
-                  </div>
-                </div>
-              </div>
+              <button key={t.id} type="button" className={`cx-tcard cx-tcard-${st}`} onClick={() => setSelectedId(t.id)}>
+                <span className="cx-tdate" aria-hidden="true"><b>{day}</b><span>{mon}</span></span>
+                <span className="cx-tbody">
+                  <span className="cx-tline">
+                    <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{STATUS_LABEL[st] || t.status}</span>
+                    <span className="cx-tdates">{dateRange(t)}</span>
+                  </span>
+                  <span className="cx-tname">{t.name}</span>
+                  {t.venue && <span className="cx-tvenue">📍 {t.venue}</span>}
+                </span>
+                <span className="cx-tprog" aria-label={`${t.matches_played} of ${t.matches_total} matches played`}>
+                  <ProgressRing played={t.matches_played} total={t.matches_total} />
+                  <span className="cx-tprog-n">{t.matches_played}<small>/{t.matches_total}</small></span>
+                </span>
+              </button>
             );
           })}
         </div>
@@ -112,9 +161,9 @@ function parseDate(s) {
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
 }
 const dayKey = (s) => (s || "").slice(0, 10);
-const dayLabel = (s) => {
+const dayLabel = (s, opts = { weekday: "long", day: "numeric", month: "short" }) => {
   const d = parseDate(s);
-  return d ? d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) : "Date to be confirmed";
+  return d ? d.toLocaleDateString("en-GB", opts) : "Date to be confirmed";
 };
 const timeLabel = (s) => ((s || "").length >= 16 ? s.slice(11, 16) : "");
 
@@ -123,26 +172,46 @@ function winnerOf(m) {
   return m.home_score > m.away_score ? m.home_team : m.away_team;
 }
 
-function ResultRow({ m }) {
+function MatchCard({ m }) {
   const done = hasScore(m);
   const w = winnerOf(m);
-  return (
-    <div className={`tr-row ${done ? "" : "tr-row-up"}`}>
-      <div className="tr-time">{timeLabel(m.date) || "—"}</div>
-      <div className={`tr-team tr-home ${w === m.home_team ? "tr-win" : done && w ? "tr-lose" : ""}`}>{m.home_team}</div>
-      <div className={`tr-score ${done ? "" : "tr-vs"}`}>
-        {done ? (<><span>{m.home_score}</span><i>–</i><span>{m.away_score}</span></>) : "vs"}
-      </div>
-      <div className={`tr-team tr-away ${w === m.away_team ? "tr-win" : done && w ? "tr-lose" : ""}`}>{m.away_team}</div>
+  const ke = isKenya(m.home_team) || isKenya(m.away_team);
+  const side = (team, score) => (
+    <div className={`cx-side ${done && w ? (w === team ? "cx-win" : "cx-lose") : ""}`}>
+      <Crest name={team} />
+      <span className="cx-team">{team}</span>
+      <span className="cx-score">{done ? score : ""}</span>
     </div>
+  );
+  return (
+    <article className={`cx-match ${done ? "cx-ft" : "cx-up"} ${ke ? "cx-ke" : ""}`}
+      aria-label={done ? `${m.home_team} ${m.home_score}, ${m.away_team} ${m.away_score}` : `${m.home_team} v ${m.away_team}`}>
+      <div className="cx-mhead">
+        <span className="cx-stage">{stageName(m.stage) || "Match"}</span>
+        <span className={`cx-state ${done ? "cx-state-ft" : ""}`}>{done ? "FT" : timeLabel(m.date) || "TBC"}</span>
+      </div>
+      {side(m.home_team, m.home_score)}
+      {side(m.away_team, m.away_score)}
+    </article>
+  );
+}
+
+function FormDots({ form }) {
+  return (
+    <span className="cx-form" aria-label={`Form: ${form.join(" ") || "no games"}`}>
+      {form.map((r, i) => <i key={i} className={`cx-f-${r}`}>{r}</i>)}
+    </span>
   );
 }
 
 function TournamentDetail({ id, onBack }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("results");
+  const [tab, setTab] = useState("matches");
   const [cat, setCat] = useState("");
+  const [day, setDay] = useState(null); // null = pick automatically
+  const [kenyaOnly, setKenyaOnly] = useState(false);
+  const [showDesc, setShowDesc] = useState(false);
 
   useEffect(() => {
     setData(null); setError("");
@@ -163,18 +232,35 @@ function TournamentDetail({ id, onBack }) {
   const active = cats.includes(cat) ? cat : cats[0] || "";
 
   const mine = useMemo(() => matches.filter((m) => !active || catOf(m.stage) === active), [matches, active]);
-  const upNext = useMemo(
-    () => mine.filter((m) => !hasScore(m)).sort((a, b) => (a.date || "").localeCompare(b.date || "")),
-    [mine]
+  const hasKenya = useMemo(() => mine.some((m) => isKenya(m.home_team) || isKenya(m.away_team)), [mine]);
+  const shown = useMemo(
+    () => (kenyaOnly && hasKenya ? mine.filter((m) => isKenya(m.home_team) || isKenya(m.away_team)) : mine)
+      .slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")),
+    [mine, kenyaOnly, hasKenya]
   );
-  // Played games grouped by stage, latest stage first; inside a stage, latest game first.
-  const stageGroups = useMemo(() => {
-    const order = (data?.stages || []).filter((s) => !active || catOf(s) === active).slice().reverse();
-    return order.map((s) => ({
-      stage: s,
-      games: mine.filter((m) => m.stage === s && hasScore(m)).sort((a, b) => (b.date || "").localeCompare(a.date || "")),
-    })).filter((g) => g.games.length > 0);
-  }, [data, mine, active]);
+
+  // Days that have games ("" = date to be confirmed, listed last).
+  const days = useMemo(() => {
+    const keys = [];
+    shown.forEach((m) => { const k = dayKey(m.date); if (!keys.includes(k)) keys.push(k); });
+    return keys.sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+  }, [shown]);
+  // Default: today if it has games, else the next day with unplayed games, else the last day played.
+  const autoDay = useMemo(() => {
+    const today = todayKey();
+    if (days.includes(today)) return today;
+    const next = days.find((k) => k && k > today && shown.some((m) => dayKey(m.date) === k && !hasScore(m)));
+    if (next) return next;
+    const past = days.filter((k) => k && k <= today);
+    return past.length ? past[past.length - 1] : days[0] ?? "all";
+  }, [days, shown]);
+  const curDay = day === "all" || days.includes(day) ? day : autoDay;
+  const dayGames = curDay === "all" ? shown : shown.filter((m) => dayKey(m.date) === curDay);
+  const byDay = useMemo(() => {
+    const out = [];
+    dayGames.forEach((m) => { const k = dayKey(m.date); if (!out.length || out[out.length - 1].k !== k) out.push({ k, d: m.date, games: [] }); out[out.length - 1].games.push(m); });
+    return out;
+  }, [dayGames]);
 
   const champions = useMemo(() => {
     const out = [];
@@ -186,10 +272,27 @@ function TournamentDetail({ id, onBack }) {
     return out;
   }, [matches, cats]);
 
+  // Form (last 3, oldest → newest) per group + team, from this competition's games.
+  const formOf = useMemo(() => {
+    const map = {};
+    mine.filter(hasScore).slice().sort((a, b) => (a.date || "").localeCompare(b.date || "")).forEach((m) => {
+      const g = (m.group_name || "").toLowerCase();
+      const res = (me, them) => (me > them ? "W" : me < them ? "L" : "D");
+      [[m.home_team, m.home_score, m.away_score], [m.away_team, m.away_score, m.home_score]].forEach(([tm, a, b]) => {
+        const key = `${g}|${tm.toLowerCase()}`;
+        (map[key] = map[key] || []).push(res(a, b));
+      });
+    });
+    return (g, tm) => (map[`${(g || "").toLowerCase()}|${(tm || "").toLowerCase()}`] || []).slice(-3);
+  }, [mine]);
+
   const groupsFor = (data?.group_tables || []).filter((g) => !active || g.group.startsWith(active));
   const played = data?.totals?.played ?? matches.filter(hasScore).length;
   const total = data?.totals?.matches ?? matches.length;
   const pct = total ? Math.round((played / total) * 100) : 0;
+  const goals = matches.filter(hasScore).reduce((s, m) => s + m.home_score + m.away_score, 0);
+  const teams = new Set(matches.flatMap((m) => [`${catOf(m.stage)}|${m.home_team}`, `${catOf(m.stage)}|${m.away_team}`])).size;
+  const st = t ? liveStatus(t, played, total) : "";
 
   const shareGroup = async (g) => {
     const canvas = await renderTableCard({
@@ -198,6 +301,12 @@ function TournamentDetail({ id, onBack }) {
       rows: g.rows.map((r) => ({ ...r, logo: "" })),
     }, "Results entered by KHU Live");
     return shareCanvas(canvas, `${slug(t.name)}-${slug(g.group)}.png`, shareText(`${t.name} — ${g.group}`));
+  };
+
+  const dayChip = (k) => {
+    if (k === "all") return "All";
+    if (!k) return "TBC";
+    return k === todayKey() ? "Today" : dayLabel(k, { weekday: "short", day: "numeric" });
   };
 
   return (
@@ -209,16 +318,26 @@ function TournamentDetail({ id, onBack }) {
         <LoadingState message="Loading tournament..." />
       ) : (
         <>
-          <div className="tv-hero">
-            <span className={`tour-status tour-status-${liveStatus(t, played, total)}`}>{STATUS_LABEL[liveStatus(t, played, total)] || t.status}</span>
-            <div className="tv-name">{t.name}</div>
-            <div className="tv-meta">{dateRange(t)}</div>
-            {t.venue && <div className="tv-meta">📍 {t.venue}</div>}
-            <div className="tv-progress" aria-label={`${played} of ${total} matches played`}>
-              <div className="tv-bar"><span style={{ width: `${pct}%` }} /></div>
-              <div className="tv-prog-txt">{played} of {total} matches played</div>
+          <header className={`cx-hero cx-hero-${st}`}>
+            <div className="cx-hero-top">
+              <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{STATUS_LABEL[st] || t.status}</span>
+              <span className="cx-hero-dates">{dateRange(t)}</span>
             </div>
-          </div>
+            <h2 className="cx-hero-name">{t.name}</h2>
+            {t.venue && <div className="cx-hero-venue">📍 {t.venue}</div>}
+            <div className="cx-stats">
+              <div><b>{played}</b><span>Played</span></div>
+              <div><b>{Math.max(0, total - played)}</b><span>To play</span></div>
+              <div><b>{goals}</b><span>Goals</span></div>
+              <div><b>{teams}</b><span>Teams</span></div>
+            </div>
+            <div className="cx-hero-bar" aria-label={`${pct}% of matches played`}><span style={{ width: `${pct}%` }} /></div>
+            {t.description && (
+              <button type="button" className={`cx-desc ${showDesc ? "open" : ""}`} onClick={() => setShowDesc((v) => !v)} aria-expanded={showDesc}>
+                {t.description}
+              </button>
+            )}
+          </header>
 
           {champions.length > 0 && (
             <div className="tv-champs">
@@ -237,92 +356,75 @@ function TournamentDetail({ id, onBack }) {
           {cats.length > 1 && (
             <div className="tv-seg" role="tablist" aria-label="Competition">
               {cats.map((c) => (
-                <button key={c} role="tab" aria-selected={active === c} className={active === c ? "on" : ""} onClick={() => setCat(c)}>{c}</button>
+                <button key={c} role="tab" aria-selected={active === c} className={active === c ? "on" : ""} onClick={() => { setCat(c); setDay(null); }}>{c}</button>
               ))}
             </div>
           )}
 
           <div className="tv-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "results"} className={tab === "results" ? "on" : ""} onClick={() => setTab("results")}>Results</button>
+            <button role="tab" aria-selected={tab === "matches"} className={tab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>Matches</button>
             {groupsFor.length > 0 && (
               <button role="tab" aria-selected={tab === "tables"} className={tab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>Tables</button>
             )}
           </div>
 
-          {tab === "results" && (
+          {tab === "matches" && (
             matches.length === 0 ? (
               <ErrorState title="No matches yet" message="Fixtures and results will appear here once they are added." compact />
             ) : (
               <>
-                {upNext.length > 0 && (
-                  <div className="tv-block">
-                    <div className="tv-block-h">Up next</div>
-                    <div className="tv-card">
-                      {upNext.map((m) => (
-                        <div key={m.match_id}>
-                          <div className="tv-stage-tag">{stageName(m.stage)} · {dayLabel(m.date)}</div>
-                          <ResultRow m={m} />
-                        </div>
-                      ))}
+                <div className="cx-chips" role="group" aria-label="Choose a day">
+                  {hasKenya && (
+                    <button type="button" className={`cx-chip cx-chip-ke ${kenyaOnly ? "on" : ""}`} aria-pressed={kenyaOnly} onClick={() => setKenyaOnly((v) => !v)}>🇰🇪 Kenya</button>
+                  )}
+                  {days.length > 1 && ["all", ...days].map((k) => (
+                    <button key={k || "tbc"} type="button" className={`cx-chip ${curDay === k ? "on" : ""}`} aria-pressed={curDay === k} onClick={() => setDay(k)}>{dayChip(k)}</button>
+                  ))}
+                </div>
+                {byDay.length === 0 && <ErrorState title="No games" message="No games on this day." compact />}
+                {byDay.map((d) => (
+                  <section key={d.k || "tbc"} className="cx-day">
+                    <h3 className="cx-day-h">
+                      {d.k === todayKey() ? "Today · " : ""}{dayLabel(d.d)}
+                      <span>{d.games.filter(hasScore).length}/{d.games.length} played</span>
+                    </h3>
+                    <div className="cx-grid">
+                      {d.games.map((m) => <MatchCard key={m.match_id} m={m} />)}
                     </div>
-                  </div>
-                )}
-                {stageGroups.length === 0 && upNext.length === 0 && (
-                  <ErrorState title="No results yet" message="Scores will appear here as games finish." compact />
-                )}
-                {stageGroups.map((g) => {
-                  const days = [];
-                  g.games.forEach((m) => { const k = dayKey(m.date); if (!days.length || days[days.length - 1].k !== k) days.push({ k, d: m.date, games: [] }); days[days.length - 1].games.push(m); });
-                  return (
-                    <div key={g.stage} className="tv-block">
-                      <div className="tv-block-h">{stageName(g.stage)}<span>{g.games.length} {g.games.length === 1 ? "game" : "games"}</span></div>
-                      <div className="tv-card">
-                        {days.map((d) => (
-                          <div key={d.k}>
-                            {(days.length > 1 || stageName(g.stage) === "Pool") && <div className="tv-day">{dayLabel(d.d)}</div>}
-                            {d.games.map((m) => <ResultRow key={m.match_id} m={m} />)}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
+                  </section>
+                ))}
               </>
             )
           )}
 
-          {tab === "tables" && groupsFor.map((g) => (
-            <div key={g.group} className="tv-block">
-              <div className="tv-block-h">
-                {g.group}
-                <ShareButton label="Share table" onShare={() => shareGroup(g)} />
-              </div>
-              <div className="tv-card table-scroll">
-                <table className="league-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: "100%" }}>Team</th>
-                      <th>Pl</th><th>W</th><th>D</th><th>L</th><th>GD</th>
-                      <th style={{ color: "var(--amber)" }}>Pts</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {g.rows.map((r) => (
-                      <tr key={r.team} className={r.position <= 3 ? `tv-top tv-top-${r.position}` : ""}>
-                        <td><div className="team-cell"><span className="pos-num">{r.position}</span><span className="team-tname">{r.team}</span></div></td>
-                        <td style={{ color: "var(--muted)" }}>{r.played}</td>
-                        <td style={{ fontWeight: 700 }}>{r.won}</td>
-                        <td style={{ color: "var(--muted)" }}>{r.drawn}</td>
-                        <td style={{ color: "var(--muted)" }}>{r.lost}</td>
-                        <td className={`gd-td ${r.goal_diff > 0 ? "gd-pos" : r.goal_diff < 0 ? "gd-neg" : "gd-zero"}`}>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
-                        <td className="pts-td">{r.points}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          {tab === "tables" && (
+            <div className="cx-tables">
+              {groupsFor.map((g) => (
+                <section key={g.group} className="cx-pool">
+                  <div className="cx-pool-h">
+                    <h3>{active && g.group.startsWith(active) ? g.group.slice(active.length).trim() || g.group : g.group}</h3>
+                    <ShareButton label="Share" onShare={() => shareGroup(g)} />
+                  </div>
+                  <table className="cx-table">
+                    <thead>
+                      <tr><th className="cx-tl">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th className="cx-pts">Pts</th><th className="cx-hide-xs">Form</th></tr>
+                    </thead>
+                    <tbody>
+                      {g.rows.map((r) => (
+                        <tr key={r.team} className={isKenya(r.team) ? "cx-row-ke" : ""}>
+                          <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.position}</span><Crest name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
+                          <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
+                          <td className={r.goal_diff > 0 ? "cx-gd-p" : r.goal_diff < 0 ? "cx-gd-n" : ""}>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
+                          <td className="cx-pts">{r.points}</td>
+                          <td className="cx-hide-xs"><FormDots form={formOf(g.group, r.team)} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              ))}
             </div>
-          ))}
+          )}
         </>
       )}
     </div>
