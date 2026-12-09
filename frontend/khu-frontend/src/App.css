@@ -1482,3 +1482,10 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 /* ticker flags */
 .tk-team{ display:flex; align-items:center; gap:6px; }
 .tk-away{ justify-content:flex-end; }
+
+/* highlights: the red button again, but compact */
+.cx-hl-link{ background:linear-gradient(90deg,#BB0000,#8a0000); color:#fff; padding:6px 12px 6px 10px; border-radius:999px; font-size:12px; font-weight:800;
+  box-shadow:0 2px 8px rgba(187,0,0,.25); gap:6px; }
+:root[data-theme="dark"] .cx-hl-link{ color:#fff; }
+.cx-hl-link:hover{ text-decoration:none; filter:brightness(1.08); }
+.cx-hl-link svg{ width:12px; height:12px; }
