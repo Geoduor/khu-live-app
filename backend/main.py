@@ -4529,6 +4529,11 @@ def get_tournament_detail(tournament_id: str):
         if lv:
             m["live"] = lv; live_n += 1
     detail["live_count"] = live_n
+    hl = {h["match_id"]: h for h in db.load_highlights(tournament_id)}
+    for m in detail["matches"]:
+        h = hl.get(m["match_id"])
+        if h:
+            m["highlight"] = {"youtube_id": h["youtube_id"], "credit": h.get("credit") or ""}
     return detail
 
 
@@ -4617,6 +4622,70 @@ def fih_feed_run(request: Request, x_admin_token: str = Header(default="")):
     return fih_feed.run_once(db, force=True)
 
 
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def youtube_id_from(text: str):
+    """A YouTube link (watch?v=, youtu.be/, shorts/, live/, embed/) or a bare id -> the 11-character
+    video id, or None. Only youtube.com / youtu.be hosts are accepted."""
+    t = (text or "").strip()
+    if _YT_ID.match(t):
+        return t
+    try:
+        from urllib.parse import urlparse, parse_qs
+        u = urlparse(t if "://" in t else "https://" + t)
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if u.scheme not in ("http", "https"):
+        return None
+    vid = None
+    if host == "youtu.be":
+        vid = u.path.strip("/").split("/")[0]
+    elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"):
+        if u.path == "/watch":
+            vid = (parse_qs(u.query).get("v") or [""])[0]
+        else:
+            parts = [p for p in u.path.split("/") if p]
+            if len(parts) >= 2 and parts[0] in ("shorts", "live", "embed", "v"):
+                vid = parts[1]
+    return vid if vid and _YT_ID.match(vid) else None
+
+
+def _clean_credit(c) -> str:
+    return re.sub(r"[\x00-\x1f<>]", "", str(c or "")).strip()[:60]
+
+
+class HighlightInput(BaseModel):
+    match_id: str = Field(max_length=80)
+    url: str = Field(max_length=300)
+    credit: str = Field(default="", max_length=60)
+
+
+@app.post("/api/admin/tournaments/{tournament_id}/highlights")
+def save_match_highlight(tournament_id: str, payload: HighlightInput, x_admin_token: str = Header(default="")):
+    """Admin: attach a YouTube highlights video to one game of this tournament (replaces any earlier one)."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if not any(m["match_id"] == payload.match_id for m in db.load_tournament_matches(tournament_id)):
+        raise HTTPException(status_code=404, detail="That game isn't in this tournament.")
+    vid = youtube_id_from(payload.url)
+    if not vid:
+        raise HTTPException(status_code=400, detail="Paste a YouTube link (youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/...).")
+    db.save_highlight({"match_id": payload.match_id, "tournament_id": tournament_id, "youtube_id": vid,
+                       "credit": _clean_credit(payload.credit), "added_by": "Admin"})
+    return {"message": "Highlights saved.", "youtube_id": vid}
+
+
+@app.delete("/api/admin/tournaments/highlights/{match_id}")
+def delete_match_highlight(match_id: str, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if not db.delete_highlight(match_id):
+        raise HTTPException(status_code=404, detail="No highlights for that game.")
+    return {"message": "Highlights removed."}
+
+
 class PasteResultsInput(BaseModel):
     text: str = Field(max_length=6000)
     apply: bool = False
@@ -4655,7 +4724,7 @@ def admin_export_tournaments_seed(x_admin_token: str = Header(default="")):
     tournaments survive Render cold starts. Admin-only."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    return {"tournaments": db.load_tournaments(), "matches": db.load_tournament_matches()}
+    return {"tournaments": db.load_tournaments(), "matches": db.load_tournament_matches(), "highlights": db.load_highlights()}
 
 
 @app.post("/api/admin/restore")
@@ -4720,6 +4789,13 @@ async def admin_restore_backup(request: Request, x_admin_token: str = Header(def
     db.init_tournament_tables()
     run("tournaments", data.get("tournaments"), db.save_tournament)
     run("tournament_matches", data.get("matches"), db.save_tournament_match)
+    def _restore_highlight(h):
+        vid = youtube_id_from(str(h.get("youtube_id") or ""))
+        if not vid or not isinstance(h.get("match_id"), str) or not isinstance(h.get("tournament_id"), str):
+            raise ValueError("invalid highlight")
+        db.save_highlight({"match_id": h["match_id"][:80], "tournament_id": h["tournament_id"][:80], "youtube_id": vid,
+                           "credit": _clean_credit(h.get("credit")), "added_by": str(h.get("added_by") or "")[:60]})
+    run("highlights", data.get("highlights"), _restore_highlight)
     try:
         report["match_archive"] = db.import_match_archive(data.get("match_archive") or []) if isinstance(data.get("match_archive"), list) else 0
         report["match_statuses"] = db.import_match_statuses(data.get("match_statuses")) if isinstance(data.get("match_statuses"), dict) else 0

@@ -268,3 +268,11 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 * `GET /api/admin/fih-feed/status` (admin): last run, counts, last error, scores it refused to overwrite.
 * `POST /api/admin/fih-feed/run` (admin, 6/min): fetch now.
 * Env: `FIH_FEED_ENABLED=0` turns it off; `FIH_FEED_URLS` (comma-separated, fih.hockey only) overrides the address.
+
+
+## Match highlight videos (tournaments)
+
+* `POST /api/admin/tournaments/{tournament_id}/highlights` (admin) `{match_id, url, credit}` — `url` must be a YouTube link (watch / youtu.be / shorts / live / embed) or an 11-character id; only the id is stored. Saving again replaces it.
+* `DELETE /api/admin/tournaments/highlights/{match_id}` (admin).
+* `GET /api/tournaments/{id}` adds `match.highlight = {youtube_id, credit}`.
+* The app plays it with YouTube's privacy-enhanced player (`youtube-nocookie.com`), loaded only when a fan taps **Watch highlights**. Included in backups and restore; deleting a game or tournament deletes its highlight.

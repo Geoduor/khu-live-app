@@ -174,7 +174,7 @@ function winnerOf(m) {
   return m.home_score > m.away_score ? m.home_team : m.away_team;
 }
 
-function MatchCard({ m }) {
+function MatchCard({ m, onWatch }) {
   const done = hasScore(m);
   const live = !done && m.live ? m.live : null;
   const w = winnerOf(m);
@@ -199,7 +199,53 @@ function MatchCard({ m }) {
       </div>
       {side(m.home_team, live ? live.home_score : m.home_score)}
       {side(m.away_team, live ? live.away_score : m.away_score)}
+      {m.highlight && onWatch && (
+        <button type="button" className="cx-hl-btn" onClick={() => onWatch(m)} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
+          <span className="cx-hl-play" aria-hidden="true">▶</span> Watch highlights
+        </button>
+      )}
     </article>
+  );
+}
+
+// Highlights player. The YouTube player (privacy-enhanced youtube-nocookie.com) only loads when a
+// fan taps "Watch highlights" — nothing from YouTube is fetched before that.
+function HighlightModal({ m, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
+  const id = m.highlight.youtube_id;
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id || "")) return null;
+  const score = hasScore(m) ? ` ${m.home_score}–${m.away_score} ` : " v ";
+  return (
+    <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Highlights: ${m.home_team} v ${m.away_team}`} onClick={onClose}>
+      <div className="cx-modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="cx-modal-h">
+          <div>
+            <div className="cx-modal-k">{stageName(m.stage)} · Highlights</div>
+            <div className="cx-modal-t">{m.home_team}{score}{m.away_team}</div>
+          </div>
+          <button type="button" className="cx-modal-x" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+        <div className="cx-video">
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1&autoplay=1`}
+            title={`Highlights: ${m.home_team} v ${m.away_team}`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </div>
+        <div className="cx-modal-f">
+          <span>{m.highlight.credit ? `Video: ${m.highlight.credit} · used with permission` : "Used with permission"}</span>
+          <a href={`https://www.youtube.com/watch?v=${id}`} target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -221,6 +267,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const [day, setDay] = useState(null); // null = pick automatically
   const [kenyaOnly, setKenyaOnly] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
+  const [watching, setWatching] = useState(null);
 
   useEffect(() => {
     setData(null); setError("");
@@ -416,7 +463,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
                       <span>{d.games.filter(hasScore).length}/{d.games.length} played</span>
                     </h3>
                     <div className="cx-grid">
-                      {d.games.map((m) => <MatchCard key={m.match_id} m={m} />)}
+                      {d.games.map((m) => <MatchCard key={m.match_id} m={m} onWatch={setWatching} />)}
                     </div>
                   </section>
                 ))}
@@ -452,6 +499,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
               ))}
             </div>
           )}
+          {watching && watching.highlight && <HighlightModal m={watching} onClose={() => setWatching(null)} />}
         </>
       )}
     </div>

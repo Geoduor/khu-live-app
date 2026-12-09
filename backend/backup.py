@@ -45,6 +45,7 @@ def build_backup() -> dict:
         "players": db.load_player_stats(),
         "tournaments": db.load_tournaments(),
         "matches": db.load_tournament_matches(),
+        "highlights": db.load_highlights(),
         "seasons": db.load_season_snapshots(),
         "player_profiles": __import__("playerprofiles").export_all(),
         "match_archive": db.load_match_archive(),
