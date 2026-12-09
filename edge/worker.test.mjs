@@ -142,8 +142,19 @@ check("the next visitor gets the refreshed copy", state(s2) === "HIT" && (await 
 
 clock += 3 * 60_000;
 version = 3; await get("/api/live"); clock += 20_000; // live: 15s
+const t0 = clock;
 let live = await get("/api/live");
-check("live scores go stale after 15 seconds (not 60)", state(live) === "STALE");
+check("live scores: an old copy is never shown — refetched straight away", state(live) === "MISS" && (await live.json()).v === 3);
+version = 31; clock += 4_000;
+check("live scores: a copy under 10 s old is reused", state(await get("/api/live")) === "HIT");
+clock += 90_000;
+const tl = await get("/api/tournaments/fih-youth");
+check("tournament page 90 s later: fetched fresh, not an old copy", state(tl) === "MISS" && (await tl.json()).v === 31);
+clock += 6_000;
+check("tournament page: copy older than 5 s is refetched (no stale serving)", state(await get("/api/tournaments/fih-youth")) === "MISS");
+clock += 30_000;
+check("match centre: no stale serving either", state(await get("/api/tournaments/fih-youth/match/m1")) === "MISS" && (clock += 30_000, state(await get("/api/tournaments/fih-youth/match/m1"))) === "MISS");
+clock = t0; // put the test clock back for the checks below
 await Promise.all(pending.splice(0));
 clock += 3000_000 / 10; // 5 minutes later: too old to show before refreshing
 apiDown = true;
@@ -180,7 +191,7 @@ delete globalThis.caches; Date.now = realNow;
 const { freshSeconds } = await import("./worker.js");
 check("live match detail is kept only 15 seconds", freshSeconds(new Request("https://x/api/match?url=a"), new URL("https://x/api/match?url=a")) === 15);
 check("rules: only public read pages have a lifetime", freshSeconds(new Request("https://x/api/shop/orders/1"), new URL("https://x/api/shop/orders/1")) === 0
-  && freshSeconds(new Request("https://x/api/live"), new URL("https://x/api/live")) === 15);
+  && freshSeconds(new Request("https://x/api/live"), new URL("https://x/api/live")) === 10);
 
 console.log("IPv6 rotation");
 const { ipKey } = await import("./worker.js");
