@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { getTournaments, getTournament } from "../api";
+import Flag from "./Flag";
+import { flagFor } from "../utils/flags";
 
 /**
  * ScoreTicker — a small floating card (like fih.hockey's) that rotates through games,
@@ -150,11 +152,11 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
             <button type="button" className={`tk-game ${it.open ? "" : "tk-noopen"}`} onClick={() => it.open && it.open()} aria-label={`${it.home} ${it.hs ?? ""} ${it.away} ${it.as ?? ""} — ${it.comp}`} key={it.key}>
               <span className="tk-comp">{it.comp}</span>
               <span className="tk-row">
-                <span className="tk-team">{short(it.home)}</span>
+                <span className="tk-team">{flagFor(it.home) && <Flag name={it.home} size="xs" />}{short(it.home)}</span>
                 <span className={`tk-score ${cur === "live" ? "tk-score-live" : ""}`}>
                   {it.hs != null && it.as != null ? `${it.hs} – ${it.as}` : "vs"}
                 </span>
-                <span className="tk-team tk-away">{short(it.away)}</span>
+                <span className="tk-team tk-away">{short(it.away)}{flagFor(it.away) && <Flag name={it.away} size="xs" />}</span>
               </span>
               <span className="tk-foot">
                 <span>{cur === "live" ? "LIVE" : cur === "results" ? `FT · ${whenLabel(it.date)}` : whenLabel(it.date) || "Time TBC"}</span>
