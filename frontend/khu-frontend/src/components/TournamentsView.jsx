@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { getTournaments, getTournament } from "../api";
+import { getTournaments, getTournament, getTournamentMatch } from "../api";
 import ShareButton from "./ShareButton";
 import Flag from "./Flag";
 import { isKenya } from "../utils/flags";
@@ -143,7 +143,7 @@ function winnerOf(m) {
   return m.home_score > m.away_score ? m.home_team : m.away_team;
 }
 
-function MatchCard({ m, onWatch }) {
+function MatchCard({ m, onWatch, onOpen }) {
   const done = hasScore(m);
   const live = !done && m.live ? m.live : null;
   const w = winnerOf(m);
@@ -155,7 +155,9 @@ function MatchCard({ m, onWatch }) {
     </div>
   );
   return (
-    <article className={`cx-match ${done ? "cx-ft" : live ? "cx-live" : "cx-up"}`}
+    <article className={`cx-match ${done ? "cx-ft" : live ? "cx-live" : "cx-up"} ${onOpen ? "cx-open" : ""}`}
+      {...(onOpen ? { role: "button", tabIndex: 0, onClick: () => onOpen(m),
+        onKeyDown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpen(m); } } } : {})}
       aria-label={done ? `${m.home_team} ${m.home_score}, ${m.away_team} ${m.away_score}` : live ? `Live: ${m.home_team} ${live.home_score}, ${m.away_team} ${live.away_score}` : `${m.home_team} v ${m.away_team}`}>
       <div className="cx-mhead">
         <span className="cx-stage">{stageName(m.stage) || "Match"}</span>
@@ -169,7 +171,7 @@ function MatchCard({ m, onWatch }) {
       {side(m.away_team, live ? live.away_score : m.away_score)}
       {m.highlight && onWatch && (
         <div className="cx-mfoot">
-          <button type="button" className="cx-hl-link" onClick={() => onWatch(m)} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
+          <button type="button" className="cx-hl-link" onClick={(e) => { e.stopPropagation(); onWatch(m); }} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
             Highlights
           </button>
@@ -220,6 +222,77 @@ function HighlightModal({ m, onClose }) {
   );
 }
 
+const EV_LABEL = { goal: "Goal", green: "Green card", yellow: "Yellow card", red: "Red card", stroke_scored: "Penalty stroke scored", stroke_missed: "Penalty stroke missed" };
+function EvIcon({ kind }) {
+  if (kind === "goal" || kind === "stroke_scored") return <span className="ms-ic ms-ball" aria-hidden="true" />;
+  if (kind === "stroke_missed") return <span className="ms-ic ms-miss" aria-hidden="true">✕</span>;
+  return <span className={`ms-ic ms-card ms-${kind}`} aria-hidden="true" />;
+}
+
+// Match centre sheet: score by half, goal scorers with the minute, cards — from FIH's match centre.
+function MatchSheet({ tid, m, onClose, onWatch }) {
+  const [det, setDet] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    const load = () => getTournamentMatch(tid, m.match_id).then((r) => alive && setDet(r.details || null)).catch(() => alive && setDet((d) => (d === undefined ? null : d)));
+    load();
+    const iv = setInterval(() => { if (document.visibilityState === "visible") load(); }, 20000);
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { alive = false; clearInterval(iv); document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [tid, m.match_id, onClose]);
+  const done = hasScore(m);
+  const live = !done && m.live ? m.live : null;
+  const hs = done ? m.home_score : live ? live.home_score : null;
+  const as = done ? m.away_score : live ? live.away_score : null;
+  const events = det?.events || [];
+  return (
+    <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Match centre: ${m.home_team} v ${m.away_team}`} onClick={onClose}>
+      <div className="ms" onClick={(e) => e.stopPropagation()}>
+        <div className="ms-top">
+          <span className="ms-stage">{stageName(m.stage)}{m.date ? ` · ${dayLabel(m.date, { weekday: "short", day: "numeric", month: "short" })} ${timeLabel(m.date)}` : ""}</span>
+          <button type="button" className="cx-modal-x ms-x" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+        <div className="ms-score">
+          <div className="ms-team"><Flag name={m.home_team} /><span>{m.home_team}</span></div>
+          <div className={`ms-num ${live ? "ms-live" : ""}`}>
+            {hs != null && as != null ? <b>{hs} – {as}</b> : <b className="ms-vs">vs</b>}
+            <small>{live ? "LIVE" : done ? (det?.status || "Full time") : timeLabel(m.date) || "Upcoming"}</small>
+          </div>
+          <div className="ms-team ms-away"><Flag name={m.away_team} /><span>{m.away_team}</span></div>
+        </div>
+        {det?.periods?.length > 0 && (
+          <div className="ms-periods" aria-label="Score by half">
+            {det.periods.map((p) => (
+              <div key={p.label}><span>{p.label}</span><b>{p.home ?? "–"} – {p.away ?? "–"}</b></div>
+            ))}
+          </div>
+        )}
+        <div className="ms-body">
+          {det === undefined ? <div className="ms-note">Loading match details…</div>
+            : events.length === 0 ? <div className="ms-note">{done || live ? "Goal scorers will appear here shortly." : "Goal scorers and cards will appear here once the game starts."}</div>
+            : (
+              <ol className="ms-events">
+                {events.map((e, i) => (
+                  <li key={i} className={`ms-ev ms-${e.team}`}>
+                    <span className="ms-t">{e.time || ""}</span>
+                    <span className="ms-who"><EvIcon kind={e.kind} /><span>{e.player}{e.kind !== "goal" ? <em>{EV_LABEL[e.kind]}</em> : null}</span></span>
+                  </li>
+                ))}
+              </ol>
+            )}
+        </div>
+        <div className="ms-foot">
+          <span>Match data: FIH match centre</span>
+          {m.highlight && <button type="button" className="cx-hl-link" onClick={() => onWatch(m)}><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>Highlights</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FormDots({ form }) {
   return (
     <span className="cx-form" aria-label={`Form: ${form.join(" ") || "no games"}`}>
@@ -239,6 +312,8 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const [team, setTeam] = useState(""); // "" = all teams
   const [showDesc, setShowDesc] = useState(false);
   const [watching, setWatching] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
 
   useEffect(() => {
     setData(null); setError("");
@@ -447,7 +522,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
                       <span>{d.games.filter(hasScore).length}/{d.games.length} played</span>
                     </h3>
                     <div className="cx-grid">
-                      {d.games.map((m) => <MatchCard key={m.match_id} m={m} onWatch={setWatching} />)}
+                      {d.games.map((m) => <MatchCard key={m.match_id} m={m} onWatch={setWatching} onOpen={setSheet} />)}
                     </div>
                   </section>
                 ))}
@@ -483,6 +558,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
               ))}
             </div>
           )}
+          {sheet && !watching && <MatchSheet tid={id} m={matches.find((x) => x.match_id === sheet.match_id) || sheet} onClose={closeSheet} onWatch={(m) => setWatching(m)} />}
           {watching && watching.highlight && <HighlightModal m={watching} onClose={() => setWatching(null)} />}
         </>
       )}

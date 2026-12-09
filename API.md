@@ -285,3 +285,13 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 * Channels: Hockey5s World Cup → Sports Cursor (`UCmif2mzteszcA82yc0McxSQ`). Override with `YT_HIGHLIGHT_CHANNELS="<tournament_id>=UC...,UC...;<other_id>=UC..."`. Off: `YT_HIGHLIGHTS_ENABLED=0`.
 * `GET /api/admin/yt-highlights/status` (admin): last run, what was attached, and titles it couldn't place (with the reason).
 * `POST /api/admin/yt-highlights/run` (admin, 6/min): check now.
+
+
+## Match centre (tournament games)
+
+`backend/match_centre.py`. The FIH scores feed gives each game an `sr_game_id`; the feed sync links it to our game (`tournament_match_details`). Every 60 s the server fetches FIH's match-centre data (`https://embed-api.eui.connect.sportradar.com/v1/embed/250/fixture_detail?fixtureId=<sr_game_id>`, the same request fih.hockey's match pages make) for games that are live, and once for finished games until marked final. Parsed to `{status, periods:[{label, home, away}], events:[{kind: goal|green|yellow|red|stroke_scored|stroke_missed, team: home|away, player, bib, period, time "mm:ss"}]}` oriented to our home/away (the source clock counts down per period; converted to elapsed match time).
+
+* `GET /api/tournaments/{tournament_id}/match/{match_id}` (public, 15 s edge cache) → `{match_id, details | null}`.
+* `GET /api/admin/match-centre/status` (admin).
+* Off: `MATCH_CENTRE_ENABLED=0`.
+* Note: this data comes from FIH's match-centre provider (Sportradar). It is shown with credit, fetched sparingly, and can be switched off at once if FIH or the provider objects.
