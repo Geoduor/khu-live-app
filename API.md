@@ -276,3 +276,12 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 * `DELETE /api/admin/tournaments/highlights/{match_id}` (admin).
 * `GET /api/tournaments/{id}` adds `match.highlight = {youtube_id, credit}`.
 * The app plays it with YouTube's privacy-enhanced player (`youtube-nocookie.com`), loaded only when a fan taps **Watch highlights**. Included in backups and restore; deleting a game or tournament deletes its highlight.
+
+
+## Automatic highlights from YouTube
+
+`backend/yt_highlights.py` reads a channel's public feed (`https://www.youtube.com/feeds/videos.xml?channel_id=...`, no key) every 10 minutes from the tournament's first day until 3 days after its last, and attaches a video to a finished game when the title names both teams (names or codes like KEN/POL), plus Men/Women when the pair met in both, published within 3 days after the game. Never replaces an existing highlight. Credit = channel name; `added_by = youtube-auto`.
+
+* Channels: Hockey5s World Cup → Sports Cursor (`UCmif2mzteszcA82yc0McxSQ`). Override with `YT_HIGHLIGHT_CHANNELS="<tournament_id>=UC...,UC...;<other_id>=UC..."`. Off: `YT_HIGHLIGHTS_ENABLED=0`.
+* `GET /api/admin/yt-highlights/status` (admin): last run, what was attached, and titles it couldn't place (with the reason).
+* `POST /api/admin/yt-highlights/run` (admin, 6/min): check now.

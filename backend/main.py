@@ -54,6 +54,7 @@ import dbconn
 import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
+import yt_highlights
 import push
 
 # league_short (e.g. "PLM") -> that league's full LEAGUES entry —
@@ -4686,6 +4687,23 @@ def delete_match_highlight(match_id: str, x_admin_token: str = Header(default=""
     return {"message": "Highlights removed."}
 
 
+@app.get("/api/admin/yt-highlights/status")
+def yt_highlights_status(x_admin_token: str = Header(default="")):
+    """Admin: last automatic highlights check — what was attached, and titles it couldn't place."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {**yt_highlights.STATUS, "channels": yt_highlights.channels()}
+
+
+@app.post("/api/admin/yt-highlights/run")
+def yt_highlights_run(request: Request, x_admin_token: str = Header(default="")):
+    """Admin: check the channel(s) now."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "ytrun", 6, 60)
+    return yt_highlights.run_once(db, force=True)
+
+
 class PasteResultsInput(BaseModel):
     text: str = Field(max_length=6000)
     apply: bool = False
@@ -5079,6 +5097,7 @@ def _reconcile_shop_payments():
 
 scheduler.add_job(_reconcile_shop_payments, "interval", minutes=1, id="shop_reconcile", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=20, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
 
 
