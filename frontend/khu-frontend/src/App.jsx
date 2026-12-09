@@ -64,7 +64,8 @@ function App() {
   // ── Navigation overlay: team profile / match detail ──
   // Kept as a simple stack so "Back" always returns to exactly where you were,
   // same pattern FotMob uses for drill-down navigation without full page reloads.
-  const [overlay, setOverlay] = useState(null); // { type: 'team'|'match', url: string } | null
+  const [overlay, setOverlay] = useState(initialPlace.overlay); // { type: 'team'|'match'|..., url } | null — restored from the address after a refresh
+  const [cups, setCups] = useState(initialPlace.cups); // Cups tab: past seasons / open tournament / Men-Women / Matches-Tables
   const openTeam = (url, name = "", league = "") => setOverlay({ type: "team", url, name, league });
   const openMatch = (url) => setOverlay({ type: "match", url });
   const openBracket = () => setOverlay({ type: "bracket" });
@@ -81,9 +82,9 @@ function App() {
   }, []);
 
   // Keep the address bar in step with the open tab so a refresh stays put, and follow manual address changes.
-  useEffect(() => { writeHash(tab, selectedLeague); }, [tab, selectedLeague]);
+  useEffect(() => { writeHash({ tab, league: selectedLeague, cups, overlay }); }, [tab, selectedLeague, cups, overlay]);
   useEffect(() => {
-    const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setOverlay(null); };
+    const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setCups(p.cups); setOverlay(p.overlay); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -466,7 +467,7 @@ function App() {
           <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} onOpenTeam={openTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
         )}
 
-        {!overlay && tab === "tournaments" && <CupsTab />}
+        {!overlay && tab === "tournaments" && <CupsTab place={cups} onPlace={setCups} />}
 
         {!overlay && tab === "results" && (
           <ResultsView results={results} leagues={leagues} loading={loadingResults} onOpenMatch={openMatch} onOpenTeam={openTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />

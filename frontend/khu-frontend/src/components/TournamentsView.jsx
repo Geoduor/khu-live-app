@@ -86,10 +86,12 @@ function ProgressRing({ played, total }) {
  * the league tables/fixtures/results. List → tap a tournament → its
  * matches (by day) and computed group tables.
  */
-export default function TournamentsView() {
+export default function TournamentsView({ selectedId: selectedProp, onSelect, detailPlace, onDetailPlace } = {}) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState(null);
+  const [ownId, setOwnId] = useState(null);
+  const selectedId = onSelect ? selectedProp : ownId;
+  const setSelectedId = onSelect || setOwnId;
 
   const load = useCallback(() => {
     setError("");
@@ -101,7 +103,7 @@ export default function TournamentsView() {
   useEffect(() => { load(); }, [load]);
 
   if (selectedId) {
-    return <TournamentDetail id={selectedId} onBack={() => setSelectedId(null)} />;
+    return <TournamentDetail id={selectedId} onBack={() => setSelectedId(null)} place={detailPlace} onPlace={onDetailPlace} />;
   }
 
   const order = { ongoing: 0, upcoming: 1, completed: 2 };
@@ -209,11 +211,13 @@ function FormDots({ form }) {
   );
 }
 
-function TournamentDetail({ id, onBack }) {
+function TournamentDetail({ id, onBack, place, onPlace }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("matches");
-  const [cat, setCat] = useState("");
+  const [tab, setTabState] = useState(place?.view === "tables" ? "tables" : "matches");
+  const [catSlug, setCatSlug] = useState(place?.cat || ""); // "men" / "women" — kept in the address
+  const setTab = (v) => { setTabState(v); onPlace && onPlace({ cat: catSlug || null, view: v }); };
+  const setCat = (c) => { const sl = (c || "").toLowerCase(); setCatSlug(sl); onPlace && onPlace({ cat: sl || null, view: tab }); };
   const [day, setDay] = useState(null); // null = pick automatically
   const [kenyaOnly, setKenyaOnly] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
@@ -249,7 +253,7 @@ function TournamentDetail({ id, onBack }) {
     matches.forEach((m) => { const c = catOf(m.stage); if (c && !seen.includes(c)) seen.push(c); });
     return seen.sort((a, b) => (a === "Men" ? -1 : b === "Men" ? 1 : a.localeCompare(b)));
   }, [matches]);
-  const active = cats.includes(cat) ? cat : cats[0] || "";
+  const active = cats.find((c) => c.toLowerCase() === catSlug) || cats[0] || "";
 
   const mine = useMemo(() => matches.filter((m) => !active || catOf(m.stage) === active), [matches, active]);
   const hasKenya = useMemo(() => mine.some((m) => isKenya(m.home_team) || isKenya(m.away_team)), [mine]);
@@ -307,6 +311,8 @@ function TournamentDetail({ id, onBack }) {
   }, [mine]);
 
   const groupsFor = (data?.group_tables || []).filter((g) => !active || g.group.startsWith(active));
+  // A remembered "Tables" view on a tournament without groups falls back to Matches.
+  const shownTab = tab === "tables" && data && groupsFor.length === 0 ? "matches" : tab;
   const played = data?.totals?.played ?? matches.filter(hasScore).length;
   const total = data?.totals?.matches ?? matches.length;
   const pct = total ? Math.round((played / total) * 100) : 0;
@@ -382,13 +388,13 @@ function TournamentDetail({ id, onBack }) {
           )}
 
           <div className="tv-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "matches"} className={tab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>Matches</button>
+            <button role="tab" aria-selected={shownTab === "matches"} className={shownTab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>Matches</button>
             {groupsFor.length > 0 && (
-              <button role="tab" aria-selected={tab === "tables"} className={tab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>Tables</button>
+              <button role="tab" aria-selected={shownTab === "tables"} className={shownTab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>Tables</button>
             )}
           </div>
 
-          {tab === "matches" && (
+          {shownTab === "matches" && (
             matches.length === 0 ? (
               <ErrorState title="No matches yet" message="Fixtures and results will appear here once they are added." compact />
             ) : (
@@ -417,7 +423,7 @@ function TournamentDetail({ id, onBack }) {
             )
           )}
 
-          {tab === "tables" && (
+          {shownTab === "tables" && (
             <div className="cx-tables">
               {groupsFor.map((g) => (
                 <section key={g.group} className="cx-pool">

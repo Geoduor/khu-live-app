@@ -1,42 +1,73 @@
 import { describe, it, expect } from "vitest";
 import { parseHash, buildHash, readInitial, writeHash } from "./tabHash";
 
+const P = (tab, extra = {}) => ({ tab, league: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null, ...extra });
+
 describe("tabHash", () => {
   it("empty or unknown addresses open Home", () => {
-    for (const h of ["", "#", "#/", "#/nope", "#/admin", "#home", "#/../x", undefined, null]) expect(parseHash(h)).toEqual({ tab: "home", league: null });
+    for (const h of ["", "#", "#/", "#/nope", "#/admin", "#home", "#/../x", undefined, null]) expect(parseHash(h)).toEqual(P("home"));
   });
   it("opens each real tab", () => {
     for (const t of ["home", "table", "fixtures", "results", "tournaments"]) expect(parseHash(`#/${t}`).tab).toBe(t);
   });
   it("keeps a plain league key on the Table tab only", () => {
-    expect(parseHash("#/table/premier_league_men")).toEqual({ tab: "table", league: "premier_league_men" });
+    expect(parseHash("#/table/premier_league_men").league).toBe("premier_league_men");
     expect(parseHash("#/results/premier_league_men").league).toBe(null);
   });
   it("rejects hostile league values", () => {
     for (const bad of ["<script>alert(1)</script>", "a b", "x".repeat(80), "../../etc", "%3Cimg", "javascript:alert(1)"]) expect(parseHash(`#/table/${bad}`).league).toBe(null);
   });
-  it("builds clean addresses", () => {
-    expect(buildHash("home", null)).toBe("");
-    expect(buildHash("results", "premier_league_men")).toBe("#/results");
-    expect(buildHash("table", "premier_league_men")).toBe("#/table/premier_league_men");
-    expect(buildHash("table", "bad key")).toBe("#/table");
-    expect(buildHash("evil", null)).toBe("");
+  it("remembers the Cups screen: past seasons, a tournament, Men/Women and Matches/Tables", () => {
+    expect(parseHash("#/tournaments/past").cups.mode).toBe("seasons");
+    expect(parseHash("#/tournaments/t/fih-youth-hockey5s-world-cup-2026-cairo/women/tables").cups)
+      .toEqual({ mode: "cups", tid: "fih-youth-hockey5s-world-cup-2026-cairo", cat: "women", view: "tables" });
+    expect(parseHash("#/tournaments/t/<img>/women/tables").cups.tid).toBe(null);
+    expect(parseHash("#/tournaments/t/abc/WOMEN!/drop").cups).toEqual({ mode: "cups", tid: "abc", cat: null, view: null });
   });
-  it("round-trips", () => {
-    for (const [t, l] of [["table", "super_league_women"], ["fixtures", null], ["tournaments", null]]) {
-      expect(parseHash(buildHash(t, l))).toEqual({ tab: t, league: t === "table" ? l : null });
-    }
+  it("remembers an open team / match / player / shop page on top of a tab", () => {
+    const t = parseHash("#/fixtures?o=team&u=https%3A%2F%2Fkenyahockeyunion.org%2Fteam%2Fbutali&n=Butali%20Warriors&l=premier_league_men");
+    expect(t.tab).toBe("fixtures");
+    expect(t.overlay).toEqual({ type: "team", url: "https://kenyahockeyunion.org/team/butali", name: "Butali Warriors", league: "premier_league_men" });
+    expect(parseHash("#/?o=player&id=123").overlay).toEqual({ type: "player", id: "123" });
+    expect(parseHash("#/results?o=shop").overlay).toEqual({ type: "shop" });
+    expect(parseHash("#/results?o=match&u=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fevent%2F9").overlay.type).toBe("match");
+  });
+  it("refuses overlays that point anywhere but kenyahockeyunion.org, or carry junk", () => {
+    for (const h of ["#/?o=team&u=https%3A%2F%2Fevil.com%2Fx", "#/?o=match&u=javascript%3Aalert(1)", "#/?o=match&u=https%3A%2F%2Fkenyahockeyunion.org.evil.com%2F",
+      "#/?o=player&id=%3Cscript%3E", "#/?o=admin", "#/?o=team"]) expect(parseHash(h).overlay).toBe(null);
+    expect(parseHash("#/?o=team&n=%3Cb%3EKisumu").overlay.name).toBe("bKisumu");
+  });
+  it("builds clean addresses", () => {
+    expect(buildHash(P("home"))).toBe("");
+    expect(buildHash(P("results", { league: "premier_league_men" }))).toBe("#/results");
+    expect(buildHash(P("table", { league: "premier_league_men" }))).toBe("#/table/premier_league_men");
+    expect(buildHash(P("table", { league: "bad key" }))).toBe("#/table");
+    expect(buildHash(P("evil"))).toBe("");
+    expect(buildHash(P("tournaments", { cups: { mode: "cups", tid: "x1", cat: "men", view: "matches" } }))).toBe("#/tournaments/t/x1/men/matches");
+    expect(buildHash(P("home", { overlay: { type: "shop" } }))).toBe("#/?o=shop");
+    expect(buildHash(P("results", { overlay: { type: "match", url: "https://evil.com/" } }))).toBe("#/results");
+  });
+  it("round-trips every kind of place", () => {
+    const places = [
+      P("table", { league: "super_league_women" }), P("fixtures"),
+      P("tournaments", { cups: { mode: "seasons", tid: null, cat: null, view: null } }),
+      P("tournaments", { cups: { mode: "cups", tid: "fih-youth-hockey5s-world-cup-2026-cairo", cat: "women", view: "tables" } }),
+      P("results", { overlay: { type: "team", url: "https://kenyahockeyunion.org/teams/x?id=3", name: "Kisumu Youngstars", league: "nlm_south" } }),
+      P("home", { overlay: { type: "player", id: "p_42" } }),
+      P("tournaments", { overlay: { type: "bracket" } }),
+    ];
+    for (const p of places) expect(parseHash(buildHash(p))).toEqual(p);
   });
   it("writeHash replaces (no history spam), keeps path and query, and skips no-op writes", () => {
     const calls = [];
     const win = { location: { hash: "", pathname: "/", search: "?a=1" }, history: { state: null, replaceState: (s, t, url) => { calls.push(url); win.location.hash = url.slice(url.indexOf("#") >= 0 ? url.indexOf("#") : url.length); } } };
-    writeHash("results", null, win);
-    writeHash("results", null, win);
-    writeHash("home", null, win);
+    writeHash(P("results"), win);
+    writeHash(P("results"), win);
+    writeHash(P("home"), win);
     expect(calls).toEqual(["/?a=1#/results", "/?a=1"]);
   });
   it("never throws without a window", () => {
-    expect(readInitial(null)).toEqual({ tab: "home", league: null });
-    expect(() => writeHash("results", null, null)).not.toThrow();
+    expect(readInitial(null)).toEqual(P("home"));
+    expect(() => writeHash(P("results"), null)).not.toThrow();
   });
 });
