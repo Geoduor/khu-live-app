@@ -19,7 +19,7 @@ TEAM_ALIASES = {
     "Austria": ["aut"], "Bangladesh": ["ban", "bgd"], "Brazil": ["bra"], "Chile": ["chi", "chl"],
     "China": ["chn", "prc", "peoples republic of china", "china pr"], "Egypt": ["egy", "arab republic of egypt"],
     "India": ["ind"], "Iran": ["iri", "irn", "ir iran", "islamic republic of iran"], "Kazakhstan": ["kaz"],
-    "Kenya": ["ken"], "Nigeria": ["nga", "nig"], "Poland": ["pol"], "South Africa": ["rsa", "zaf", "republic of south africa"],
+    "Kenya": ["ken"], "Nigeria": ["nga", "ngr", "nig"], "Poland": ["pol"], "South Africa": ["rsa", "zaf", "republic of south africa"],
     "Switzerland": ["sui", "che"], "Ukraine": ["ukr"], "Uruguay": ["uru", "ury"],
 }
 _LOOKUP = {}
