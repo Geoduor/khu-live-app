@@ -82,5 +82,9 @@ check("feed can NOT touch a manual score", rep3[0]["status"] == "conflict")
 det = c.get(f"/api/tournaments/{TID}").json()
 tab = {x["group"]: {r["team"]: r for r in x["rows"]} for x in det["group_tables"]}
 check("Women Pool B table: Kenya 3 pts after 3-1 over Poland", tab["Women Pool B"]["Kenya"]["points"] >= 3 and tab["Women Pool B"]["Poland"]["lost"] == 1)
+r = post("Kenya 1-0 " + "Z" * 3000).json()
+check("echoed unknown name is cut short", len(r["report"][0]["why"]) < 120)
+codes = [post("Kenya 1-0 Poland").status_code for _ in range(32)]
+check("paste is rate limited (429 after 30/min)", 429 in codes)
 print("\nRESULT:", "all checks passed" if not fails else f"{len(fails)} FAILURE(S): {fails}")
 sys.exit(1 if fails else 0)
