@@ -90,7 +90,7 @@ def plan_updates(rows: list, matches: list, source: str = "paste"):
             report.append({**item, "status": "bad_score", "why": "Scores must be whole numbers 0-99."}); continue
         h, a = normalize_team(r.get("home")), normalize_team(r.get("away"))
         if not h or not a or h == a:
-            who = r.get("home") if not h else r.get("away")
+            who = str((r.get("home") if not h else r.get("away")) or "")[:40]
             report.append({**item, "status": "unknown_team", "why": f"'{who}' isn't a team in this tournament." if (not h or not a) else "Both teams are the same."}); continue
         cands = [m for m in matches if {m["home_team"], m["away_team"]} == {h, a}]
         if r.get("gender"):

@@ -194,6 +194,23 @@ Still open:
 
 Google Analytics and Google AdSense now load **only after the visitor taps Accept** (`src/utils/consent.js`). Before a choice, after Decline, and for browsers sending Do Not Track / Global Privacy Control, no request goes to Google. Revoking after Accept removes Google's cookies and reloads the app. AdSense also needs `REACT_APP_ADSENSE_ID` (public Publisher ID) set in Vercel; without it nothing ad-related loads. Site ownership is shown with a meta tag and `public/ads.txt` (no script, no cookies). The public pages' security policy was widened for Google's ad domains (script, frame, image and connect sources, each limited to named Google hosts); the admin, agent and shop-checkout pages carry no ads. This was tested with stubbed Google responses only: after approval, check the browser console on a real ad page for any blocked address and tell the developer.
 
+## Audit 8 (9 December 2026) — paste-results, FIH team codes, Cups redesign
+
+Scope: `POST /api/admin/tournaments/{id}/paste-results` and `tournament_ingest.py`, the NGR alias, and the new Cups screens. **No high or medium issues.** Two low ones fixed.
+
+| # | Severity | Attacker's idea | Result |
+|---|---|---|---|
+| 1 | Info | Paste without a token, a wrong token, or a deactivated agent's token. | 401. Same check as every other score write. |
+| 2 | Info | Use paste to change a final score, create a fake game, or invent a team. | Refused. Paste only fills empty scores of games that already exist; it never overwrites, never creates games or teams. Stricter than the single-score editor. |
+| 3 | Info | Slow-regex attack: one huge line built to make the parser hang (6,000 characters of spaces/digits/dashes). | Each case parses in about a millisecond. Text is capped at 6,000 characters and 200 lines. |
+| 4 | Info | Put HTML or script in a pasted line so it runs in the admin page. | The report is shown with text nodes only (never `innerHTML`); a browser test confirms no element is created. |
+| 5 | **Low — fixed** | Hammer the endpoint with a stolen agent token to load the server. | Now rate-limited to 30 calls a minute per address (429 after that). |
+| 6 | **Low — fixed** | Paste a 6,000-letter "team name" so it is echoed back in the report. | The echoed name is now cut to 40 characters. |
+| 7 | Info | Cups redesign: team names, descriptions and badges. | All rendered as React text; the badge colour is a number computed in the app, not taken from data. No new network calls or third-party content. |
+| 8 | Info | Seed re-import on restart wiping pasted scores. | It only refreshes games that have no score and were never edited by a person. |
+
+Tests: `verify_ingest.py` (now 33 checks, including the two fixes) and the existing security, red-team and robustness suites pass.
+
 ## Audit 7 (December 2026) — everything added since audit 6, attacked again
 
 Scope: the Vite build, admin redesign, cookie consent + AdSense, address-based tabs (`#/results`), the Terms / Refunds / About pages and contact email, the Hockey5s World Cup data, and a re-run of every test. **No new vulnerabilities found.**

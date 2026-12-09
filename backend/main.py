@@ -4599,11 +4599,12 @@ class PasteResultsInput(BaseModel):
 
 
 @app.post("/api/admin/tournaments/{tournament_id}/paste-results")
-def paste_tournament_results(tournament_id: str, payload: PasteResultsInput,
+def paste_tournament_results(tournament_id: str, payload: PasteResultsInput, request: Request,
                              x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
     """Fill scores for EXISTING tournament games from pasted lines like 'Kenya 3-1 Poland (Women)'.
     apply=false previews; apply=true saves. Never changes a game that already has a score and never
     creates a game or team. Admin or an active agent."""
+    _rate_limit(request, "paste", 30, 60)
     entered_by = _authorize_writer(x_admin_token, x_agent_token)
     if not db.get_tournament(tournament_id):
         raise HTTPException(status_code=404, detail="Tournament not found.")
