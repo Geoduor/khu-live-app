@@ -89,6 +89,22 @@ check("FIH can correct its own result (9-0 -> 8-0)", next(m for m in db.load_tou
 ff.LIVE["zzz"] = {"home_score": 1, "away_score": 0, "status": "Live", "at": time.time() - 3600}
 check("live scores expire after 15 minutes without news", ff.live_for("zzz") is None)
 
+# A game FIH stops calling live (any reason) stops being LIVE here on the very next poll.
+lv_row = item("23490", M, "M", "Pool C", "L", "In Progress", "2026-12-09T22:20+05:30", "Egypt", "EGY", "1", "Iran", "IRI", "0")
+ff.sync(ff.parse_feed({"matches": [lv_row]}, "Youth Hockey5s World Cup 2026"), TID, db.load_tournament_matches, db.save_tournament_match)
+ei = next(m for m in db.load_tournament_matches(TID) if m["stage"] == "Men – Pool C" and {m["home_team"], m["away_team"]} == {"Egypt", "Iran"})
+check("Egypt v Iran shows LIVE", ff.live_for(ei["match_id"]) is not None)
+ff.sync([], TID, db.load_tournament_matches, db.save_tournament_match)
+check("next poll without it: LIVE cleared at once (no 15-minute wait)", ff.live_for(ei["match_id"]) is None)
+ab = dict(lv_row, event_state="X", event_status="Abandoned")
+ff.sync(ff.parse_feed({"matches": [lv_row]}, "Youth Hockey5s World Cup 2026"), TID, db.load_tournament_matches, db.save_tournament_match)
+ff.sync(ff.parse_feed({"matches": [ab]}, "Youth Hockey5s World Cup 2026"), TID, db.load_tournament_matches, db.save_tournament_match)
+check("abandoned game: not LIVE and no result saved", ff.live_for(ei["match_id"]) is None and next(m for m in db.load_tournament_matches(TID) if m["match_id"] == ei["match_id"])["home_score"] is None)
+ft = dict(lv_row, event_state="", event_status="Full Time")
+ff.sync(ff.parse_feed({"matches": [ft]}, "Youth Hockey5s World Cup 2026"), TID, db.load_tournament_matches, db.save_tournament_match)
+check("'Full Time' wording counts as finished and is saved", next(m for m in db.load_tournament_matches(TID) if m["match_id"] == ei["match_id"])["home_score"] is not None)
+check("server checks FIH every 20 s", main.scheduler.get_job("fih_feed").trigger.interval.total_seconds() == 20)
+
 # endpoints
 ff.LIVE[semi[0]["match_id"]] = {"home_score": 1, "away_score": 1, "status": "In Progress", "at": time.time()}
 det = c.get(f"/api/tournaments/{TID}").json()

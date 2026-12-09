@@ -133,7 +133,7 @@ const CACHE_RULES = [
   [/^\/api\/match$/, 15],
   [/^\/api\/(fixtures|results|match-notices|team|matches\/history|teams\/all|standings\/all|leagues|playoffs\/nlm)$/, 60],
   [/^\/api\/standings\/[A-Za-z0-9_-]+$/, 60],
-  [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 15],   // one tournament: short, so FIH live scores move
+  [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5],    // one tournament: very short, so FIH live scores move
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|players\/top-scorers)$/, 120],
 ];
 const STALE_OK_S = 300;       // serve-and-refresh window beyond "fresh"
