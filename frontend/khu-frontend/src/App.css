@@ -1377,3 +1377,6 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 .cx-form i{ font-style:normal; width:16px; height:16px; border-radius:4px; display:grid; place-items:center; font-size:9px; font-weight:900; color:#fff; }
 .cx-f-W{ background:#1FA34A; } .cx-f-D{ background:#8a8a8a; } .cx-f-L{ background:#E0281F; }
 @media (max-width:380px){ .cx-hide-xs{ display:none; } .cx-stats b{ font-size:19px; } .cx-hero-name{ font-size:25px; } }
+.cx-live{ border-color:rgba(224,40,31,.45); box-shadow:0 0 0 3px rgba(224,40,31,.08), var(--shadow-sm); }
+.cx-state-live{ display:inline-flex; align-items:center; gap:6px; background:rgba(224,40,31,.12); color:#E0281F; letter-spacing:.8px; }
+.cx-live .cx-score{ color:#E0281F; }
