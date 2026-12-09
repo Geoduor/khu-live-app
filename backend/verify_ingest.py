@@ -24,6 +24,7 @@ games = lambda: {m["match_id"]: m for m in db.load_tournament_matches(TID)}
 
 # --- names
 check("aliases: RSA / IR Iran / south africa", ti.normalize_team("RSA") == "South Africa" and ti.normalize_team("IR Iran") == "Iran" and ti.normalize_team(" south  africa ") == "South Africa")
+check("FIH uses NGR for Nigeria", ti.normalize_team("NGR") == "Nigeria")
 check("unknown team -> None", ti.normalize_team("Atlantis") is None and ti.normalize_team("") is None)
 # --- parsing
 rows, probs = ti.parse_pasted("Women\nKenya 3-1 Poland\nMen\nKenya 2 – 2 Austria\nrubbish line\nIran 1:0 Kenya (Women)")
