@@ -13,15 +13,15 @@ Data is scraped directly and respectfully from [kenyahockeyunion.org](https://ww
 
 ## Promo video
 
-A 40-second tour of the current app: live-watch scores, fixtures and alerts, league tables (light and dark), the new team pages and tournament cards. The screens are the real app showing real KHU data; the live goal is a re-enactment.
+A 68-second tour of the whole app: live scores, fixtures and alerts, league tables (light and dark), team pages, and the FIH Youth Hockey5s World Cup — automatic results and live scores from the FIH feed, the match centre (goal scorers, cards, score by half), video highlights, flags and the team picker, pool tables and the floating score ticker. The screens are the real app; league screens show real KHU data, Hockey5s screens show real FIH results from 9 December 2026. The live league goal is a re-enactment and the live Hockey5s card is marked as an example.
 
 <p align="center">
   <a href="docs/promo/KHU-Live-Promo.mp4">
-    <img src="docs/promo/KHU-Live-Promo.gif" alt="KHU Live promo video: live scores, fixtures, tables, team pages and tournaments" width="300">
+    <img src="docs/promo/KHU-Live-Promo.gif" alt="KHU Live promo video: live scores, tables, team pages, Hockey5s World Cup with match centre, highlights and score ticker" width="300">
   </a>
 </p>
 
-<p align="center"><b><a href="docs/promo/KHU-Live-Promo.mp4">▶ Play the full video with sound (40 s, MP4)</a></b></p>
+<p align="center"><b><a href="docs/promo/KHU-Live-Promo.mp4">▶ Play the full video with sound (68 s, MP4)</a></b></p>
 
 <p align="center">Try the app: <b><a href="https://khulive.co.ke">khulive.co.ke</a></b> (free, installable PWA — open it and tap Install). The old address <code>khu-live-app.vercel.app</code> redirects there.</p>
 
