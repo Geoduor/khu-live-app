@@ -5,9 +5,11 @@ let fails = 0;
 const check = (label, ok, detail = "") => { console.log(`  [${ok ? "PASS" : "FAIL"}] ${label}${detail ? " — " + detail : ""}`); if (!ok) fails++; };
 
 const kvStore = new Map();
+const savedReports = () => [...kvStore.keys()].filter((k) => k.startsWith("cb:")).length;
+let listCalls = 0;
 const RETRY = {
   async put(k, v) { kvStore.set(k, v); }, async get(k) { return kvStore.has(k) ? kvStore.get(k) : null; }, async delete(k) { kvStore.delete(k); },
-  async list({ prefix }) { return { keys: [...kvStore.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) }; },
+  async list({ prefix }) { listCalls++; return { keys: [...kvStore.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) }; },
 };
 const counter = (limit) => { const seen = new Map(); return { async limit({ key }) { const n = (seen.get(key) || 0) + 1; seen.set(key, n); return { success: n <= limit }; } }; };
 const mkEnv = (extra = {}) => ({ BACKEND_URL: "https://api.test", EDGE_KEY: "edge-key", CALLBACK_SECRET: "cb-secret", ALLOWED_ORIGINS: "https://app.test",
@@ -78,12 +80,32 @@ r = await call(mkEnv(), "/api/shop/mpesa/callback/cb-secret", { method: "POST", 
 check("Safaricom gets its acknowledgement and the API gets the report", r.status === 200 && log.at(-1).path === "/api/shop/mpesa/callback/cb-secret" && kvStore.size === 0);
 backendUp = false;
 r = await call(mkEnv(), "/api/shop/mpesa/callback/cb-secret", { method: "POST", body: cbBody });
-check("when Render is down Safaricom is still answered and the report is saved", r.status === 200 && kvStore.size === 1);
+check("when Render is down Safaricom is still answered and the report is saved", r.status === 200 && savedReports() === 1);
 const res1 = await retryPending(mkEnv());
-check("still down: the saved report is kept", kvStore.size === 1 && res1.delivered === 0);
+check("still down: the saved report is kept", savedReports() === 1 && res1.delivered === 0);
 backendUp = true;
 const res2 = await retryPending(mkEnv());
 check("Render is back: the saved report is delivered and removed", kvStore.size === 0 && res2.delivered === 1 && log.at(-1).path === "/api/shop/mpesa/callback/cb-secret");
+{
+  // KV list is capped at 1,000 a day on the free plan: the job must not list when nothing is waiting.
+  const NOT_SWEEP = 1_800_000_060_000; // a minute that is not on the 30-minute sweep
+  kvStore.clear(); listCalls = 0;
+  for (let i = 0; i < 100; i++) await retryPending(mkEnv(), NOT_SWEEP);
+  check("nothing waiting: 100 runs make no KV list calls", listCalls === 0, `${listCalls} list calls`);
+  const sweepRes = await retryPending(mkEnv(), 1_800_000_000_000 - (1_800_000_000_000 % (30 * 60000)));
+  check("the 30-minute sweep still lists", listCalls === 1 && sweepRes.listed);
+  kvStore.set("cb:" + Date.now() + ":stranded", cbBody); listCalls = 0;
+  const strandedRes = await retryPending(mkEnv(), 1_800_000_000_000 - (1_800_000_000_000 % (30 * 60000)));
+  check("a report saved without the flag is still delivered by the sweep", strandedRes.delivered === 1 && kvStore.size === 0);
+  backendUp = false;
+  await call(mkEnv(), "/api/shop/mpesa/callback/cb-secret", { method: "POST", body: cbBody });
+  check("saving a report sets the waiting flag", kvStore.has("pending") && kvStore.size === 2);
+  backendUp = true; listCalls = 0;
+  const flagRes = await retryPending(mkEnv(), Date.now() + 60000);
+  check("the flag makes the next run list and deliver, then the flag is cleared", listCalls === 1 && flagRes.delivered === 1 && kvStore.size === 0);
+  const throwing = { ...RETRY, async get(k) { return "1"; }, async list() { throw new Error("429 daily limit"); } };
+  check("a refused list call does not crash the job", (await retryPending(mkEnv({ RETRY: throwing }), NOT_SWEEP)).listed === false);
+}
 check("callbacks skip the flood limits (Safaricom must always get through)", (await call(mkEnv({ RL_API: counter(0) }), "/api/shop/mpesa/callback/cb-secret", { method: "POST", body: cbBody })).status === 200);
 
 console.log("Short-lived cache for public pages");

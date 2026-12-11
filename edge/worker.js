@@ -14,6 +14,12 @@ const CALLBACK_PREFIX = "/api/shop/mpesa/callback/";
 const MAX_CALLBACK_BYTES = 20000;
 const RETRY_PREFIX = "cb:";
 const KEEP_RETRYING_MS = 24 * 3600 * 1000;
+// KV "list" is capped at 1,000 a day on Cloudflare's free plan, and the retry job runs 720 times a day.
+// So the job only lists when a report is actually waiting: saving a report also sets this one small flag,
+// which the job reads first (reads are allowed 100,000 a day). A sweep every 30 minutes lists anyway, so a
+// report can never be stranded if the flag is missed. Worst case is 720 lists a day; a normal day is about 48.
+const PENDING_KEY = "pending";
+const SWEEP_EVERY_MIN = 30;
 
 function allowedOrigins(env) {
   return String(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -100,16 +106,25 @@ async function handleCallback(request, env, url) {
   if (text.length > MAX_CALLBACK_BYTES) return new Response(JSON.stringify({ ResultCode: 0, ResultDesc: "Accepted" }), { headers: { "Content-Type": "application/json" } });
   const delivered = await forwardCallback(env, secret, text);
   if (!delivered && env.RETRY) {
-    // Render is restarting or busy: keep the report safely and let the minute-by-minute job deliver it.
+    // Render is restarting or busy: keep the report safely and let the every-2-minutes job deliver it.
     const key = `${RETRY_PREFIX}${Date.now()}:${crypto.randomUUID()}`;
     await env.RETRY.put(key, text, { expirationTtl: 2 * 24 * 3600 });
+    await env.RETRY.put(PENDING_KEY, String(Date.now()), { expirationTtl: 2 * 24 * 3600 });
   }
   return new Response(JSON.stringify({ ResultCode: 0, ResultDesc: "Accepted" }), { headers: { "Content-Type": "application/json" } });
 }
 
-async function retryPending(env) {
-  if (!env.RETRY || !env.CALLBACK_SECRET) return { tried: 0, delivered: 0 };
-  const list = await env.RETRY.list({ prefix: RETRY_PREFIX, limit: 50 });
+async function retryPending(env, now = Date.now()) {
+  if (!env.RETRY || !env.CALLBACK_SECRET) return { tried: 0, delivered: 0, listed: false };
+  const sweep = Math.floor(now / 60000) % SWEEP_EVERY_MIN === 0;
+  const flag = await env.RETRY.get(PENDING_KEY);
+  if (flag === null && !sweep) return { tried: 0, delivered: 0, listed: false }; // nothing waiting: no list call
+  let list;
+  try {
+    list = await env.RETRY.list({ prefix: RETRY_PREFIX, limit: 50 });
+  } catch (e) {
+    return { tried: 0, delivered: 0, listed: false }; // e.g. the daily list limit: try again next run
+  }
   let delivered = 0;
   for (const k of list.keys) {
     const ts = Number(k.name.split(":")[1] || 0);
@@ -120,7 +135,10 @@ async function retryPending(env) {
       delivered += 1;
     }
   }
-  return { tried: list.keys.length, delivered };
+  // Clear the flag only when nothing is left AND no new report was saved after this run started.
+  const nothingLeft = delivered === list.keys.length && list.list_complete !== false;
+  if (flag !== null && nothingLeft && Number(flag) <= now) await env.RETRY.delete(PENDING_KEY);
+  return { tried: list.keys.length, delivered, listed: true };
 }
 
 
@@ -272,8 +290,8 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(retryPending(env));
+    ctx.waitUntil(retryPending(env, event.scheduledTime || Date.now()));
   },
 };
 
-export { retryPending, handleCallback, freshSeconds, ipKey };
+export { retryPending, handleCallback, freshSeconds, ipKey, PENDING_KEY };

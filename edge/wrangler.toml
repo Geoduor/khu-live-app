@@ -13,9 +13,11 @@ ALLOWED_ORIGINS = "https://khulive.co.ke,https://www.khulive.co.ke,https://khu-l
 binding = "RETRY"
 id = "910d386571d74643b9e6660d88952687"
 
-# Every minute: deliver any saved payment reports.
+# Every 2 minutes: deliver any saved payment reports. The job only lists KV when a report is waiting (plus a
+# sweep every 30 minutes), so it stays far under the free plan's 1,000 list calls a day. Don't go back to every
+# minute without that check: one list a minute is 1,440 a day, which blocked KV lists daily from early November 2026.
 [triggers]
-crons = ["* * * * *"]
+crons = ["*/2 * * * *"]
 
 # Flood limits per visitor address (Cloudflare Rate Limiting). period is 10 or 60 seconds.
 [[unsafe.bindings]]
