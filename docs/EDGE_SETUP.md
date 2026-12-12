@@ -82,7 +82,7 @@ After you redeploy the Worker (`cd edge && wrangler deploy`) it keeps a short-li
 (table, fixtures, results, team pages, history, tournaments, sponsors, notices) so busy match days and slow moments on
 Render do not reach fans.
 
-- Lifetimes: live scores 15 seconds; everything else 1 to 2 minutes. A slightly older copy is shown at once while a new one is fetched behind the scenes. If Render errors or is down, a copy up to an hour old is shown instead of an error.
+- Lifetimes: live data (a tournament page 5 seconds, a game's match centre 10, `/api/live` 10, `/api/match` 15) is never shown from an old copy — once older than that it is fetched fresh at once, so fans see live scores within seconds. Everything else lives 1 to 2 minutes, and a slightly older copy is shown at once while a new one is fetched behind the scenes. If Render errors or is down, a copy up to an hour old is shown instead of an error.
 - Never cached: admin, agent, shop, push, health, any request carrying a login token, any non-GET request, any answer that is not a successful JSON page, anything Render marks `no-store`.
 - When an admin or agent saves something through the Worker, copies made before that are ignored in that Cloudflare location, so you see your own change straight away. Fans in another location may see the old copy for up to the lifetime above.
 - Each answer carries an `X-Edge-Cache` header: `HIT`, `MISS`, `STALE`, `STALE-ERROR` or `BYPASS`. Check it in the browser's Network tab. To turn the cache off, remove the `cachedGet` branch in `edge/worker.js` and redeploy.

@@ -33,3 +33,16 @@ Other monitors (Better Stack, Cronitor, a Cloudflare health check) work the same
 4. **Not enough data yet after a restart:** wait a few minutes and check again.
 
 Manual results and match corrections keep working while the scraper is stalled, so you can keep tables correct from the admin page in the meantime.
+
+
+## Automatic tournament feeds (FIH, match centre, highlights)
+
+Three admin-only pages show whether the automatic tournament jobs are working. Open them in a browser while logged in to the admin (they need the admin token):
+
+| Page | Healthy when |
+|---|---|
+| `/api/admin/fih-feed/status` | `last_ok` is under a minute old during a match day and `last_error` is empty. `feed_changed_at` is when FIH's own data last changed — if fans are behind and this is old, the delay is on FIH's side. `conflicts` lists FIH scores that differ from a score a person entered. |
+| `/api/admin/match-centre/status` | `last_error` is empty; `linked_games` grows as games are played. |
+| `/api/admin/yt-highlights/status` | `attached` lists videos placed on games; `skipped` lists titles it couldn't place, with the reason. |
+
+They run only on the tournament's dates, so outside those days `last_run` may be old — that is expected. To stop one at once, set `FIH_FEED_ENABLED=0`, `MATCH_CENTRE_ENABLED=0` or `YT_HIGHLIGHTS_ENABLED=0` on Render.

@@ -77,7 +77,21 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Admin hardening** — constant-time credential check and login throttling (IPv6 visitors are limited per /64 network, and agent logout ends the session on the server)
 - **Team name correction layer** — a single map in the scraper fixes known naming inconsistencies on KHU's own site (e.g. "Kisumu Youngsters" → "Kisumu Youngstars"), applied everywhere a team name is extracted
 
-- **Tournament cards** — each tournament shows a colour-coded status (live red, upcoming amber, finished green), dates, venue and a progress bar of matches played
+- **Tournament cards** — each tournament shows a date block, a colour-coded status (live red, upcoming amber, finished green), venue and a ring showing matches played
+
+### International tournaments (FIH Youth Hockey5s World Cup, Cairo 2026)
+- **Automatic results and live scores** — the server reads the public feed behind fih.hockey's schedule page every 20 seconds on tournament days (08:00–midnight Nairobi time). Finished games are saved; games in progress show a red **LIVE** badge with the running score, kept in memory only until FIH marks them finished. Knockout games are added when FIH lists them. Scores entered by a person are never overwritten (`backend/fih_feed.py`).
+- **Match centre** — tap a game for goal scorers with the minute, green/yellow/red cards, penalty strokes and the score by half, from the match-centre data behind FIH's own match pages; live games refresh every 30 seconds (`backend/match_centre.py`).
+- **Highlights** — a red **Highlights** button plays a YouTube video inside the app (privacy-enhanced player, loaded only on tap). The admin can attach a video per game, and videos from the permitted channel (Sports Cursor) are matched to games automatically by their titles every 10 minutes (`backend/yt_highlights.py`).
+- **Flags and team picker** — real flags for every nation (bundled, no outside requests), an "All teams" dropdown to show one team's games, and the picked team's row highlighted in the pool tables, with W/D/L form.
+- **Day picker** — chips for each match day; the page opens on today.
+- **Paste results** — in the admin, paste lines like `Kenya 3-1 Poland` to fill a whole day's scores at once (preview first; never overwrites a score).
+
+### Everywhere in the app
+- **Score ticker** — a small floating card with **Live / Results / Next**, rotating through league and tournament games; tucks away into a red side tab (open by default on computers, tucked on phones).
+- **Refresh keeps your place** — the address remembers the tab, league, open tournament, Men/Women, Matches/Tables and any open team, match or player page (`src/utils/tabHash.js`).
+- **Legal pages** — Privacy, Terms, Refunds and About & contact, linked from the footer and the shop checkout.
+- **Cookie consent** — Google Analytics and AdSense load only after a visitor accepts.
 
 ### Platform
 - **Offline-first PWA** — installable to a phone home screen, works with cached data when offline
@@ -190,12 +204,20 @@ python verify_edge.py              # only the Worker may reach the API once EDGE
 python verify_health_strict.py     # /api/health?strict=1 for uptime monitors
 python verify_shop.py              # shop, stock and M-Pesa handling
 python verify_redteam.py           # shop from an attacker's view
+python verify_u18.py               # Hockey5s World Cup seed: pools, schedule, upgrade path
+python verify_ingest.py            # paste-results rules (never overwrite, no new games/teams)
+python verify_fih_feed.py          # FIH feed: finals, live scores, knockouts, manual-wins
+python verify_match_centre.py      # match centre parsing (Kenya 3-4 Austria, minutes to the second)
+python verify_highlights.py        # highlight links: YouTube only, admin only, backups
+python verify_auto_highlights.py   # automatic highlights matched from video titles
+python verify_add_fixture.py       # admin "Add a fixture" form
+python verify_audit6.py            # security audit 6
 cd .. && node edge/worker.test.mjs # Worker rate-limit keys, cache and retry (run from the repo root)
 cd frontend/khu-frontend && node sw.test.mjs   # service worker rules
 cd ../../backend
 cd ../frontend/khu-frontend
 npm run build                  # Vite production build into frontend/khu-frontend/build
-npm test                       # Vitest (App render test)
+npm test                       # Vitest (App render, consent, remembered-place address)
 ```
 
 ## Deployment & data persistence

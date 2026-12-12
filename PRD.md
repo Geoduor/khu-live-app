@@ -70,6 +70,14 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
 - **Squads and player pages**: photo, position, shirt number, season stats and goals log, reached from the team page or the top-scorers list.
 - **Postponed / stopped matches**: P-P on the card for postponed games; score plus symbol and minute for games stopped midway; reasons and new dates shown to fans.
 - **Past matches and seasons**: a permanent match archive, past-season tables and a roll of honour.
+- **International tournaments (FIH)**: automatic results and live scores from
+  FIH's feed, a match centre (scorers with minutes, cards, score by half),
+  video highlights (attached by hand or automatically from a permitted
+  YouTube channel), flags for every nation, a team picker and pool tables
+  with form. First used for the FIH Youth Hockey5s World Cup, Cairo,
+  December 2026.
+- **Score ticker**: a floating Live / Results / Next card on every main screen.
+- **Remembered place**: refreshing or sharing a link opens the same screen.
 - **Share cards**: "Share result" and "Share table" make a clean image
   (with the app name) for WhatsApp and other apps — the main free
   growth loop.
@@ -96,6 +104,8 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
   result records who entered it. Tabs for tournaments, league results,
   their own entries, match notices (postponed, rescheduled, suspended...)
   and player profiles.
+- **Paste results / highlights**: the admin can paste a day's scores in one go
+  and attach a YouTube highlights video to any tournament game.
 - **Admin extras**: tabbed admin page, player-profile form, squad import
   from the KHU website, sponsor slot, visitor numbers, backups and past
   seasons.
@@ -140,6 +150,9 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
   full transparency, not just in the API response.
 - Scorers/cards and top scorers depend on data being entered (KHU's site doesn't publish them) — consider making scorer entry quicker for agents.
 - Tournament entry screen in the agent portal (API already supports it).
+- Match centre and automatic results for KHU's own leagues (FIH's feed covers only FIH events).
+- A domain mailbox (e.g. info@khulive.co.ke) to replace the personal contact email on the legal pages.
+- AdSense ad slots once Google approves the site.
 - Persistence now lives in Supabase Postgres with nightly off-site backups (set `BACKUP_S3_*`; see `docs/BACKUP_SETUP.md`). Next: load KHU's historical seasons and fill missing player positions and photos.
 - Match-day push notifications (kickoff soon, goals, full time) for followed teams.
 - Swahili labels and an offline fixtures view.
