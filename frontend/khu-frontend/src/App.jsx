@@ -27,7 +27,7 @@ import { readInitial, writeHash, parseHash } from "./utils/tabHash";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
-import { isFestive, snowWanted, setSnowWanted } from "./utils/festive";
+import { isFestive } from "./utils/festive";
 import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
 
 const svg = (children) => (
@@ -113,8 +113,6 @@ function App() {
   const { supported: pushSupported, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(Object.keys(favorites));
   const { toggleTheme, isDark } = useTheme();
   const festive = isFestive();
-  const [snowOn, setSnowOn] = useState(() => snowWanted());
-  const toggleSnow = () => { setSnowWanted(!snowOn); setSnowOn(!snowOn); };
   const installState = useInstallPrompt();
   const { hasSeenOnboarding, markOnboardingSeen } = useOnboarding();
 
@@ -341,7 +339,7 @@ function App() {
     <div className="App">
       {showOnboarding && <OnboardingPicker onComplete={handleOnboardingComplete} />}
 
-      {festive && snowOn && <Snowfall />}
+      {festive && <Snowfall />}
       {/* Header */}
       <div className={`header ${festive ? "header-festive" : ""}`}>
         <div className="flag-stripe">
@@ -370,17 +368,6 @@ function App() {
               <a className="theme-toggle-btn get-app-btn" href="/install.html" title="Install the app on your phone">
                 <span aria-hidden="true">📲</span> Get app
               </a>
-            )}
-            {festive && (
-              <button
-                className={`theme-toggle-btn snow-btn ${snowOn ? "" : "snow-off"}`}
-                onClick={toggleSnow}
-                title={snowOn ? "Stop the snow" : "Let it snow"}
-                aria-label={snowOn ? "Stop the snow" : "Let it snow"}
-                aria-pressed={snowOn}
-              >
-                <span aria-hidden="true">❄️</span>
-              </button>
             )}
             <button
               className="theme-toggle-btn"

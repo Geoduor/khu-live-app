@@ -104,7 +104,6 @@ body{
 .xbulb-2{background:#2e7d32;box-shadow:0 0 6px #43a047}
 .xbulb-3{background:#1e88e5;box-shadow:0 0 6px #1e88e5}
 @keyframes twinkle{0%,100%{opacity:.95}50%{opacity:.35}}
-.snow-btn.snow-off{opacity:.45}
 @media (prefers-reduced-motion: reduce){ .xbulb{animation:none} }
 .logo-khu{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:20px;letter-spacing:1px}
 .logo-full{font-size:10px;color:var(--muted);font-weight:500}
