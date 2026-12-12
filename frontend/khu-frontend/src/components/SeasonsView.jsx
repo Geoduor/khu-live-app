@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { getHonours, getSeason, getMatchHistory } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
+import TeamLogo from "./TeamLogo";
 
 /** Past seasons: roll of honour, then the final tables of a chosen season. */
 export default function SeasonsView() {
@@ -101,7 +102,8 @@ function SeasonTable({ rows }) {
       <tbody>
         {(rows || []).map((r, i) => (
           <tr key={i}>
-            <td>{r.position ?? i + 1}</td><td className="st-team">{r.team}</td>
+            <td>{r.position ?? i + 1}</td>
+            <td className="st-team"><span className="st-team-in"><TeamLogo src={r.team_logo_url} name={r.team} className="team-logo-sm" />{r.team}</span></td>
             <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
             <td>{r.goal_diff}</td><td><strong>{r.points}</strong></td>
           </tr>
@@ -165,9 +167,9 @@ function LeagueResults({ season, short, sid }) {
               {shown.map((m) => (
                 <li key={m.match_key} className="sr-row">
                   <span className="sr-date">{shortDate(m.date)}</span>
-                  <span className="sr-home">{m.home_team}</span>
+                  <span className="sr-home">{m.home_team}<TeamLogo src={m.home_logo_url} name={m.home_team} className="team-logo-sm" /></span>
                   <span className="sr-score">{m.home_score}–{m.away_score}</span>
-                  <span className="sr-away">{m.away_team}</span>
+                  <span className="sr-away"><TeamLogo src={m.away_logo_url} name={m.away_team} className="team-logo-sm" />{m.away_team}</span>
                   {(m.venue || m.matchday || m.score_note) && (
                     <span className="sr-meta">{[m.matchday, m.venue, m.score_note].filter(Boolean).join(" · ")}</span>
                   )}

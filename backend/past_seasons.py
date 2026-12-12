@@ -282,6 +282,7 @@ def parse_table(table) -> list:
         tcell = cells[cols["team"]]
         links = tcell.find_all("a")
         link = next((a for a in links if a.get_text(strip=True)), links[0] if links else None)
+        logo = sc._extract_img_src(tcell.find("img")) if tcell.find("img") else ""
         name = sc.correct_team_name(_text(tcell))
         if not name:
             continue
@@ -297,7 +298,7 @@ def parse_table(table) -> list:
         d = _int(cell("drawn")) if "drawn" in cols else max(0, pl - w - l)
         pts = _int(cell("points")) if "points" in cols else None
         out.append({
-            "team": name, "team_url": (link.get("href", "") if link else ""),
+            "team": name, "team_url": (link.get("href", "") if link else ""), "team_logo_url": logo,
             "played": pl, "won": w, "drawn": d or 0, "lost": l,
             "goals_for": gf, "goals_against": ga, "goal_diff": gd if gd is not None else 0,
             # KHU's older tables can hide the points column: 3 for a win, 1 for a draw
@@ -311,11 +312,32 @@ def parse_table(table) -> list:
 def _tidy_row(r: dict) -> dict:
     return {
         "position": _int(str(r.get("position", ""))) or 0, "team": r.get("team", ""), "team_url": r.get("team_url", ""),
+        "team_logo_url": r.get("team_logo_url", ""),
         "played": _int(str(r.get("played", ""))) or 0, "won": _int(str(r.get("won", ""))) or 0,
         "drawn": _int(str(r.get("drawn", ""))) or 0, "lost": _int(str(r.get("lost", ""))) or 0,
         "goals_for": _int(str(r.get("goals_for", ""))), "goals_against": _int(str(r.get("goals_against", ""))),
         "goal_diff": _int(str(r.get("goal_diff", ""))) or 0, "points": _int(str(r.get("points", ""))) or 0,
     }
+
+
+def _in_sidebar(node) -> bool:
+    """True for tables inside a sidebar or widget: KHU's pages carry small
+    "top 3" tables of OTHER leagues there, which are not this season's table."""
+    for p in node.parents:
+        if p.name == "aside":
+            return True
+        ident = " ".join(p.get("class") or []) + " " + (p.get("id") or "")
+        if re.search(r"\b(widget|sidebar|secondary)", ident, re.I):
+            return True
+    return False
+
+
+def _main_tables(soup) -> list:
+    """Standings tables of the season itself: inside JoomSport's own container
+    when there is one, never in a sidebar or widget."""
+    box = soup.find(id="joomsport-container")
+    found = (box or soup).find_all("table", class_="cansorttbl")
+    return [t for t in found if not _in_sidebar(t)]
 
 
 def read_season_page(soup) -> dict:
@@ -335,8 +357,8 @@ def read_season_page(soup) -> dict:
     if not name and soup.title:
         name = re.split(r"\s+[|–—-]\s+", _text(soup.title))[0]
     tables = []
-    for t in soup.find_all("table", class_="cansorttbl") or ([sc.find_standings_table(soup)] if is_season else []):
-        if t is None:
+    for t in _main_tables(soup) or ([sc.find_standings_table(soup)] if is_season else []):
+        if t is None or _in_sidebar(t):
             continue
         rows = parse_table(t)
         if rows:
@@ -565,7 +587,22 @@ def import_one(spec: dict, seeds: list, details: bool, progress: dict, stop_even
                 m["state"] = sc.MATCH_STATE_FINISHED
 
     computed = table_from_results(matches)
-    groups = [{"name": f"Group {i}", "standings": rows} for i, rows in enumerate(page["tables"], start=1)]
+    tables = page["tables"]
+    if matches and tables:
+        # keep only tables whose teams actually played in this season's matches
+        played_in = {sc.team_loose_key(n) for m in matches for n in (m["home_team"], m["away_team"])}
+        tables = [rows for rows in tables
+                  if sum(sc.team_loose_key(r["team"]) in played_in for r in rows) * 2 > len(rows)]
+    logos = {}
+    for m in matches:
+        for side in ("home", "away"):
+            if m.get(f"{side}_logo_url"):
+                logos.setdefault(sc.team_loose_key(m[f"{side}_team"]), m[f"{side}_logo_url"])
+    for rows in tables + [computed]:
+        for r in rows:
+            if not r.get("team_logo_url"):
+                r["team_logo_url"] = logos.get(sc.team_loose_key(r["team"]), "")
+    groups = [{"name": f"Group {i}", "standings": rows} for i, rows in enumerate(tables, start=1)]
     entry = {"league": meta["name"], "short": short, "gender": meta["gender"], "tier": meta["tier"],
              "zone": meta.get("zone"), "sid": sid, "khu_name": khu_name or page["name"] or spec.get("khu_name", ""),
              "imported": True, "imported_at": datetime.now().isoformat(timespec="seconds"),
