@@ -192,6 +192,16 @@ Every manual result records `entered_by`.
 - Share cards are canvas-generated client-side (`src/utils/shareCard.js`).
   Every card must keep the app name and "Unofficial Fan App" line.
   Logos load via `/api/logo` with `crossOrigin="anonymous"`.
+- FIH-covered tournaments fill themselves: `fih_feed.py` (scores + live, 20 s),
+  `match_centre.py` (scorers/cards, 30 s), `yt_highlights.py` (videos, 10 min).
+  All writes go through `tournament_ingest.py` rules — never overwrite a score
+  a person entered, never invent teams. Add a new FIH tournament by mapping our
+  id to its `series_name` in `fih_feed.TOURNAMENTS` (and the YouTube channel in
+  `yt_highlights.DEFAULT` or `YT_HIGHLIGHT_CHANNELS`).
+- Live data must not be served stale: in `edge/worker.js` live routes carry the
+  `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint.
+- Match-centre data comes from FIH's provider (Sportradar). Keep it light and
+  credited; `MATCH_CENTRE_ENABLED=0` stops it at once if anyone objects.
 - (Old CRA note; the frontend now builds with Vite, which does not fail on lint warnings.) CRA's CI build treated lint warnings as errors (e.g. `no-loop-func`) —
   always run `CI=true npm run build`.
 - Git: work on a branch and **do not push to main without the owner's

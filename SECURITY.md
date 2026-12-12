@@ -194,6 +194,15 @@ Still open:
 
 Google Analytics and Google AdSense now load **only after the visitor taps Accept** (`src/utils/consent.js`). Before a choice, after Decline, and for browsers sending Do Not Track / Global Privacy Control, no request goes to Google. Revoking after Accept removes Google's cookies and reloads the app. AdSense also needs `REACT_APP_ADSENSE_ID` (public Publisher ID) set in Vercel; without it nothing ad-related loads. Site ownership is shown with a meta tag and `public/ads.txt` (no script, no cookies). The public pages' security policy was widened for Google's ad domains (script, frame, image and connect sources, each limited to named Google hosts); the admin, agent and shop-checkout pages carry no ads. This was tested with stubbed Google responses only: after approval, check the browser console on a real ad page for any blocked address and tell the developer.
 
+## Since audit 8 (10–12 December 2026)
+
+New outside sources were added after audit 8, built with the same rules (checked by their own tests):
+
+- **Match centre** (`match_centre.py`): reads FIH's match-centre data only for ids that came from FIH's own feed and match a strict UUID pattern; names are cut to 60 plain characters, only known event types are kept, numbers must be small whole numbers, and the data must name the same two teams as our game or it is ignored. Public endpoint is read-only.
+- **Automatic highlights** (`yt_highlights.py`): reads one configured channel's public feed with plain patterns (no XML entity expansion, size-capped); only 11-character video ids are stored; never replaces a highlight already set.
+- **Live-score caching**: the Worker no longer serves old copies of live routes; this changes freshness only, not who can reach what.
+- **Data provider**: match-centre data belongs to FIH's provider (Sportradar). It is fetched sparingly and credited; `MATCH_CENTRE_ENABLED=0` stops it at once if FIH or the provider objects.
+
 ## Audit 8 (9 December 2026) — paste-results, FIH team codes, Cups redesign
 
 Scope: `POST /api/admin/tournaments/{id}/paste-results` and `tournament_ingest.py`, the NGR alias, and the new Cups screens. **No high or medium issues.** Two low ones fixed.

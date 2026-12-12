@@ -216,16 +216,43 @@ falling back to a download. Team logos come through the `/api/logo`
 proxy with `crossOrigin="anonymous"` so the canvas isn't tainted; initials
 are drawn when a logo is missing.
 
+### International tournaments: FIH feed, match centre, highlights
+
+Tournaments covered by FIH (currently the FIH Youth Hockey5s World Cup,
+Cairo 2026) fill themselves in. Three background jobs run in the backend
+scheduler, each only on the tournament's dates:
+
+| Job | Every | Source | Writes |
+|---|---|---|---|
+| `fih_feed.run_once` | 20 s | fih.hockey `default.aspx?methodtype=3…` (the feed its schedule page polls) | finished scores (`entered_by = fih-feed`), live scores in memory (`fih_feed.LIVE`), new knockout games, and each game's match-centre id |
+| `match_centre.run_once` | 30 s | FIH's match-centre data (`fixture_detail?fixtureId=<sr_game_id>`, the request fih.hockey's match pages make) | `tournament_match_details` — scorers, cards, strokes, score by half |
+| `yt_highlights.run_once` | 10 min | the permitted YouTube channel's public video feed | `tournament_highlights` (`added_by = youtube-auto`) |
+
+All three go through the same rules as manual entry
+(`backend/tournament_ingest.py`): only existing games are scored, a score a
+person entered is never overwritten, team names must be in the alias table,
+numbers must be small whole numbers, and a failed fetch changes nothing.
+Admin status pages: `/api/admin/fih-feed/status`, `/api/admin/match-centre/status`,
+`/api/admin/yt-highlights/status`. Each can be switched off with an env var
+(`FIH_FEED_ENABLED=0`, `MATCH_CENTRE_ENABLED=0`, `YT_HIGHLIGHTS_ENABLED=0`).
+
+**Live data and caches.** Live scores must reach fans within seconds, so the
+Worker never serves an old copy of the tournament page, the match centre,
+`/api/live` or `/api/match` (copies are kept 5–15 s and refetched straight
+away once older). The Cups page refreshes every 10 s while a game is live
+(20 s otherwise); the ticker does the same. Worst case behind FIH is about
+30–35 s.
+
 ## 10. Frontend structure
 
 | Path | Responsibility |
 |---|---|
-| `src/App.js` | Main app shell, all views (Home, Table, Fixtures, Results, Cups), navigation |
+| `src/App.jsx` | Main app shell, all views (Home, Table, Fixtures, Results, Cups), navigation |
 | `src/api.js` | Backend API client, including the logo-proxy URL rewriter |
-| `src/components/` | `MatchCard` (shows P-P for postponed and score + symbol for stopped matches), `LeagueTable`, `TeamProfile` (with Squad), `PlayerProfile`, `PastMatches`, `CupsTab`, `SeasonsView`, `SponsorSlot`, `TeamLogo`, `TournamentsView`, `ShareButton`, `PlayoffBracket`, `InstallBanner`, etc. |
-| `src/utils/` | `shareCard.js` — canvas share-image generation |
+| `src/components/` | `MatchCard` (shows P-P for postponed and score + symbol for stopped matches), `LeagueTable`, `TeamProfile` (with Squad), `PlayerProfile`, `PastMatches`, `CupsTab`, `SeasonsView`, `SponsorSlot`, `TeamLogo`, `TournamentsView` (tournament list, detail page, match sheet, highlights player), `ScoreTicker`, `Flag`, `ConsentBanner`, `ShareButton`, `PlayoffBracket`, `InstallBanner`, etc. |
+| `src/utils/` | `shareCard.js` — canvas share-image generation; `tabHash.js` — the screen kept in the address; `flags.js` — bundled national flags; `consent.js`, `ga.js`, `adsense.js` — cookie consent and Google scripts |
 | `src/hooks/` | `useTheme`, `useFavorites`, `usePushNotifications`, `useInstallPrompt`, `useDiffedStandings` |
-| `public/` | Static assets, manifest, service worker, `admin.html`, `agent.html` |
+| `public/` | Static assets, manifest, service worker, `admin.html`, `agent.html`, `privacy.html`, `terms.html`, `refunds.html`, `about.html`, `ads.txt` |
 
 Fixtures and Results share the same date-grouping and league-filter
 dropdown components (`DateGroupedMatchList`, `LeagueFilterSelect`).
