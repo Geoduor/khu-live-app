@@ -40,6 +40,22 @@
   button:hover { opacity: 0.9; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   .msg { padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-top: 12px; display: none; }
+  .past-row { display: grid; grid-template-columns: 22px 58px 1fr 150px 76px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .past-row:last-child { border-bottom: none; }
+  .past-row input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+  .past-row select, .past-row input[type=number] { padding: 6px 8px; font-size: 13px; margin: 0; }
+  .past-num { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .past-name small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .past-done { color: var(--green); }
+  .past-tick { display: flex; align-items: center; gap: 8px; font-weight: 500; color: inherit; margin-top: 12px; }
+  .past-tick input { width: auto; margin: 0; }
+  .past-line { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.45; }
+  .past-line:last-child { border-bottom: none; }
+  .past-line .result-meta { margin-top: 2px; }
+  .past-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .past-actions button { width: auto; }
+  .past-ghost { background: transparent !important; color: inherit !important; border: 1px solid currentColor !important; }
+  @media (max-width: 560px) { .past-row { grid-template-columns: 22px 50px 1fr; } .past-row select, .past-row input[type=number] { grid-column: 3; } .past-row .past-state { grid-column: 3; } }
   .msg.success { background: rgba(0,102,0,0.2); border: 1px solid var(--green); display: block; }
   .msg.error { background: rgba(187,0,0,0.2); border: 1px solid var(--red); display: block; }
   .result-row {
@@ -818,6 +834,31 @@
   <input id="seasonTitle" placeholder="Title, e.g. 2025/26 Season" maxlength="120" style="margin-top: 8px;" />
   <button style="margin-top: 8px;" onclick="saveSeasonSnapshot()">Save season to history</button>
   <div id="seasonMsg" class="msg"></div>
+</div>
+
+<div class="card" id="pastCard">
+  <div class="section-title">Past seasons from the KHU website</div>
+  <div class="subtitle">Reads finished seasons (2022 onwards) from kenyahockeyunion.org. The final table goes to <b>Past seasons</b> and every match to <b>Past results</b>. The current season is never touched, scores already saved are never changed, and tables saved by hand are never replaced. Pages are read slowly, so allow about 2 minutes per season (more with match details). You can leave this page while it runs.</div>
+  <div class="subsection-title">Season numbers</div>
+  <div id="pastRows"><div class="empty-note">Loading…</div></div>
+  <label class="past-tick"><input type="checkbox" id="pastDetails" checked /> Also open every match page for venue and matchday (slower)</label>
+  <div class="past-actions">
+    <button id="pastImportBtn" onclick="pastImport()">Import ticked seasons</button>
+    <button id="pastStopBtn" class="past-ghost" onclick="pastStop()" disabled>Stop</button>
+  </div>
+  <div id="pastMsg" class="msg"></div>
+  <div id="pastProgress"></div>
+  <div class="subsection">
+    <div class="subsection-title">Find more season numbers</div>
+    <div class="subtitle" style="margin-bottom: 8px;">Type numbers or ranges. Each one is looked up on KHU's site and named; nothing is saved. Seasons it finds can be added to the list above.</div>
+    <input id="pastNumbers" maxlength="400" placeholder="e.g. 36, 40-45, 2259-2264" />
+    <div class="past-actions">
+      <button id="pastCheckBtn" onclick="pastCheck()">Check these numbers</button>
+      <button class="past-ghost" onclick="pastSuggest()">Fill in likely numbers</button>
+    </div>
+    <div id="pastCheckMsg" class="msg"></div>
+    <div id="pastChecked"></div>
+  </div>
 </div>
 
 <div class="card">
@@ -1696,6 +1737,150 @@
   }
 
 
+  // ── Past seasons from KHU's website (all text via textContent / DOM nodes) ──
+  let pastData = null, pastExtra = [], pastTimer = null, pastLastKind = '';
+  const pastChoice = {};  // sid -> {tick, short, year} as the admin left them
+  function pastEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; }
+  function pastFetch(path, opts) {
+    return fetch(`${apiBase()}/api/admin/past-seasons${path}`, Object.assign({ headers: adminHeaders() }, opts || {}))
+      .then(async (res) => { const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Something went wrong (' + res.status + ').'); return d; });
+  }
+  async function pastLoad() {
+    try { pastData = await pastFetch(''); } catch (e) { say($('pastMsg'), 'Could not load the season list: ' + e.message); return; }
+    pastRenderRows();
+    pastRenderJob(pastData.job || {});
+    if (pastData.job && pastData.job.running) pastStartPolling();
+  }
+  function pastAllRows() {
+    const known = (pastData && pastData.known) || [];
+    const ids = new Set(known.map((k) => k.sid));
+    return known.concat(pastExtra.filter((x) => !ids.has(x.sid)));
+  }
+  function pastRenderRows() {
+    const box = $('pastRows');
+    box.replaceChildren();
+    const leagues = (pastData && pastData.leagues) || [];
+    pastAllRows().forEach((k) => {
+      const c = pastChoice[k.sid] || (pastChoice[k.sid] = { tick: !k.imported && !!k.short, short: k.short || '', year: k.year || '' });
+      const row = pastEl('div', 'past-row');
+      const tick = document.createElement('input'); tick.type = 'checkbox'; tick.checked = c.tick;
+      tick.setAttribute('aria-label', 'Import season ' + k.sid);
+      tick.onchange = () => { c.tick = tick.checked; };
+      const name = pastEl('div', 'past-name', k.khu_name || k.name || '');
+      if (k.note) name.appendChild(pastEl('small', '', k.note));
+      const sel = document.createElement('select'); sel.setAttribute('aria-label', 'League for season ' + k.sid);
+      sel.appendChild(new Option('Choose league…', ''));
+      leagues.forEach((l) => sel.appendChild(new Option(l.name, l.short)));
+      sel.value = c.short; sel.onchange = () => { c.short = sel.value; if (sel.value && !k.imported) { c.tick = true; tick.checked = true; } };
+      const yr = document.createElement('input'); yr.type = 'number'; yr.min = 2000; yr.max = 2100; yr.placeholder = 'Year';
+      yr.setAttribute('aria-label', 'Year for season ' + k.sid); yr.value = c.year || '';
+      yr.oninput = () => { c.year = yr.value; };
+      row.append(tick, pastEl('span', 'past-num', '#' + k.sid), name, sel, yr);
+      if (k.imported) {
+        const st = pastEl('div', 'past-state past-done result-meta', `Saved in ${k.imported.label} · ${k.imported.matches || 0} matches. Tick it to import again.`);
+        st.style.gridColumn = '3 / -1';
+        row.appendChild(st);
+      }
+      box.appendChild(row);
+    });
+    if (!box.children.length) box.appendChild(pastEl('div', 'empty-note', 'No season numbers yet.'));
+  }
+  const PAST_STATE = { waiting: 'Waiting', reading: 'Reading', done: 'Saved', failed: 'Not saved', skipped: 'Skipped' };
+  const PAST_SAVED = { added: 'table added', replaced: 'table refreshed', kept: 'a table saved by hand was kept' };
+  const PAST_TABLE = { khu: "KHU's own table", results: 'table worked out from the results', none: 'no table (knockout)' };
+  function pastRenderJob(job) {
+    const box = $('pastProgress');
+    box.replaceChildren();
+    $('pastStopBtn').disabled = !job.running;
+    $('pastImportBtn').disabled = !!job.running; $('pastCheckBtn').disabled = !!job.running;
+    if (!job.kind) return;
+    if (job.kind === 'import') {
+      (job.seasons || []).forEach((s) => {
+        const line = pastEl('div', 'past-line');
+        line.appendChild(pastEl('strong', '', `#${s.sid} · ${s.short}${s.year ? ' ' + s.year : ''} · ${PAST_STATE[s.state] || s.state}`));
+        let meta = '';
+        if (s.state === 'reading') meta = s.step === 'match details' ? `match pages ${s.details_done || 0} of ${s.details_total || 0}` : `${s.teams_read || 0} team page(s) read`;
+        if (s.state === 'done') {
+          meta = `${s.name || ''} · ${s.matches} matches (${s.results} results) · ${PAST_TABLE[s.table] || ''} · ${PAST_SAVED[s.saved] || ''} · ${s.added || 0} new match(es), ${s.completed || 0} completed`;
+          if (s.new_names && s.new_names.length) meta += ` · not in this year's leagues: ${s.new_names.join(', ')}`;
+        }
+        if (s.note) meta += (meta ? ' · ' : '') + s.note;
+        if (meta) line.appendChild(pastEl('div', 'result-meta', meta));
+        box.appendChild(line);
+      });
+    }
+    if (job.kind === 'check') pastRenderChecked(job);
+    const head = job.running ? (job.kind === 'check' ? `Checking… ${job.done || 0} of ${job.total || 0}` : 'Importing… the list updates every few seconds.') : (job.message || '');
+    if (head) pastSay(job.kind === 'check' ? $('pastCheckMsg') : $('pastMsg'), head);
+  }
+  // like say(), but without scrolling: this one repeats every few seconds while a job runs
+  function pastSay(el, text) {
+    if (el.textContent === text) return;
+    el.textContent = text;
+    el.className = 'msg ' + (/(could not|not saved|blocked|wrong|stopped)/i.test(text) ? 'error' : 'success');
+  }
+  function pastRenderChecked(job) {
+    const box = $('pastChecked');
+    box.replaceChildren();
+    const other = { 'not-season': [], missing: [], blocked: [], error: [], current: [] };
+    (job.checked || []).forEach((c) => {
+      if (c.status !== 'season') { (other[c.status] || other.error).push(c.sid); return; }
+      const line = pastEl('div', 'past-line');
+      line.appendChild(pastEl('strong', '', `#${c.sid} · ${c.name || 'Season'}`));
+      const guess = [c.guess_short, c.guess_year].filter(Boolean).join(' ');
+      line.appendChild(pastEl('div', 'result-meta', `${c.teams} team(s)${c.groups > 1 ? ' in ' + c.groups + ' groups' : ''}${guess ? ' · looks like ' + guess : ''}${c.team_names && c.team_names.length ? ' · ' + c.team_names.slice(0, 12).join(', ') : ''}`));
+      const inList = pastAllRows().some((k) => k.sid === c.sid);
+      const add = pastEl('button', 'past-ghost', inList ? 'Already in the list' : 'Add to the list');
+      add.style.cssText = 'width:auto;margin-top:6px;padding:6px 12px;font-size:12px;';
+      add.disabled = inList;
+      add.onclick = () => {
+        pastExtra.push({ sid: c.sid, khu_name: c.name, short: c.guess_short || '', year: c.guess_year || '', note: 'Found by a check. Confirm the league and year.' });
+        pastRenderRows(); add.disabled = true; add.textContent = 'Added';
+      };
+      line.appendChild(add);
+      box.appendChild(line);
+    });
+    const label = { 'not-season': 'Not a season', missing: 'Nothing there', blocked: "KHU's site blocked the check (try again later)", error: 'Could not be read', current: 'Current season' };
+    Object.keys(other).forEach((k) => { if (other[k].length) box.appendChild(pastEl('div', 'past-line result-meta', `${label[k]}: ${other[k].join(', ')}`)); });
+  }
+  function pastStartPolling() { if (!pastTimer) pastTimer = setInterval(pastPoll, 4000); }
+  async function pastPoll() {
+    try {
+      const job = await pastFetch('/status');
+      pastRenderJob(job);
+      pastLastKind = job.kind || pastLastKind;
+      if (!job.running) { clearInterval(pastTimer); pastTimer = null; if (job.kind === 'import') pastLoad(); }
+    } catch (e) { /* try again on the next tick */ }
+  }
+  async function pastImport() {
+    const picked = pastAllRows().filter((k) => pastChoice[k.sid] && pastChoice[k.sid].tick);
+    if (!picked.length) { say($('pastMsg'), 'Tick at least one season first.'); return; }
+    const missing = picked.filter((k) => !pastChoice[k.sid].short);
+    if (missing.length) { say($('pastMsg'), 'Choose the league first for: ' + missing.map((k) => '#' + k.sid).join(', ')); return; }
+    const seasons = picked.map((k) => { const c = pastChoice[k.sid]; const y = parseInt(c.year, 10); return { sid: k.sid, short: c.short, year: y >= 2000 && y <= 2100 ? y : null }; });
+    if (!confirm(`Import ${seasons.length} season(s) from the KHU website now?`)) return;
+    try {
+      const d = await pastFetch('/import', { method: 'POST', body: JSON.stringify({ seasons, details: $('pastDetails').checked }) });
+      say($('pastMsg'), d.message);
+      $('pastImportBtn').disabled = true; $('pastStopBtn').disabled = false;
+      pastStartPolling(); setTimeout(pastPoll, 800);
+    } catch (e) { say($('pastMsg'), 'Could not start: ' + e.message); }
+  }
+  async function pastCheck() {
+    const numbers = $('pastNumbers').value.trim();
+    if (!numbers) { say($('pastCheckMsg'), 'Type the numbers to check first.'); return; }
+    try {
+      const d = await pastFetch('/check', { method: 'POST', body: JSON.stringify({ numbers }) });
+      say($('pastCheckMsg'), d.message);
+      $('pastCheckBtn').disabled = true; $('pastStopBtn').disabled = false;
+      pastStartPolling(); setTimeout(pastPoll, 800);
+    } catch (e) { say($('pastCheckMsg'), 'Could not start: ' + e.message); }
+  }
+  function pastSuggest() { if (pastData && pastData.suggested_check) $('pastNumbers').value = pastData.suggested_check; }
+  async function pastStop() {
+    try { const d = await pastFetch('/stop', { method: 'POST' }); say($('pastMsg'), d.message); } catch (e) { say($('pastMsg'), 'Could not stop: ' + e.message); }
+  }
+
   // ── Admin sections (tabs keep the page short) ──
 
   // ── Shop (all dynamic text through textContent / text nodes) ──
@@ -1889,6 +2074,7 @@
     window.scrollTo({ top: 0 });
     if (name === 'growth') { loadAnalytics(); loadSponsors(); }
     if (name === 'shop') { loadShop(); }
+    if (name === 'data') { pastLoad(); }
   }
   (function initAdminTabs() {
     let t = 'results';

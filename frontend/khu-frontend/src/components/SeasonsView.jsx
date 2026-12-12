@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { getHonours, getSeason } from "../api";
+import { getHonours, getSeason, getMatchHistory } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 
@@ -66,20 +66,20 @@ export default function SeasonsView() {
             detail && (
               <div className="season-tables">
                 {(detail.data?.leagues || []).map((lg) => (
-                  <div key={lg.short + lg.league}>
+                  <div key={lg.short + lg.league + (lg.sid || "")}>
                     <div className="season-league">{lg.league}</div>
-                    <table className="season-table">
-                      <thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead>
-                      <tbody>
-                        {(lg.standings || []).map((r, i) => (
-                          <tr key={i}>
-                            <td>{r.position ?? i + 1}</td><td className="st-team">{r.team}</td>
-                            <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
-                            <td>{r.goal_diff}</td><td><strong>{r.points}</strong></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    {lg.table_from === "results" && <div className="season-note">Table worked out from the results.</div>}
+                    {lg.groups?.length
+                      ? lg.groups.map((g) => (
+                          <div key={g.name}>
+                            <div className="season-group">{g.name}</div>
+                            <SeasonTable rows={g.standings} />
+                          </div>
+                        ))
+                      : (lg.standings || []).length > 0 && <SeasonTable rows={lg.standings} />}
+                    {/^\d{4}$/.test(s.label) && lg.short && (lg.imported || lg.results > 0) && (
+                      <LeagueResults season={s.label} short={lg.short} sid={lg.sid} />
+                    )}
                   </div>
                 ))}
                 {!(detail.data?.leagues || []).length && (
@@ -90,6 +90,97 @@ export default function SeasonsView() {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+function SeasonTable({ rows }) {
+  return (
+    <table className="season-table">
+      <thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead>
+      <tbody>
+        {(rows || []).map((r, i) => (
+          <tr key={i}>
+            <td>{r.position ?? i + 1}</td><td className="st-team">{r.team}</td>
+            <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
+            <td>{r.goal_diff}</td><td><strong>{r.points}</strong></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** "12-03-2022 15:00" (KHU) or "2022-03-12" -> "Sat 12 Mar". */
+export function shortDate(text) {
+  const t = String(text || "").trim();
+  let m = t.match(/^(\d{1,2})-(\d{1,2})-(\d{4})/);
+  let d = m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+  if (!d && (m = t.match(/^(\d{4})-(\d{2})-(\d{2})/))) d = new Date(+m[1], +m[2] - 1, +m[3]);
+  if (!d || isNaN(d)) return t.slice(0, 10);
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+const PAGE = 100;
+
+/** Every result of one league in one past season, newest first, from the match archive. */
+function LeagueResults({ season, short, sid }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = (offset) => {
+    setBusy(true);
+    setFailed(false);
+    getMatchHistory({ season, league: short, kind: "results", limit: PAGE, offset })
+      .then((d) => {
+        const mine = (d.matches || []).filter((m) => !sid || !m.khu_sid || m.khu_sid === sid);
+        setRows((prev) => (offset ? [...(prev || []), ...mine] : mine));
+        setTotal(d.total || 0);
+      })
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+  const toggle = () => {
+    if (!open && rows === null) load(0);
+    setOpen(!open);
+  };
+  const shown = rows || [];
+
+  return (
+    <div className="season-results">
+      <button className="season-results-btn" onClick={toggle} aria-expanded={open}>
+        {open ? "Hide results" : "Show results"}
+      </button>
+      {open && (failed ? <div className="season-note">Could not load the results. Please try again.</div>
+        : rows === null ? <div className="season-note">Loading results...</div>
+        : !rows.length ? <div className="season-note">No results saved for this league.</div>
+        : (
+          <>
+            <ul className="sr-list">
+              {shown.map((m) => (
+                <li key={m.match_key} className="sr-row">
+                  <span className="sr-date">{shortDate(m.date)}</span>
+                  <span className="sr-home">{m.home_team}</span>
+                  <span className="sr-score">{m.home_score}–{m.away_score}</span>
+                  <span className="sr-away">{m.away_team}</span>
+                  {(m.venue || m.matchday || m.score_note) && (
+                    <span className="sr-meta">{[m.matchday, m.venue, m.score_note].filter(Boolean).join(" · ")}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {rows.length < total && (
+              <button className="season-results-btn" disabled={busy} onClick={() => load(rows.length)}>
+                {busy ? "Loading..." : "Show more"}
+              </button>
+            )}
+          </>
+        ))}
     </div>
   );
 }

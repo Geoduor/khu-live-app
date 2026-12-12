@@ -1135,8 +1135,12 @@ def _parse_match_rows(soup, sid: str = "") -> list:
                 if match_url.startswith("/"):
                     match_url = BASE_URL + match_url
 
+        venue_cell = row.find(class_="jsMatchDivVenue")
+        venue = venue_cell.get_text(" ", strip=True) if venue_cell else ""
+
         rows.append({
             "date_str": date_str,
+            "venue": venue,
             "home_name": home_name,
             "away_name": away_name,
             "home_team_url": home_team_url,

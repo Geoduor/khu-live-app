@@ -44,6 +44,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `playerprofiles.py` | Player profiles: shirt number, position, bio, photo (validated by file bytes) |
 | `shop.py` / `mpesa.py` | Optional shop: stores, products, orders, stock; M-Pesa (Daraja) STK push and payment confirmation |
 | `khusquads.py` | Reads a team's public squad list from kenyahockeyunion.org into profiles (fills blanks only) |
+| `past_seasons.py` | Reads finished KHU seasons (2022 onwards) by season number: final tables into season history, matches into the archive (never overwrites) |
 
 ### Data flow per refresh cycle (every 15 minutes, plus on-demand)
 
