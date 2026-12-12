@@ -24,7 +24,7 @@ B = sc.BASE_URL
 def season_page(sid, slug, name, teams=None, cols=("#", "Team", "Pl", "W", "D", "L", "Diff", "GD", "Pts")):
     rows = ""
     for i, (t, url, pl, w, d, l, gf, ga, pts) in enumerate(teams or [], start=1):
-        cells = {"#": i, "Team": f'<a href="{url}?sid={sid}"><img src="x.png"></a><a href="{url}?sid={sid}">{t}</a>',
+        cells = {"#": i, "Team": f'<a href="{url}?sid={sid}"><img src="{B}/wp-content/uploads/{t.lower()}.png"></a><a href="{url}?sid={sid}">{t}</a>',
                  "Pl": pl, "W": w, "D": d, "L": l, "Diff": f"{gf} - {ga}", "GD": gf - ga, "Pts": pts,
                  "P": pl, "F": gf, "A": ga, "Points": pts}
         rows += "<tr>" + "".join(f"<td>{cells[c]}</td>" for c in cols) + "</tr>"
@@ -162,6 +162,20 @@ check("import: KHU's own table is kept", res["entry"]["table_from"] == "khu" and
       and res["entry"]["standings"][0]["points"] == 4 and res["entry"]["standings"][0]["goals_for"] == 5)
 check("import: KHU's name comes from the team page dropdown", res["name"] == "2022 PLM" and res["entry"]["imported"] is True)
 check("import: results-only table agrees", [r["team"] for r in ps.table_from_results(ms)] == ["Alpha", "Charlie", "Bravo"])
+
+# KHU's real season pages also carry sidebar "top 3" tables of OTHER leagues
+WIDGET = ("<aside id='secondary' class='widget-area'><section class='widget'><table class='table cansorttbl'><thead><tr><th>#</th><th>Team</th>"
+          "<th>Pl</th><th>Pts</th></tr></thead><tbody><tr><td>1</td><td><a href='/joomsport_team/blazers/'>Blazers</a></td><td>18</td><td>47</td></tr>"
+          "<tr><td>2</td><td><a href='/joomsport_team/lakers/'>Lakers</a></td><td>18</td><td>31</td></tr></tbody></table></section></aside>")
+page_w = PAGES[f"{B}/?post_type=joomsport_season&p=37"].replace("</body>", WIDGET + "</body>")
+rw = ps.read_season_page(BeautifulSoup(page_w, "lxml"))
+check("sidebar widget tables of other leagues are ignored", len(rw["tables"]) == 1 and len(rw["teams"]) == 3)
+PAGES[f"{B}/?post_type=joomsport_season&p=37"] = page_w.replace("<aside id='secondary' class='widget-area'><section class='widget'>", "<div>").replace("</section></aside>", "</div>")
+rx = ps.import_one({"sid": 37, "short": "PLM", "year": 2022}, [], False, {})
+check("table rows carry each team's logo", all(r["team_logo_url"] for r in rx["entry"]["standings"]))
+check("a stray table whose teams never played this season is dropped", rx["entry"]["table_from"] == "khu" and "groups" not in rx["entry"]
+      and len(rx["entry"]["standings"]) == 3)
+PAGES[f"{B}/?post_type=joomsport_season&p=37"] = page_w
 
 # KHU's real 2022 PLM page shows only Rank | Teams | Played | Won | Lost (seen on the live site)
 narrow = BeautifulSoup("<table class='cansorttbl'><thead><tr><th>Rank</th><th>Teams</th><th>Played</th><th>Won</th><th>Lost</th></tr></thead>"
