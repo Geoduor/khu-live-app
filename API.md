@@ -192,6 +192,10 @@ Admin only (`x-admin-token`).
 | POST | `/api/admin/restore` | Restore a backup file. Existing agents and player profiles are kept; never deletes |
 | POST | `/api/admin/seasons/snapshot` | Freeze the current season into history (append-only) |
 | POST | `/api/admin/seasons/import`, GET `/api/admin/seasons/export` | Add a past season from a file / export all |
+| GET | `/api/admin/past-seasons` | Known KHU season numbers, which are imported, league choices, the running job |
+| POST | `/api/admin/past-seasons/check` | `{numbers: "36, 40-45"}`: look up what each number is on KHU's site (max 60); saves nothing |
+| POST | `/api/admin/past-seasons/import` | `{seasons: [{sid, short, year}], details}`: read whole past seasons in the background (max 30) |
+| GET | `/api/admin/past-seasons/status`, POST `/api/admin/past-seasons/stop` | Progress of the check/import job / stop it after the current page |
 
 ## Admin — agent accounts
 

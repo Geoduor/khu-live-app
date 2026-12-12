@@ -1272,6 +1272,50 @@ def save_season_snapshot(label: str, title: str, data: dict, source: str = "") -
         conn.close()
 
 
+_LEAGUE_ORDER = ["PLM", "PLW", "SLM", "SLW", "NLM", "NLM-EZ", "NLM-CZ", "NLM-WZ", "NLM-SZ", "NLM-PO"]
+
+
+def add_imported_league(label: str, title: str, entry: dict, source: str = "khu-import") -> str:
+    """Put one league read from KHU's site into a past season, creating the
+    season if it is new. A league already in that season is replaced only if
+    the importer put it there itself; tables saved by the end-of-season
+    snapshot or a season file are never changed. Returns 'added' |
+    'replaced' | 'kept'."""
+    entry = {**entry, "imported": True}
+    conn = get_connection()
+    try:
+        _ensure_season_table(conn)
+        row = conn.execute("SELECT data_json FROM season_snapshots WHERE label = ?", (label,)).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO season_snapshots (label, title, source, data_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (label, title, source, json.dumps({"leagues": [entry], "results": []}, ensure_ascii=False),
+                 datetime.now().isoformat()))
+            conn.commit()
+            return "added"
+        data = json.loads(row["data_json"])
+        leagues = data.get("leagues") or []
+        short = lambda lg: (lg.get("short") or "").upper()
+        same_league = [i for i, lg in enumerate(leagues) if short(lg) == short(entry)]
+        if any(not leagues[i].get("imported") for i in same_league):
+            return "kept"
+        same_sid = next((i for i in same_league if int(leagues[i].get("sid") or 0) == int(entry.get("sid") or 0)), None)
+        if same_sid is not None:
+            leagues[same_sid] = entry
+            result = "replaced"
+        else:
+            leagues.append(entry)
+            result = "added"
+        rank = lambda lg: (_LEAGUE_ORDER.index(lg.get("short")) if lg.get("short") in _LEAGUE_ORDER else 99)
+        data["leagues"] = sorted(leagues, key=rank)
+        conn.execute("UPDATE season_snapshots SET data_json = ? WHERE label = ?",
+                     (json.dumps(data, ensure_ascii=False), label))
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
 def list_season_snapshots() -> list:
     conn = get_connection()
     try:
@@ -1544,6 +1588,47 @@ def get_archived_match(match_key: str):
         _ensure_archive_tables(conn)
         row = conn.execute("SELECT data_json FROM match_archive WHERE match_key = ?", (match_key,)).fetchone()
         return json.loads(row["data_json"]) if row else None
+    finally:
+        conn.close()
+
+
+def import_past_matches(items: list) -> dict:
+    """Matches read from a finished KHU season (past_seasons.py). items =
+    [(match_key, match)]. A match the archive does not have is added, filed
+    under match["season"]. A match it already has keeps its score, teams and
+    date; only blank details (venue, matchday, KHU link) are filled in.
+    Returns {"added", "completed", "unchanged"}."""
+    out = {"added": 0, "completed": 0, "unchanged": 0}
+    if not items:
+        return out
+    conn = get_connection()
+    try:
+        _ensure_archive_tables(conn)
+        now = datetime.now().isoformat()
+        for key, m in items:
+            date_key = key.rsplit("|", 1)[1]
+            season = str(m.get("season") or date_key[:4])[:4]
+            row = conn.execute("SELECT data_json FROM match_archive WHERE match_key = ?", (key,)).fetchone()
+            if row is None:
+                conn.execute("""INSERT INTO match_archive (match_key, league_short, season, match_date, home_team, away_team,
+                                data_json, first_seen, last_seen, played) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                             (key, m.get("league_short", ""), season, date_key, m.get("home_team", ""),
+                              m.get("away_team", ""), json.dumps(m, ensure_ascii=False), now, now,
+                              1 if _HAS_SCORE(m) else 0))
+                out["added"] += 1
+                continue
+            old = json.loads(row["data_json"])
+            fill = {k: m[k] for k in ("venue", "matchday", "match_url", "khu_sid", "score_note")
+                    if m.get(k) not in (None, "") and old.get(k) in (None, "")}
+            if not fill:
+                out["unchanged"] += 1
+                continue
+            old.update(fill)
+            conn.execute("UPDATE match_archive SET data_json = ?, last_seen = ? WHERE match_key = ?",
+                         (json.dumps(old, ensure_ascii=False), now, key))
+            out["completed"] += 1
+        conn.commit()
+        return out
     finally:
         conn.close()
 

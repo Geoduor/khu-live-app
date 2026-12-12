@@ -5216,6 +5216,136 @@ def get_season(label: str):
     return snap
 
 
+# ── Past seasons read from KHU's own site (past_seasons.py) ───────────────────
+import past_seasons as _past
+
+
+class PastCheckIn(BaseModel):
+    numbers: str = Field(min_length=1, max_length=400)
+
+
+class PastSeasonSpec(BaseModel):
+    sid: int = Field(ge=1, le=9_999_999)
+    short: str = Field(min_length=2, max_length=10)
+    year: Optional[int] = Field(default=None, ge=2000, le=2100)
+
+
+class PastImportIn(BaseModel):
+    seasons: List[PastSeasonSpec] = Field(min_length=1, max_length=_past.MAX_SEASONS_PER_IMPORT)
+    details: bool = True
+
+
+def _imported_sids() -> dict:
+    """sid -> {label, short, matches} for every league the importer has saved."""
+    out = {}
+    for meta in db.list_season_snapshots():
+        snap = db.get_season_snapshot(meta["label"]) or {}
+        for lg in (snap.get("data") or {}).get("leagues", []) or []:
+            if lg.get("imported") and str(lg.get("sid", "")).isdigit():
+                out[int(lg["sid"])] = {"label": meta["label"], "short": lg.get("short", ""),
+                                       "matches": lg.get("matches", 0)}
+    return out
+
+
+def _past_seed_urls(gender: str) -> list:
+    """Team pages of the current leagues of one gender, to find a season's
+    teams when its own page lists none."""
+    urls = []
+    for blk in cache["standings"].values():
+        if (blk.get("gender") or "") != gender:
+            continue
+        for row in blk.get("standings", []) or []:
+            if row.get("team_url") and row["team_url"] not in urls:
+                urls.append(row["team_url"])
+    return urls
+
+
+def _past_known_names() -> set:
+    return {team_loose_key(r.get("team", "")) for blk in cache["standings"].values()
+            for r in blk.get("standings", []) or [] if r.get("team")}
+
+
+def _past_save(res: dict) -> dict:
+    label = str(res["year"])
+    season = db.add_imported_league(label, f"{label} season", res["entry"],
+                                    f"KHU website import (season numbers: {res['entry']['sid']})")
+    counts = db.import_past_matches([(_past.match_key(m), m) for m in res["matches"]])
+    return {"season": season, **counts}
+
+
+@app.get("/api/admin/past-seasons")
+def admin_past_seasons(x_admin_token: str = Header(default="")):
+    """Known KHU season numbers, which are already imported, and the running job."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    done = _imported_sids()
+    known = [{**k, "imported": done.get(k["sid"])} for k in _past.KNOWN]
+    leagues = [{"short": s, "name": m["name"]} for s, m in sorted(
+        _past.league_meta().items(), key=lambda kv: _past.ORDER.index(kv[0]) if kv[0] in _past.ORDER else 99)]
+    return {"known": known, "leagues": leagues, "suggested_check": _past.SUGGESTED_CHECK,
+            "imported": {str(k): v for k, v in done.items()}, "job": _past.status()}
+
+
+@app.get("/api/admin/past-seasons/status")
+def admin_past_seasons_status(x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return _past.status()
+
+
+@app.post("/api/admin/past-seasons/check")
+def admin_past_seasons_check(payload: PastCheckIn, request: Request, background: BackgroundTasks,
+                             x_admin_token: str = Header(default="")):
+    """Look up what each season number is on KHU's site (name, teams), without saving anything."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "past-check", 6, 600)
+    try:
+        numbers = _past.parse_numbers(payload.numbers)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not _past.claim("check"):
+        raise HTTPException(status_code=409, detail="A past-season job is already running. Wait for it to finish.")
+    background.add_task(_past.run_check, numbers)
+    return {"message": f"Checking {len(numbers)} number(s). This takes about {max(1, round(len(numbers) * 6 / 60))} minute(s)."}
+
+
+@app.post("/api/admin/past-seasons/import")
+def admin_past_seasons_import(payload: PastImportIn, request: Request, background: BackgroundTasks,
+                              x_admin_token: str = Header(default="")):
+    """Read whole past seasons from KHU's site and save their tables and matches."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "past-import", 6, 600)
+    meta = _past.league_meta()
+    current = _past.current_sids()
+    specs, seen = [], set()
+    for s in payload.seasons:
+        short = s.short.strip().upper()
+        if short not in meta:
+            raise HTTPException(status_code=400, detail=f"Season {s.sid}: choose which league it was.")
+        if s.sid in current:
+            raise HTTPException(status_code=400, detail=f"Season {s.sid} is a current season; it is read live, not imported.")
+        if s.sid in seen:
+            continue
+        seen.add(s.sid)
+        specs.append({"sid": s.sid, "short": short, "year": s.year})
+    if not _past.claim("import"):
+        raise HTTPException(status_code=409, detail="A past-season job is already running. Wait for it to finish.")
+    background.add_task(_past.run_import, specs, payload.details, _past_seed_urls, _past_save, _past_known_names)
+    per = 4 if payload.details else 1
+    return {"message": f"Importing {len(specs)} season(s). Allow about {per * 2} minute(s) per season; "
+                       "the list below updates as it goes."}
+
+
+@app.post("/api/admin/past-seasons/stop")
+def admin_past_seasons_stop(x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _past.request_stop()
+    return {"message": "Stopping after the current page."}
+
+
 # ══════════════════════════════════════════════════════
 # PUSH NOTIFICATIONS
 # ══════════════════════════════════════════════════════

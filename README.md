@@ -211,6 +211,7 @@ python verify_match_centre.py      # match centre parsing (Kenya 3-4 Austria, mi
 python verify_highlights.py        # highlight links: YouTube only, admin only, backups
 python verify_auto_highlights.py   # automatic highlights matched from video titles
 python verify_add_fixture.py       # admin "Add a fixture" form
+python verify_past_seasons.py      # past seasons from KHU's site: checks, crawling, never overwriting
 python verify_audit6.py            # security audit 6
 cd .. && node edge/worker.test.mjs # Worker rate-limit keys, cache and retry (run from the repo root)
 cd frontend/khu-frontend && node sw.test.mjs   # service worker rules
@@ -263,7 +264,8 @@ MIT — see [LICENSE](./LICENSE).
 
 - **Analytics (private, no cookies):** the app counts screen views, installs and one visit per person per day. A person is counted from a one-way fingerprint that changes daily, so nobody can be followed across days; IP addresses are never stored, fingerprints are deleted after 3 days, and browsers that send Do Not Track / Global Privacy Control are not counted. Numbers are on the admin page under *Visitors & usage* (`GET /api/admin/analytics/summary`).
 - **Sponsor slot:** the admin page's *Sponsor slot* card manages a sponsor (name, message, https link, PNG/JPEG/WebP logo up to 400 KB, optional dates). It shows on Home, Fixtures and Results, always labelled "Sponsored". Views (card at least half visible) and clicks are counted per sponsor, so you can show a sponsor real numbers. Links must be https; SVG logos are refused.
-- **Past seasons:** the Cups tab has a *Past seasons* view with a roll of honour (the team in position 1 of each league) and each season's final tables. Seasons come from *Save season to history* or *Add a past season* (file import) on the admin page, and are permanent.
+- **Past seasons:** the Cups tab has a *Past seasons* view with a roll of honour (the team in position 1 of each league), each season's final tables and, for seasons read from KHU's site, every result with its date, venue and matchday. Seasons come from *Save season to history*, *Add a past season* (file import) or *Past seasons from the KHU website* on the admin page, and are permanent.
+- **Past seasons from the KHU website (2022 onwards):** on the admin page (*Data & backups*), tick KHU season numbers, choose the league and year, and import. The server reads each season slowly in the background (`backend/past_seasons.py`): the season's own page for KHU's final table, then each team's page filtered to that season (following opponents, so playoffs with no table are found too) and, optionally, every match page for venue and matchday. Tables go into the season's history; matches go into the match archive, so they also appear in *Past results* with a season filter. The current season's numbers are refused, archived scores are never changed, and tables saved by hand are never replaced. *Find more season numbers* looks numbers up on KHU's site and names them without saving anything. Delay between pages: `PAST_IMPORT_DELAY_SECONDS` (default 1.5, on top of the scraper's own delay).
 - Sponsors and daily analytics totals are included in backups and restores.
 
 ## Player profiles
