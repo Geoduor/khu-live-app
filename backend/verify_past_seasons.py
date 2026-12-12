@@ -163,6 +163,15 @@ check("import: KHU's own table is kept", res["entry"]["table_from"] == "khu" and
 check("import: KHU's name comes from the team page dropdown", res["name"] == "2022 PLM" and res["entry"]["imported"] is True)
 check("import: results-only table agrees", [r["team"] for r in ps.table_from_results(ms)] == ["Alpha", "Charlie", "Bravo"])
 
+# KHU's real 2022 PLM page shows only Rank | Teams | Played | Won | Lost (seen on the live site)
+narrow = BeautifulSoup("<table class='cansorttbl'><thead><tr><th>Rank</th><th>Teams</th><th>Played</th><th>Won</th><th>Lost</th></tr></thead>"
+    "<tbody><tr><td>1</td><td><a href='/joomsport_team/butali-warriors/?sid=37'><img src='b.png'></a><a href='/joomsport_team/butali-warriors/?sid=37'>Butali Warriors</a></td><td>18</td><td>13</td><td>1</td></tr>"
+    "<tr><td>2</td><td><a href='/joomsport_team/western-jaguars/?sid=37'>Western Jaguars</a></td><td>18</td><td>12</td><td>4</td></tr></tbody></table>", "lxml")
+nr = ps.parse_table(narrow.table)
+check("real 2022 layout: draws and points worked out when KHU hides them", [(r["team"], r["played"], r["won"], r["drawn"], r["lost"], r["points"]) for r in nr]
+      == [("Butali Warriors", 18, 13, 4, 1, 43), ("Western Jaguars", 18, 12, 2, 4, 38)])
+check("real 2022 layout: team links kept", ps.clean_team_url(nr[0]["team_url"]).endswith("/joomsport_team/butali-warriors/"))
+
 res2 = ps.import_one({"sid": 476, "short": "PLM", "year": 2023}, [], False, {})
 check("import: old table with different columns (P/F/A/Points)", res2["entry"]["standings"][0]["played"] == 1
       and res2["entry"]["standings"][0]["points"] == 3 and res2["entry"]["standings"][0]["goals_against"] == 0)

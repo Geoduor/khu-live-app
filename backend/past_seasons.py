@@ -227,13 +227,13 @@ _HEAD_MAP = {
     "team": ("team", "teams", "club", "name"),
     "played": ("pl", "p", "played", "mp", "gp", "games"),
     "won": ("w", "won", "win", "wins"),
-    "drawn": ("d", "draw", "drawn", "draws", "t"),
+    "drawn": ("d", "draw", "drawn", "draws", "t", "tie", "tied", "ties"),
     "lost": ("l", "lost", "loss", "losses"),
     "diff": ("diff", "goals", "score", "f-a", "gf-ga"),
     "goals_for": ("gf", "f", "for", "goals for"),
     "goals_against": ("ga", "a", "against", "goals against"),
     "goal_diff": ("gd", "+/-", "goal difference", "goal diff"),
-    "points": ("pts", "points", "pt"),
+    "points": ("pts", "points", "pt", "point"),
 }
 
 
@@ -266,7 +266,7 @@ def parse_table(table) -> list:
     """Rows of one KHU standings table, by column name (old seasons may order
     columns differently). Falls back to the scraper's fixed-order reader."""
     cols = _header_map(table)
-    if not all(k in cols for k in ("team", "played", "won", "lost", "points")):
+    if not all(k in cols for k in ("team", "played", "won", "lost")):
         rows = sc.parse_standings_table(table, league_key="")
         return [_tidy_row(r) for r in rows]
     out = []
@@ -293,12 +293,15 @@ def parse_table(table) -> list:
         gd = _int(cell("goal_diff"))
         if gd is None and gf is not None and ga is not None:
             gd = gf - ga
+        pl, w, l = _int(cell("played")) or 0, _int(cell("won")) or 0, _int(cell("lost")) or 0
+        d = _int(cell("drawn")) if "drawn" in cols else max(0, pl - w - l)
+        pts = _int(cell("points")) if "points" in cols else None
         out.append({
             "team": name, "team_url": (link.get("href", "") if link else ""),
-            "played": _int(cell("played")) or 0, "won": _int(cell("won")) or 0,
-            "drawn": _int(cell("drawn")) or 0, "lost": _int(cell("lost")) or 0,
+            "played": pl, "won": w, "drawn": d or 0, "lost": l,
             "goals_for": gf, "goals_against": ga, "goal_diff": gd if gd is not None else 0,
-            "points": _int(cell("points")) or 0,
+            # KHU's older tables can hide the points column: 3 for a win, 1 for a draw
+            "points": pts if pts is not None else 3 * w + (d or 0),
         })
     for i, r in enumerate(out, start=1):
         r["position"] = i
