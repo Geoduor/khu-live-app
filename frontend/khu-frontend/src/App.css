@@ -89,6 +89,23 @@ body{
   border-radius:50%;
 }
 .logo-text{line-height:1}
+
+/* ── CHRISTMAS (1 Dec – 6 Jan, utils/festive.js) ── */
+.logo-crest-wrap{position:relative;display:inline-flex;flex-shrink:0}
+.santa-hat{position:absolute;width:26px;height:21px;top:-11px;left:-5px;transform:rotate(-18deg);
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));pointer-events:none}
+.snowfall{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:150;color:#b9d4ec}
+:root[data-theme="dark"] .snowfall{color:#fff}
+.festive-lights{position:absolute;left:0;right:0;bottom:-6px;height:12px;display:flex;justify-content:space-around;pointer-events:none;
+  background:linear-gradient(rgba(40,40,40,.35),rgba(40,40,40,.35)) 0 2px/100% 1px no-repeat}
+.xbulb{width:6px;height:8px;border-radius:50% 50% 45% 45%;animation:twinkle 1.8s ease-in-out infinite;opacity:.9}
+.xbulb-0{background:#e53935;box-shadow:0 0 6px #e53935}
+.xbulb-1{background:#fbc02d;box-shadow:0 0 6px #fbc02d}
+.xbulb-2{background:#2e7d32;box-shadow:0 0 6px #43a047}
+.xbulb-3{background:#1e88e5;box-shadow:0 0 6px #1e88e5}
+@keyframes twinkle{0%,100%{opacity:.95}50%{opacity:.35}}
+.snow-btn.snow-off{opacity:.45}
+@media (prefers-reduced-motion: reduce){ .xbulb{animation:none} }
 .logo-khu{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:20px;letter-spacing:1px}
 .logo-full{font-size:10px;color:var(--muted);font-weight:500}
 .logo-disclaimer{font-size:8px;color:var(--muted);font-weight:600;letter-spacing:0.3px;text-transform:uppercase;opacity:0.75;margin-top:1px}

@@ -26,6 +26,8 @@ import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
+import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
+import { isFestive, snowWanted, setSnowWanted } from "./utils/festive";
 import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
 
 const svg = (children) => (
@@ -110,6 +112,9 @@ function App() {
   const { favorites, favoriteList, isFavorite, toggleFavorite } = useFavorites();
   const { supported: pushSupported, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(Object.keys(favorites));
   const { toggleTheme, isDark } = useTheme();
+  const festive = isFestive();
+  const [snowOn, setSnowOn] = useState(() => snowWanted());
+  const toggleSnow = () => { setSnowWanted(!snowOn); setSnowOn(!snowOn); };
   const installState = useInstallPrompt();
   const { hasSeenOnboarding, markOnboardingSeen } = useOnboarding();
 
@@ -336,14 +341,19 @@ function App() {
     <div className="App">
       {showOnboarding && <OnboardingPicker onComplete={handleOnboardingComplete} />}
 
+      {festive && snowOn && <Snowfall />}
       {/* Header */}
-      <div className="header">
+      <div className={`header ${festive ? "header-festive" : ""}`}>
         <div className="flag-stripe">
           <div className="s1" /><div className="s2" /><div className="s3" /><div className="s4" />
         </div>
+        {festive && <FestiveLights />}
         <div className="header-inner">
           <div className="logo">
-            <img src="/khu-crest.png" alt="KHU Logo" className="logo-shield-img" />
+            <span className="logo-crest-wrap">
+              <img src="/khu-crest.png" alt="KHU Logo" className="logo-shield-img" />
+              {festive && <SantaHat />}
+            </span>
             <div className="logo-text">
               <div className="logo-khu">KHU</div>
               <div className="logo-full">Kenya Hockey Union</div>
@@ -360,6 +370,17 @@ function App() {
               <a className="theme-toggle-btn get-app-btn" href="/install.html" title="Install the app on your phone">
                 <span aria-hidden="true">📲</span> Get app
               </a>
+            )}
+            {festive && (
+              <button
+                className={`theme-toggle-btn snow-btn ${snowOn ? "" : "snow-off"}`}
+                onClick={toggleSnow}
+                title={snowOn ? "Stop the snow" : "Let it snow"}
+                aria-label={snowOn ? "Stop the snow" : "Let it snow"}
+                aria-pressed={snowOn}
+              >
+                <span aria-hidden="true">❄️</span>
+              </button>
             )}
             <button
               className="theme-toggle-btn"
