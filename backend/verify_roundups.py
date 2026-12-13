@@ -53,6 +53,15 @@ check("same input, same words (rebuilds read the same)", rup.build(WS, results, 
 check("a week without results gets no article", rup.build(datetime(2026, 7, 6), results, fixtures, leagues, pdate) == {})
 check("last full week runs Monday to Sunday", rup.last_full_week(datetime(2026, 12, 7, 9, 0)) == (WS, WS + timedelta(days=7)))
 
+# KHU's real data: positions and points as text, scores sometimes text too
+PLMs = [{**r, "position": str(r["position"]), "points": str(r["points"])} for r in PLM]
+res_s = [{**m, "home_score": (str(m["home_score"]) if m["home_score"] is not None else None)} for m in results]
+ds = rup.build(WS, res_s, fixtures, [("PLM", "Premier League Men", PLMs)], pdate)
+check("works with KHU's text positions, points and scores", ds["matches"] == 4
+      and any("8th in the table" in x for x in ds["sections"][0]["sentences"])
+      and ds["sections"][0]["table_sentence"].endswith("3 points clear of Kenya Police."))
+check("junk scores are skipped, not crashed on", rup.build(WS, [{**results[0], "home_score": "W/O"}], [], leagues, pdate) == {})
+
 # ── storage, editing, publishing ────────────────────────────────────────────
 check("new week becomes a draft", db.save_roundup_draft(d) == "created")
 db.update_roundup(d["slug"], edit={"note": "Great weekend at City Park."})

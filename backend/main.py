@@ -5575,7 +5575,11 @@ def admin_roundup_build(payload: RoundupBuild, request: Request, x_admin_token: 
         today = datetime.now(_rup.EAT).replace(tzinfo=None)
         if week_end > today or week_start < today - timedelta(days=366):
             raise HTTPException(status_code=400, detail="Choose a week that has finished, within the last year.")
-    data, state = _roundup_build(week_start)
+    try:
+        data, state = _roundup_build(week_start)
+    except Exception as e:  # noqa: BLE001 - answer with a readable message instead of a bare 500
+        logger.exception("Round-up build failed")
+        raise HTTPException(status_code=500, detail=f"Could not write the round-up ({type(e).__name__}). The details are in the server log.")
     if state == "none":
         return {"state": "none", "message": "No results were played that week, so there is nothing to write about."}
     msg = {"created": "Draft written.", "updated": "Draft rewritten with the latest numbers (your own words were kept).",
