@@ -1926,7 +1926,7 @@
       const acts = rupEl('div', 'past-actions');
       const save = rupEl('button', '', 'Save');
       save.onclick = async () => {
-        try { await rupFetch('/' + encodeURIComponent(r.slug), { method: 'PUT', body: JSON.stringify({ title: title.value, intro: intro.value, note: note.value, hold: hold.checked }) }); say($('rupMsg'), 'Saved.'); rupLoad(); }
+        try { await rupFetch('/' + encodeURIComponent(r.slug) + '/edit', { method: 'POST', body: JSON.stringify({ title: title.value, intro: intro.value, note: note.value, hold: hold.checked }) }); say($('rupMsg'), 'Saved.'); rupLoad(); }
         catch (e) { say($('rupMsg'), 'Could not save: ' + e.message); }
       };
       acts.appendChild(save);
@@ -1935,7 +1935,7 @@
         b.onclick = async () => {
           if (ask && !confirm(ask)) return;
           try {
-            await rupFetch('/' + encodeURIComponent(r.slug), { method: 'PUT', body: JSON.stringify({ title: title.value, intro: intro.value, note: note.value, hold: hold.checked }) });
+            await rupFetch('/' + encodeURIComponent(r.slug) + '/edit', { method: 'POST', body: JSON.stringify({ title: title.value, intro: intro.value, note: note.value, hold: hold.checked }) });
             const d2 = await rupFetch('/' + encodeURIComponent(r.slug) + '/' + action, { method: 'POST' });
             say($('rupMsg'), d2.message); rupLoad();
           } catch (e) { say($('rupMsg'), 'Could not do that: ' + e.message); }

@@ -62,6 +62,17 @@ check("works with KHU's text positions, points and scores", ds["matches"] == 4
       and ds["sections"][0]["table_sentence"].endswith("3 points clear of Kenya Police."))
 check("junk scores are skipped, not crashed on", rup.build(WS, [{**results[0], "home_score": "W/O"}], [], leagues, pdate) == {})
 
+# wording never repeats inside one league (two upsets, two 5-0 wins)
+rep = [{"date": "05-12-2026 15:00", "home_team": "Thika Rovers", "away_team": "Maasai Mara", "home_score": 5, "away_score": 0, "league_short": "PLM"},
+       {"date": "06-12-2026 15:00", "home_team": "Chuka University", "away_team": "Maasai Mara", "home_score": 5, "away_score": 0, "league_short": "PLM"},
+       {"date": "05-12-2026 13:00", "home_team": "KCA", "away_team": "Tigers", "home_score": 0, "away_score": 1, "league_short": "PLM"},
+       {"date": "06-12-2026 13:00", "home_team": "Mvita", "away_team": "UON", "home_score": 1, "away_score": 2, "league_short": "PLM"}]
+ptab = [row(1, "KCA", 22), row(4, "Mvita", 15), row(7, "Tigers", 9), row(8, "UON", 8)]
+sr = rup.build(WS, rep, [], [("PLM", "Premier League Men", ptab)], pdate)["sections"][0]["sentences"]
+stems = [re.sub(r"[A-Z][\w ]*?(?= |,|$)", "", x)[:18] for x in sr]
+check("no two sentences in a league start the same way", len(sr) == 4 and len({x.split(",")[0].split(" ")[0] + x[-12:] for x in sr}) == 4
+      and sum(x.startswith("The surprise of the week") for x in sr) == 1)
+
 # ── storage, editing, publishing ────────────────────────────────────────────
 check("new week becomes a draft", db.save_roundup_draft(d) == "created")
 db.update_roundup(d["slug"], edit={"note": "Great weekend at City Park."})
@@ -85,6 +96,9 @@ check("admin list shows the draft, its text and auto-publish hours", lst["roundu
 r = c.put(f"/api/admin/roundups/{d['slug']}", headers=H, json={"title": "Butali stay top <script>alert(1)</script>",
           "note": "Great weekend at City Park.\n\nSee you next week & bring friends <b>!</b>"})
 check("admin can change title and note", r.status_code == 200)
+check("the admin page's POST edit works the same way", c.post(f"/api/admin/roundups/{d['slug']}/edit", headers=H,
+      json={"title": "Butali stay top <script>alert(1)</script>", "note": "Great weekend at City Park.\n\nSee you next week & bring friends <b>!</b>"}).status_code == 200
+      and c.post(f"/api/admin/roundups/{d['slug']}/edit", json={"note": "x"}).status_code == 401)
 check("publish", c.post(f"/api/admin/roundups/{d['slug']}/publish", headers=H).status_code == 200)
 p = c.get(f"/api/seo/news/{d['slug']}")
 t = p.text
