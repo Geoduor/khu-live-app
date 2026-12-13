@@ -59,6 +59,17 @@ def _pick(options: list, seed: str) -> str:
     return options[sum(map(ord, seed)) % len(options)]
 
 
+def _num(v):
+    """A score or table position as a whole number; None when it is not one.
+    KHU's tables give positions as text ("3"), manual results may too."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    s = str(v if v is not None else "").strip()
+    return int(s) if re.fullmatch(r"\d{1,3}", s) else None
+
+
 def ordinal(n) -> str:
     try:
         n = int(n)
@@ -104,10 +115,8 @@ def _table_sentence(rows: list) -> str:
     if len(rows) == 1 or not rows[1].get("team"):
         return f"{top['team']} lead the table on {top.get('points')} points."
     nxt = rows[1]
-    try:
-        gap = int(top.get("points") or 0) - int(nxt.get("points") or 0)
-    except (TypeError, ValueError):
-        gap = None
+    a, b = _num(top.get("points")), _num(nxt.get("points"))
+    gap = a - b if a is not None and b is not None else None
     if gap == 0:
         return f"{top['team']} and {nxt['team']} are level at the top on {top.get('points')} points, {top['team']} ahead on goal difference."
     if gap is None:
@@ -125,8 +134,9 @@ def build(week_start: datetime, results: list, fixtures: list, leagues: list, pa
     played = []
     for m in results:
         d = parse_date(m.get("date", ""))
-        if week_start <= d < week_end and m.get("home_score") is not None and m.get("away_score") is not None:
-            played.append((d, m))
+        hs, as_ = _num(m.get("home_score")), _num(m.get("away_score"))
+        if week_start <= d < week_end and hs is not None and as_ is not None:
+            played.append((d, {**m, "home_score": hs, "away_score": as_}))
     if not played:
         return {}
     upcoming = []
@@ -140,7 +150,7 @@ def build(week_start: datetime, results: list, fixtures: list, leagues: list, pa
         mine = sorted([(d, m) for d, m in played if (m.get("league_short") or "").upper() == short], key=lambda x: x[0])
         if not mine:
             continue
-        pos = {r.get("team"): r.get("position") for r in rows if r.get("team")}
+        pos = {r.get("team"): _num(r.get("position")) for r in rows if r.get("team")}
         scored = [(_result_sentence(m, pos), m) for _, m in mine]
         best = sorted(scored, key=lambda x: -x[0][0])
         sentences = [s for (_, s), _ in best[:4]]
