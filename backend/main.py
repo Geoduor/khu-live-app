@@ -5609,6 +5609,12 @@ def admin_roundup_edit(slug: str, payload: RoundupEdit, x_admin_token: str = Hea
     return {"message": "Saved."}
 
 
+@app.post("/api/admin/roundups/{slug}/edit")
+def admin_roundup_edit_post(slug: str, payload: RoundupEdit, x_admin_token: str = Header(default="")):
+    """Same as PUT: the admin page uses POST because the edge and CORS allow only GET/POST/DELETE."""
+    return admin_roundup_edit(slug, payload, x_admin_token)
+
+
 @app.post("/api/admin/roundups/{slug}/{action}")
 def admin_roundup_status(slug: str, action: str, x_admin_token: str = Header(default="")):
     if not _is_admin(x_admin_token):

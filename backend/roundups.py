@@ -78,34 +78,58 @@ def ordinal(n) -> str:
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def _result_sentence(m: dict, pos: dict) -> tuple:
-    """(importance, sentence) for one finished match."""
+def _result_options(m: dict, pos: dict) -> tuple:
+    """(importance, kind, [ways to say it]) for one finished match."""
     h, a, hs, as_ = m["home_team"], m["away_team"], m["home_score"], m["away_score"]
-    seed = f"{h}{a}{m.get('date', '')}"
     if hs == as_:
         if hs == 0:
-            return 1, f"{h} and {a} could not be separated in a goalless draw."
-        return 2, _pick([f"{h} and {a} shared the points in a {hs}–{as_} draw.",
-                         f"{h} and {a} finished level at {hs}–{as_}.",
-                         f"It ended {hs}–{as_} between {h} and {a}."], seed)
+            return 1, "nil", [f"{h} and {a} could not be separated in a goalless draw.",
+                              f"Neither {h} nor {a} could find a goal in a 0–0 draw."]
+        return 2, "draw", [f"{h} and {a} shared the points in a {hs}–{as_} draw.",
+                           f"{h} and {a} finished level at {hs}–{as_}.",
+                           f"It ended {hs}–{as_} between {h} and {a}."]
     w, l, ws, ls = (h, a, hs, as_) if hs > as_ else (a, h, as_, hs)
     margin = ws - ls
     where = "" if w == h else " away from home"
     pw, pl = pos.get(w), pos.get(l)
     if pw and pl and pw >= pl + 3:
-        return 5, (f"The surprise of the week: {w}, {ordinal(pw)} in the table, beat {ordinal(pl)}-placed {l} "
-                   f"{ws}–{ls}{where}.")
+        return 5, "upset", [
+            f"The surprise of the week: {w}, {ordinal(pw)} in the table, beat {ordinal(pl)}-placed {l} {ws}–{ls}{where}.",
+            f"Another upset as {w} ({ordinal(pw)}) beat {l} ({ordinal(pl)}) {ws}–{ls}{where}.",
+            f"{ordinal(pw).capitalize()}-placed {w} also caught out {l}, {ordinal(pl)} in the table, winning {ws}–{ls}{where}."]
     if margin >= 4:
-        return 4, _pick([f"{w} ran riot against {l}, winning {ws}–{ls}{where}.",
-                         f"{w} thrashed {l} {ws}–{ls}{where}.",
-                         f"A big day for {w}, who beat {l} {ws}–{ls}{where}."], seed)
+        return 4, "big", [f"{w} ran riot against {l}, winning {ws}–{ls}{where}.",
+                          f"{w} thrashed {l} {ws}–{ls}{where}.",
+                          f"A big day for {w}, who beat {l} {ws}–{ls}{where}.",
+                          f"{w} put {ws} past {l} without reply{where}." if ls == 0 else f"{w} scored {ws} against {l}, winning {ws}–{ls}{where}."]
     if margin == 1:
-        return 3, _pick([f"{w} edged {l} {ws}–{ls}{where}.",
-                         f"{w} held on to beat {l} {ws}–{ls}{where}.",
-                         f"Just one goal in it as {w} beat {l} {ws}–{ls}{where}."], seed)
-    return 2, _pick([f"{w} beat {l} {ws}–{ls}{where}.",
-                     f"{w} saw off {l} {ws}–{ls}{where}.",
-                     f"{w} were too strong for {l}, winning {ws}–{ls}{where}."], seed)
+        return 3, "close", [f"{w} edged {l} {ws}–{ls}{where}.",
+                            f"{w} held on to beat {l} {ws}–{ls}{where}.",
+                            f"Just one goal in it as {w} beat {l} {ws}–{ls}{where}.",
+                            f"{w} squeezed past {l} {ws}–{ls}{where}."]
+    return 2, "win", [f"{w} beat {l} {ws}–{ls}{where}.",
+                      f"{w} saw off {l} {ws}–{ls}{where}.",
+                      f"{w} were too strong for {l}, winning {ws}–{ls}{where}.",
+                      f"A {ws}–{ls} win for {w} over {l}{where}."]
+
+
+def _result_sentence(m: dict, pos: dict) -> tuple:
+    """(importance, sentence): the first way of saying it (kept for single use)."""
+    imp, _, opts = _result_options(m, pos)
+    return imp, _pick(opts, f"{m['home_team']}{m['away_team']}{m.get('date', '')}")
+
+
+def _section_sentences(scored: list) -> list:
+    """Sentences for one league, never repeating the same wording twice: each
+    kind of result (upset, big win, close game...) uses its phrasings in turn."""
+    used, out = {}, []
+    for (imp, kind, opts), m in scored:
+        seed = sum(map(ord, f"{m['home_team']}{m['away_team']}{m.get('date', '')}"))
+        n = used.get(kind, 0)
+        start = 0 if kind == "upset" else seed % len(opts)
+        out.append(opts[(start + n) % len(opts)])
+        used[kind] = n + 1
+    return out
 
 
 def _table_sentence(rows: list) -> str:
@@ -151,9 +175,9 @@ def build(week_start: datetime, results: list, fixtures: list, leagues: list, pa
         if not mine:
             continue
         pos = {r.get("team"): _num(r.get("position")) for r in rows if r.get("team")}
-        scored = [(_result_sentence(m, pos), m) for _, m in mine]
+        scored = [(_result_options(m, pos), m) for _, m in mine]
         best = sorted(scored, key=lambda x: -x[0][0])
-        sentences = [s for (_, s), _ in best[:4]]
+        sentences = _section_sentences(best[:4])
         if best and best[0][0][0] > headline[0]:
             m = best[0][1]
             headline = (best[0][0][0], short, f"{m['home_team']} {m['home_score']}–{m['away_score']} {m['away_team']}")
