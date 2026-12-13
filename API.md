@@ -307,4 +307,15 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 | GET | `/api/seo/leagues`, `/api/seo/leagues/{league-slug}` | Served on the site as `/leagues/…`; league slug = league key with `-` (e.g. `premier-league-men`) |
 | GET | `/api/seo/teams`, `/api/seo/teams/{team-slug}` | Served as `/teams/…`; team slug from the team's name |
 | GET | `/api/seo/seasons`, `/api/seo/seasons/{label}` | Served as `/seasons/…` |
+| GET | `/api/seo/news`, `/api/seo/news/{slug}` | Served as `/news/…`: weekly round-ups (published only) |
 | GET | `/api/seo/sitemap.xml` | Served as `/sitemap.xml`; every page above plus the static pages |
+
+## Weekly round-up
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/roundups/latest` | Newest published round-up `{slug, title, days, url}` or `{}` |
+| GET | `/api/admin/roundups` | Admin: drafts, published and hidden round-ups with their text |
+| POST | `/api/admin/roundups/build` | Admin: `{week_start?: "YYYY-MM-DD"}` write last week's (or that week's) draft |
+| PUT | `/api/admin/roundups/{slug}` | Admin: `{title?, intro?, note?, hold?}` (plain text; empty = use the written one) |
+| POST | `/api/admin/roundups/{slug}/publish`, `/hide`, `/draft` | Admin: change status |

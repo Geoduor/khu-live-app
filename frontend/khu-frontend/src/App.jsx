@@ -26,6 +26,7 @@ import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
+import RoundupLink from "./components/RoundupLink";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
 import { isFestive } from "./utils/festive";
 import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
@@ -587,6 +588,8 @@ function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, 
           {heroMatch?.league && <div className="scoreboard-hero-league">{heroMatch.league}</div>}
         </div>
       </div>
+
+      <RoundupLink />
 
       {favoriteList && favoriteList.length > 0 && (
         <div className="section" style={{ paddingBottom: 8 }}>

@@ -28,6 +28,7 @@ vi.mock('./api', () => {
     getSeasons: ok({ seasons: [] }),
     getSeason: ok({}),
     getHonours: ok({ honours: [] }),
+    getLatestRoundup: ok({}),
     getPlayer: ok({}),
     playerPhotoUrl: (id) => id,
     getPlayoffBracket: ok({}),

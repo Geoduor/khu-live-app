@@ -36,6 +36,8 @@ export function PrivacyLinks() {
     <p className="privacy-links">
       <a href="/leagues/">League tables</a>
       {" · "}
+      <a href="/news/">Round-ups</a>
+      {" · "}
       <a href="/teams/">Teams</a>
       {" · "}
       <a href="/seasons/">Past seasons</a>

@@ -5465,9 +5465,216 @@ def seo_sitemap():
     urls += [(f"/teams/{s}", "daily", "0.7") for s in _seo_teams()]
     urls += [(f"/seasons/{m['label']}", "monthly", "0.5") for m in db.list_season_snapshots()
              if re.fullmatch(r"[A-Za-z0-9_-]{1,20}", m["label"])]
+    urls += [("/news/", "weekly", "0.8")] + [(f"/news/{r['slug']}", "monthly", "0.7")
+                                             for r in db.list_roundups(published_only=True, limit=200)]
     urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),
              ("/terms.html", "yearly", "0.2"), ("/refunds.html", "yearly", "0.2")]
     return Response(_seo.sitemap(urls), media_type="application/xml", headers=_SEO_HEADERS)
+
+
+# ── Weekly round-up articles (roundups.py) ───────────────────────────────────
+import roundups as _rup
+
+ROUNDUP_AUTO_PUBLISH_HOURS = float(os.environ.get("ROUNDUP_AUTO_PUBLISH_HOURS", "8"))
+
+
+def _roundup_build(week_start=None):
+    """Write (or rewrite) the draft for one week. Returns (data or None, 'created'|'updated'|'kept'|'none')."""
+    if week_start is None:
+        week_start, _ = _rup.last_full_week()
+    res, fix = _seo_matches()
+    leagues = [((blk.get("short") or LEAGUES[k]["short"]).upper(), blk.get("league") or LEAGUES[k]["name"], blk["standings"])
+               for k, blk in _seo_leagues()]
+    data = _rup.build(week_start, res, fix, leagues, _parse_match_date)
+    if not data:
+        return None, "none"
+    return data, db.save_roundup_draft(data)
+
+
+def _roundup_job():
+    try:
+        _, state = _roundup_build()
+        logger.info("Weekly round-up: %s", state)
+    except Exception as e:  # noqa: BLE001 - a failed draft must never affect the app
+        logger.warning("Weekly round-up failed: %s", type(e).__name__)
+
+
+def _roundup_publish_job():
+    try:
+        done = db.publish_due_roundups(ROUNDUP_AUTO_PUBLISH_HOURS)
+        if done:
+            logger.info("Round-ups published automatically: %s", done)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Round-up auto-publish failed: %s", type(e).__name__)
+
+
+scheduler.add_job(_roundup_job, "cron", day_of_week="mon", hour=9, minute=7, timezone="Africa/Nairobi",
+                  id="weekly_roundup", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(_roundup_publish_job, "interval", minutes=30, id="roundup_publish", replace_existing=True,
+                  max_instances=1, coalesce=True)
+
+
+def _roundup_view(r: dict) -> dict:
+    """What a reader sees: the admin's words where given, the written draft otherwise."""
+    d, ed = r["data"], r["edit"]
+    return {**d, "title": ed.get("title") or d["title"], "intro": ed.get("intro") or d["intro"],
+            "note": ed.get("note", ""), "status": r["status"], "published_at": r["published_at"]}
+
+
+class RoundupEdit(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=160)
+    intro: Optional[str] = Field(default=None, max_length=600)
+    note: Optional[str] = Field(default=None, max_length=_rup.MAX_NOTE)
+    hold: Optional[bool] = None
+
+
+class RoundupBuild(BaseModel):
+    week_start: Optional[str] = Field(default=None, max_length=10)
+
+
+@app.get("/api/roundups/latest")
+def roundup_latest():
+    """The newest published round-up, for the link on the app's home screen."""
+    rows = db.list_roundups(published_only=True, limit=1)
+    if not rows:
+        return {}
+    v = _roundup_view(rows[0])
+    return {"slug": v["slug"], "title": v["title"], "days": v.get("days", ""), "published_at": v["published_at"],
+            "url": f"/news/{v['slug']}"}
+
+
+@app.get("/api/admin/roundups")
+def admin_roundups(x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    out = []
+    for r in db.list_roundups(published_only=False, limit=30):
+        v = _roundup_view(r)
+        out.append({"slug": r["slug"], "status": r["status"], "week_start": r["week_start"], "created_at": r["created_at"],
+                    "published_at": r["published_at"], "title": v["title"], "intro": v["intro"], "note": v["note"],
+                    "hold": bool(r["edit"].get("hold")), "edit": r["edit"], "written_title": r["data"]["title"],
+                    "written_intro": r["data"]["intro"], "matches": r["data"].get("matches", 0),
+                    "sections": [{"league": sec["league"], "text": " ".join([sec["summary"], *sec["sentences"], sec["table_sentence"]])}
+                                 for sec in r["data"].get("sections", [])]})
+    return {"roundups": out, "auto_publish_hours": ROUNDUP_AUTO_PUBLISH_HOURS}
+
+
+@app.post("/api/admin/roundups/build")
+def admin_roundup_build(payload: RoundupBuild, request: Request, x_admin_token: str = Header(default="")):
+    """Write the draft for last week now, or for an earlier week (any day in it, up to a year back)."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "roundup-build", 20, 600)
+    week_start = None
+    if payload.week_start:
+        try:
+            day = datetime.strptime(payload.week_start, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Give the date as YYYY-MM-DD.")
+        week_start, week_end = _rup.week_bounds(day)
+        today = datetime.now(_rup.EAT).replace(tzinfo=None)
+        if week_end > today or week_start < today - timedelta(days=366):
+            raise HTTPException(status_code=400, detail="Choose a week that has finished, within the last year.")
+    data, state = _roundup_build(week_start)
+    if state == "none":
+        return {"state": "none", "message": "No results were played that week, so there is nothing to write about."}
+    msg = {"created": "Draft written.", "updated": "Draft rewritten with the latest numbers (your own words were kept).",
+           "kept": "That week's round-up is already published or hidden, so it was left as it is."}[state]
+    return {"state": state, "slug": data["slug"], "message": msg}
+
+
+@app.put("/api/admin/roundups/{slug}")
+def admin_roundup_edit(slug: str, payload: RoundupEdit, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    r = db.get_roundup(slug[:120])
+    if not r:
+        raise HTTPException(status_code=404, detail="No such round-up.")
+    edit = dict(r["edit"])
+    for f, limit in (("title", 160), ("intro", 600), ("note", _rup.MAX_NOTE)):
+        v = getattr(payload, f)
+        if v is not None:
+            v = _rup.clean_text(v, limit)
+            if v:
+                edit[f] = v
+            else:
+                edit.pop(f, None)
+    if payload.hold is not None:
+        edit["hold"] = bool(payload.hold)
+    db.update_roundup(r["slug"], edit=edit)
+    return {"message": "Saved."}
+
+
+@app.post("/api/admin/roundups/{slug}/{action}")
+def admin_roundup_status(slug: str, action: str, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    status = {"publish": "published", "hide": "hidden", "draft": "draft"}.get(action)
+    if not status:
+        raise HTTPException(status_code=404, detail="Unknown action.")
+    if not db.update_roundup(slug[:120], status=status):
+        raise HTTPException(status_code=404, detail="No such round-up.")
+    return {"message": {"published": "Published. It is live at /news/" + slug[:120],
+                        "hidden": "Hidden from readers.", "draft": "Back to draft."}[status]}
+
+
+def _roundup_matches(items: list, results: bool) -> str:
+    return _seo.matches_html(items, _parse_match_date, {t["name"]: s for s, t in _seo_teams().items()}, results)
+
+
+@app.get("/api/seo/news")
+def seo_news_index():
+    rows = db.list_roundups(published_only=True, limit=60)
+    items = "".join(f'<li><a href="/news/{_seo.e(r["slug"])}">{_seo.e(_roundup_view(r)["title"])}</a></li>' for r in rows)
+    body = ('<p class="lead">Every weekend of Kenya hockey in one read: all the results, what they mean for the tables, '
+            'and what is coming next.</p>' + (f"<ul>{items}</ul>" if items else '<p class="lead">The first round-up is on its way.</p>'))
+    return _seo_html(_seo.page(
+        path="/news/", title="Kenya hockey weekly round-ups | KHU Live",
+        description="Weekly round-ups of Kenya hockey: Premier League, Super League and National League results, tables and fixtures.",
+        h1="Kenya hockey weekly round-ups", crumbs=[("KHU Live", "/"), ("News", "/news/")], body=body))
+
+
+@app.get("/api/seo/news/{slug}")
+def seo_news_article(slug: str):
+    if not re.fullmatch(r"[a-z0-9-]{1,90}", slug or ""):
+        return _seo_not_found("Article")
+    r = db.get_roundup(slug)
+    if not r or r["status"] != "published":
+        return _seo_not_found("Article")
+    v = _roundup_view(r)
+    team_slugs = {t["name"]: s for s, t in _seo_teams().items()}
+    e = _seo.e
+    parts = [f'<p class="lead">{e(v["intro"])}</p>']
+    for para in [p.strip() for p in re.split(r"\n\s*\n", v.get("note") or "") if p.strip()]:
+        parts.append(f"<p>{e(para)}</p>")
+    for sec in v["sections"]:
+        lslug = next((_seo.league_slug(k) for k in LEAGUES if LEAGUES[k]["short"].upper() == sec["short"]), "")
+        head = f'<a href="/leagues/{lslug}">{e(sec["league"])}</a>' if lslug else e(sec["league"])
+        parts.append(f"<h2>{head}</h2><p>{e(sec['summary'])} {e(' '.join(sec['sentences']))}</p>")
+        parts.append(_seo.matches_html(sec["results"], _parse_match_date, team_slugs, True))
+        if sec.get("table"):
+            parts.append(f"<p>{e(sec['table_sentence'])}</p>"
+                         + _seo.table_html(sec["table"], team_slugs, SEO_API_BASE))
+        if sec.get("next"):
+            parts.append("<h3>Coming up</h3>" + _seo.matches_html(sec["next"], _parse_match_date, team_slugs, False))
+    others = [x for x in db.list_roundups(published_only=True, limit=6) if x["slug"] != slug][:5]
+    if others:
+        parts.append("<h2>More round-ups</h2><ul>" + "".join(
+            f'<li><a href="/news/{e(x["slug"])}">{e(_roundup_view(x)["title"])}</a></li>' for x in others) + "</ul>")
+    parts.append('<p class="lead">Scores and tables as they stood when this was published, from kenyahockeyunion.org. '
+                 'The live tables are always on the <a href="/leagues/">league pages</a>.</p>')
+    published = (r["published_at"] or r["created_at"])[:19]
+    ld = [{"@type": "NewsArticle", "headline": v["title"][:110], "description": v["intro"],
+           "datePublished": published + "+03:00", "dateModified": published + "+03:00",
+           "author": {"@type": "Organization", "name": "KHU Live", "url": _seo.SITE + "/"},
+           "publisher": {"@type": "Organization", "name": "KHU Live",
+                         "logo": {"@type": "ImageObject", "url": _seo.SITE + "/apple-touch-icon.png"}},
+           "image": [_seo.SITE + "/og-logo.png"], "mainEntityOfPage": f"{_seo.SITE}/news/{slug}",
+           "about": [{"@type": "SportsOrganization", "name": sec["league"]} for sec in v["sections"]]}]
+    return _seo_html(_seo.page(
+        path=f"/news/{slug}", title=f"{v['title']} | KHU Live", description=v["intro"][:300], h1=v["title"],
+        crumbs=[("KHU Live", "/"), ("News", "/news/"), (v.get("days") or "Round-up", f"/news/{slug}")],
+        body="".join(parts), jsonld=ld))
 
 
 # ── Past seasons read from KHU's own site (past_seasons.py) ───────────────────
