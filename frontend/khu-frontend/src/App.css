@@ -1562,3 +1562,10 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 .ms-green{ background:#1FA34A; } .ms-yellow{ background:#F0B400; } .ms-red{ background:#E0281F; }
 .ms-foot{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px 14px; font-size:11.5px; opacity:.9; }
 .ms-foot > span{ opacity:.6; }
+
+/* ── Weekend round-up link (home) ── */
+.roundup-link{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;text-decoration:none;color:inherit;
+  background:var(--card, #fff);border:1px solid var(--border);border-left:4px solid var(--red, #b3141b);border-radius:14px;padding:12px 14px}
+.roundup-kicker{grid-column:1;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.roundup-title{grid-column:1;font-weight:700;font-size:15px;line-height:1.3}
+.roundup-go{grid-column:2;grid-row:1/3;font-weight:800;font-size:13px;color:var(--red, #b3141b);white-space:nowrap}

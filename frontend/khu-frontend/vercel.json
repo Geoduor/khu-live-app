@@ -105,6 +105,18 @@
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/teams/:slug"
     },
     {
+      "source": "/news",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/news"
+    },
+    {
+      "source": "/news/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/news"
+    },
+    {
+      "source": "/news/:slug",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/news/:slug"
+    },
+    {
       "source": "/seasons",
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/seasons"
     },

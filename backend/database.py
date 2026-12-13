@@ -1243,6 +1243,105 @@ def import_tournaments_seed(tournaments: list, matches: list, retired_ids: list 
 # the app: saving a label that already exists is refused. Deleting needs a
 # deliberate direct database action, not an API call.
 
+def _ensure_roundup_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS roundups (
+            slug         TEXT PRIMARY KEY,
+            week_start   TEXT NOT NULL,
+            status       TEXT NOT NULL,
+            data_json    TEXT NOT NULL,
+            edit_json    TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            published_at TEXT DEFAULT ''
+        )
+    """)
+
+
+def _roundup_row(row) -> dict:
+    if not row:
+        return None
+    return {"slug": row["slug"], "week_start": row["week_start"], "status": row["status"],
+            "data": json.loads(row["data_json"]), "edit": json.loads(row["edit_json"] or "{}"),
+            "created_at": row["created_at"], "published_at": row["published_at"] or ""}
+
+
+def save_roundup_draft(data: dict) -> str:
+    """Store a freshly written round-up. A new week becomes a draft; a draft is
+    rewritten with the new numbers but keeps the admin's own words; a published
+    or hidden round-up is never changed. Returns 'created' | 'updated' | 'kept'."""
+    conn = get_connection()
+    try:
+        _ensure_roundup_table(conn)
+        row = conn.execute("SELECT status FROM roundups WHERE slug = ?", (data["slug"],)).fetchone()
+        if row is None:
+            conn.execute("INSERT INTO roundups (slug, week_start, status, data_json, edit_json, created_at, published_at) "
+                         "VALUES (?, ?, 'draft', ?, '{}', ?, '')",
+                         (data["slug"], data["week_start"], json.dumps(data, ensure_ascii=False), datetime.now().isoformat()))
+            conn.commit()
+            return "created"
+        if row["status"] != "draft":
+            return "kept"
+        conn.execute("UPDATE roundups SET data_json = ? WHERE slug = ?", (json.dumps(data, ensure_ascii=False), data["slug"]))
+        conn.commit()
+        return "updated"
+    finally:
+        conn.close()
+
+
+def get_roundup(slug: str):
+    conn = get_connection()
+    try:
+        _ensure_roundup_table(conn)
+        return _roundup_row(conn.execute("SELECT * FROM roundups WHERE slug = ?", (slug,)).fetchone())
+    finally:
+        conn.close()
+
+
+def list_roundups(published_only: bool = True, limit: int = 60) -> list:
+    conn = get_connection()
+    try:
+        _ensure_roundup_table(conn)
+        q = "SELECT * FROM roundups" + (" WHERE status = 'published'" if published_only else "") + \
+            " ORDER BY week_start DESC LIMIT ?"
+        return [_roundup_row(r) for r in conn.execute(q, (int(limit),)).fetchall()]
+    finally:
+        conn.close()
+
+
+def update_roundup(slug: str, edit: dict = None, status: str = None) -> bool:
+    """Save the admin's words and/or change status (draft | published | hidden)."""
+    conn = get_connection()
+    try:
+        _ensure_roundup_table(conn)
+        row = conn.execute("SELECT status, published_at FROM roundups WHERE slug = ?", (slug,)).fetchone()
+        if row is None:
+            return False
+        if edit is not None:
+            conn.execute("UPDATE roundups SET edit_json = ? WHERE slug = ?", (json.dumps(edit, ensure_ascii=False), slug))
+        if status:
+            published_at = row["published_at"] or ""
+            if status == "published" and not published_at:
+                published_at = datetime.now().isoformat()
+            conn.execute("UPDATE roundups SET status = ?, published_at = ? WHERE slug = ?", (status, published_at, slug))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def publish_due_roundups(hours: float) -> list:
+    """Publish drafts older than `hours` that the admin did not hold back."""
+    if hours <= 0:
+        return []
+    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+    done = []
+    for r in list_roundups(published_only=False, limit=20):
+        if r["status"] == "draft" and not r["edit"].get("hold") and r["created_at"] <= cutoff:
+            update_roundup(r["slug"], status="published")
+            done.append(r["slug"])
+    return done
+
+
 def _ensure_season_table(conn):
     conn.execute("""
         CREATE TABLE IF NOT EXISTS season_snapshots (

@@ -51,6 +51,8 @@
   .past-tick input { width: auto; margin: 0; }
   .past-line { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.45; }
   .past-line:last-child { border-bottom: none; }
+  #rupCard textarea { font: inherit; }
+  #rupCard .past-line a { color: inherit; font-weight: 600; }
   .past-line .result-meta { margin-top: 2px; }
   .past-actions { display: flex; gap: 8px; margin-top: 10px; }
   .past-actions button { width: auto; }
@@ -776,6 +778,18 @@
 </div>
   </div>
   <div class="admin-panel" id="apanel-growth">
+<div class="card" id="rupCard">
+  <div class="section-title">Weekly round-up</div>
+  <div class="subtitle">Every Monday morning a round-up of the past week is written from the real results and tables. Add your own words if you like, then publish. If you do nothing, it publishes itself a few hours later (<span id="rupHours">8</span> h) unless you tick <b>Hold</b>. Published round-ups live at khulive.co.ke/news/ and are linked from the app's home screen.</div>
+  <div class="past-actions">
+    <button id="rupBuildBtn" onclick="rupBuild()">Write last week's round-up now</button>
+    <input id="rupWeek" type="date" aria-label="Any day in an earlier week" style="width:auto;margin:0;" />
+    <button class="past-ghost" onclick="rupBuild(true)">Write that week</button>
+  </div>
+  <div id="rupMsg" class="msg"></div>
+  <div id="rupList" style="margin-top:12px;"><div class="empty-note">Loading…</div></div>
+</div>
+
 <div class="card">
   <div class="section-title">Visitors &amp; usage</div>
   <div class="subtitle">Private counts with no cookies and no personal data: each person is counted once per day and cannot be followed across days. People whose browser asks not to be tracked are not counted.</div>
@@ -1881,6 +1895,72 @@
     try { const d = await pastFetch('/stop', { method: 'POST' }); say($('pastMsg'), d.message); } catch (e) { say($('pastMsg'), 'Could not stop: ' + e.message); }
   }
 
+  // ── Weekly round-up (all text via textContent / DOM nodes) ──
+  function rupEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; }
+  function rupFetch(path, opts) {
+    return fetch(`${apiBase()}/api/admin/roundups${path}`, Object.assign({ headers: adminHeaders() }, opts || {}))
+      .then(async (res) => { const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Something went wrong (' + res.status + ').'); return d; });
+  }
+  const RUP_STATE = { draft: 'Draft', published: 'Published', hidden: 'Hidden' };
+  async function rupLoad() {
+    let d;
+    try { d = await rupFetch(''); } catch (e) { say($('rupMsg'), 'Could not load round-ups: ' + e.message); return; }
+    $('rupHours').textContent = d.auto_publish_hours > 0 ? String(d.auto_publish_hours) : 'never';
+    const box = $('rupList');
+    box.replaceChildren();
+    if (!d.roundups.length) { box.appendChild(rupEl('div', 'empty-note', 'No round-ups yet. The first one is written on Monday morning, or press the button above.')); return; }
+    d.roundups.forEach((r) => {
+      const card = rupEl('div', 'past-line');
+      card.appendChild(rupEl('strong', '', `${RUP_STATE[r.status] || r.status} · ${r.title}`));
+      card.appendChild(rupEl('div', 'result-meta', `${r.matches} matches · written ${String(r.created_at).slice(0, 16).replace('T', ' ')}` + (r.published_at ? ` · published ${String(r.published_at).slice(0, 16).replace('T', ' ')}` : '')));
+      const det = document.createElement('details');
+      det.appendChild(rupEl('summary', '', 'Read and edit'));
+      r.sections.forEach((sec) => { const p = rupEl('p', 'result-meta'); p.appendChild(rupEl('b', '', sec.league + ': ')); p.appendChild(document.createTextNode(sec.text)); det.appendChild(p); });
+      const lab = (t) => rupEl('label', '', t);
+      const title = document.createElement('input'); title.maxLength = 160; title.value = (r.edit && r.edit.title) || ''; title.placeholder = r.written_title;
+      const intro = document.createElement('textarea'); intro.rows = 3; intro.maxLength = 600; intro.value = (r.edit && r.edit.intro) || ''; intro.placeholder = r.written_intro; intro.style.width = '100%';
+      const note = document.createElement('textarea'); note.rows = 4; note.maxLength = 2000; note.value = r.note || ''; note.placeholder = 'Your own words (optional): a match you watched, a player who stood out, news from a club. Leave a blank line between paragraphs.'; note.style.width = '100%';
+      const holdWrap = rupEl('label', 'past-tick'); const hold = document.createElement('input'); hold.type = 'checkbox'; hold.checked = !!r.hold;
+      holdWrap.append(hold, document.createTextNode(' Hold: do not publish this on its own'));
+      det.append(lab('Title (leave empty to keep the written one)'), title, lab('Intro (leave empty to keep the written one)'), intro, lab('Your note'), note, holdWrap);
+      const acts = rupEl('div', 'past-actions');
+      const save = rupEl('button', '', 'Save');
+      save.onclick = async () => {
+        try { await rupFetch('/' + encodeURIComponent(r.slug), { method: 'PUT', body: JSON.stringify({ title: title.value, intro: intro.value, note: note.value, hold: hold.checked }) }); say($('rupMsg'), 'Saved.'); rupLoad(); }
+        catch (e) { say($('rupMsg'), 'Could not save: ' + e.message); }
+      };
+      acts.appendChild(save);
+      const act = (label, action, ask) => {
+        const b = rupEl('button', 'past-ghost', label);
+        b.onclick = async () => {
+          if (ask && !confirm(ask)) return;
+          try {
+            await rupFetch('/' + encodeURIComponent(r.slug), { method: 'PUT', body: JSON.stringify({ title: title.value, intro: intro.value, note: note.value, hold: hold.checked }) });
+            const d2 = await rupFetch('/' + encodeURIComponent(r.slug) + '/' + action, { method: 'POST' });
+            say($('rupMsg'), d2.message); rupLoad();
+          } catch (e) { say($('rupMsg'), 'Could not do that: ' + e.message); }
+        };
+        acts.appendChild(b);
+      };
+      if (r.status !== 'published') act('Save and publish', 'publish', 'Publish this round-up now?');
+      if (r.status === 'published') act('Hide', 'hide', 'Hide this round-up from readers?');
+      if (r.status === 'hidden') act('Back to draft', 'draft');
+      det.appendChild(acts);
+      if (r.status === 'published') {
+        const a = document.createElement('a'); a.href = '/news/' + encodeURIComponent(r.slug); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open the article';
+        card.appendChild(a);
+      }
+      card.appendChild(det);
+      box.appendChild(card);
+    });
+  }
+  async function rupBuild(useDate) {
+    const body = {};
+    if (useDate) { if (!$('rupWeek').value) { say($('rupMsg'), 'Pick any day in the week first.'); return; } body.week_start = $('rupWeek').value; }
+    try { const d = await rupFetch('/build', { method: 'POST', body: JSON.stringify(body) }); say($('rupMsg'), d.message); rupLoad(); }
+    catch (e) { say($('rupMsg'), 'Could not write it: ' + e.message); }
+  }
+
   // ── Admin sections (tabs keep the page short) ──
 
   // ── Shop (all dynamic text through textContent / text nodes) ──
@@ -2072,7 +2152,7 @@
     document.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     try { sessionStorage.setItem('khu_admin_tab', name); } catch (e) { /* storage may be blocked */ }
     window.scrollTo({ top: 0 });
-    if (name === 'growth') { loadAnalytics(); loadSponsors(); }
+    if (name === 'growth') { loadAnalytics(); loadSponsors(); rupLoad(); }
     if (name === 'shop') { loadShop(); }
     if (name === 'data') { pastLoad(); }
   }

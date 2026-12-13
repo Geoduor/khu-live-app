@@ -12,6 +12,7 @@ its own real address with the facts written into the HTML:
     https://khulive.co.ke/teams/butali-warriors
     https://khulive.co.ke/seasons/                  past seasons
     https://khulive.co.ke/seasons/2023
+    https://khulive.co.ke/news/                     weekly round-ups (roundups.py)
     https://khulive.co.ke/sitemap.xml               every address above
 
 Vercel forwards those addresses to /api/seo/... through the edge Worker,
@@ -99,6 +100,7 @@ ul.m li{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;padding:9px 12px
 ul.m li:last-child{border-bottom:0}.h{text-align:right;font-weight:600}.a{font-weight:600}.s{font-weight:800;min-width:46px;text-align:center}
 ul.m .d{grid-column:1/-1;color:var(--muted);font-size:12px;text-align:center;margin-top:-4px}
 ul.links{columns:2;padding-left:18px}ul.links li{margin:3px 0}
+h3{font-size:16px;margin:18px 0 6px}
 footer{margin:36px 0 28px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 @media (max-width:520px){h1{font-size:23px}ul.links{columns:1}th.x,td.x{display:none}}
 """
@@ -114,7 +116,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
     crumb_html = " › ".join(
         (f'<a href="{e(href)}">{e(name)}</a>' if i < len(crumbs) - 1 else e(name))
         for i, (name, href) in enumerate(crumbs))
-    ld = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("</", "<\\/")
+    ld = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
     return f"""<!doctype html>
 <html lang="en-KE"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -138,7 +140,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 {body}
 <p><a class="cta" href="{e(app_link)}">Open live in the KHU Live app</a></p>
 <footer>
-<p><a href="/leagues/">League tables</a> · <a href="/teams/">Teams</a> · <a href="/seasons/">Past seasons</a> · <a href="/about.html">About</a> · <a href="/privacy.html">Privacy</a></p>
+<p><a href="/leagues/">League tables</a> · <a href="/news/">Weekly round-ups</a> · <a href="/teams/">Teams</a> · <a href="/seasons/">Past seasons</a> · <a href="/about.html">About</a> · <a href="/privacy.html">Privacy</a></p>
 <p>KHU Live is an unofficial fan app. It is not affiliated with or endorsed by the Kenya Hockey Union. Data comes from the public
 <a href="https://www.kenyahockeyunion.org/" rel="nofollow noopener">kenyahockeyunion.org</a> website.</p>
 </footer></main></body></html>"""
