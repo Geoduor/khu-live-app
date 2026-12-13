@@ -39,6 +39,26 @@ function liveStatus(t, played, total) {
   return t.status;
 }
 
+/**
+ * Confirmed teams written into a tournament's description, one line per group:
+ *   Teams — Men: Strikers, Bay, Bosongo
+ *   Teams — Women: Lakers, Legends
+ * Returns { groups: [{name, teams}], text: description without those lines }.
+ */
+export function confirmedTeams(description) {
+  const groups = [];
+  const rest = [];
+  for (const line of String(description || "").split(/\r?\n/)) {
+    const m = /^\s*Teams\s*[—–-]\s*([^:]{1,40}):\s*(.+)$/.exec(line);
+    if (m) {
+      const teams = m[2].split(",").map((x) => x.trim()).filter(Boolean).slice(0, 60);
+      if (teams.length) { groups.push({ name: m[1].trim(), teams }); continue; }
+    }
+    rest.push(line);
+  }
+  return { groups, text: rest.join("\n").trim() };
+}
+
 function ProgressRing({ played, total }) {
   const pct = total ? Math.min(1, played / total) : 0;
   const r = 15, c = 2 * Math.PI * r;
@@ -417,7 +437,9 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const total = data?.totals?.matches ?? matches.length;
   const pct = total ? Math.round((played / total) * 100) : 0;
   const goals = matches.filter(hasScore).reduce((s, m) => s + m.home_score + m.away_score, 0);
-  const teams = new Set(matches.flatMap((m) => [`${catOf(m.stage)}|${m.home_team}`, `${catOf(m.stage)}|${m.away_team}`])).size;
+  const confirmed = confirmedTeams(t?.description);
+  const teamsFromGames = new Set(matches.flatMap((m) => [`${catOf(m.stage)}|${m.home_team}`, `${catOf(m.stage)}|${m.away_team}`])).size;
+  const teams = teamsFromGames || confirmed.groups.reduce((n, g) => n + g.teams.length, 0);
   const st = t ? liveStatus(t, played, total) : "";
 
   const shareGroup = async (g) => {
@@ -458,9 +480,9 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
               <div><b>{teams}</b><span>Teams</span></div>
             </div>
             <div className="cx-hero-bar" aria-label={`${pct}% of matches played`}><span style={{ width: `${pct}%` }} /></div>
-            {t.description && (
+            {confirmed.text && (
               <button type="button" className={`cx-desc ${showDesc ? "open" : ""}`} onClick={() => setShowDesc((v) => !v)} aria-expanded={showDesc}>
-                {t.description}
+                {confirmed.text}
               </button>
             )}
           </header>
@@ -496,7 +518,19 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
 
           {shownTab === "matches" && (
             matches.length === 0 ? (
-              <ErrorState title="No matches yet" message="Fixtures and results will appear here once they are added." compact />
+              confirmed.groups.length ? (
+                <section className="cx-confirmed" aria-label="Confirmed teams">
+                  <p className="cx-confirmed-note">Fixtures will appear here once they are announced. Confirmed so far:</p>
+                  {confirmed.groups.map((g) => (
+                    <div key={g.name} className="cx-confirmed-group">
+                      <h3>{g.name} <span>{g.teams.length}</span></h3>
+                      <ul>{g.teams.map((tm) => <li key={tm}>{tm}</li>)}</ul>
+                    </div>
+                  ))}
+                </section>
+              ) : (
+                <ErrorState title="No matches yet" message="Fixtures and results will appear here once they are added." compact />
+              )
             ) : (
               <>
                 <div className="cx-chips" role="group" aria-label="Choose a day">

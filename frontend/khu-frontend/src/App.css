@@ -1575,3 +1575,13 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 .roundup-kicker{grid-column:1;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .roundup-title{grid-column:1;font-weight:700;font-size:15px;line-height:1.3}
 .roundup-go{grid-column:2;grid-row:1/3;font-weight:800;font-size:13px;color:var(--red, #b3141b);white-space:nowrap}
+
+/* Confirmed teams before fixtures exist (tournament description "Teams — Men: …") */
+.cx-confirmed{margin-top:4px}
+.cx-confirmed-note{font-size:13px;color:var(--muted);margin:2px 0 12px}
+.cx-confirmed-group{margin-bottom:16px}
+.cx-confirmed-group h3{font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px;color:var(--text, inherit)}
+.cx-confirmed-group h3 span{display:inline-block;min-width:20px;padding:1px 7px;margin-left:6px;border-radius:999px;background:var(--border);
+  font-size:11px;text-align:center;color:var(--muted)}
+.cx-confirmed-group ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.cx-confirmed-group li{padding:7px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card, transparent);font-size:13.5px;font-weight:600}
