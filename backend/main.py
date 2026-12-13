@@ -5216,6 +5216,260 @@ def get_season(label: str):
     return snap
 
 
+# ── Search-engine pages (seo_pages.py) ───────────────────────────────────────
+import seo_pages as _seo
+
+SEO_API_BASE = os.environ.get("PUBLIC_API_BASE", "https://khu-edge.geoduor.workers.dev").rstrip("/")
+_SEO_HEADERS = {"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"}
+
+
+def _seo_html(text: str, status: int = 200):
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(text, status_code=status, headers=_SEO_HEADERS)
+
+
+def _seo_leagues() -> list:
+    """(key, block) for every current league with a table, in LEAGUES order."""
+    return [(k, cache["standings"][k]) for k in LEAGUES if cache["standings"].get(k, {}).get("standings")]
+
+
+def _seo_teams() -> dict:
+    """slug -> {name, url, logo, key, league, short, row} for every team in a current table."""
+    teams, taken = {}, {}
+    for key, blk in _seo_leagues():
+        for r in blk["standings"]:
+            name = r.get("team", "")
+            if not name or name in taken:
+                continue
+            sl = _seo.slug(name)
+            if not sl:
+                continue
+            if sl in teams:
+                sl = f"{sl}-{_seo.slug(blk.get('short', key))}"
+            taken[name] = sl
+            teams[sl] = {"name": name, "url": r.get("team_url", ""), "logo": r.get("team_logo_url", ""), "key": key,
+                         "league": blk.get("league") or LEAGUES[key]["name"], "short": blk.get("short") or LEAGUES[key]["short"],
+                         "row": r}
+    return teams
+
+
+def _seo_matches():
+    """(results newest first, fixtures soonest first), both [] when nothing is cached yet."""
+    try:
+        res = sorted(get_results()["results"], key=lambda m: _parse_match_date(m.get("date", "")), reverse=True)
+    except HTTPException:
+        res = []
+    try:
+        fix = get_fixtures()["fixtures"]
+    except HTTPException:
+        fix = []
+    fix = [m for m in fix if isinstance(m, dict) and m.get("home_team")]
+    return res, fix
+
+
+def _seo_not_found(what: str):
+    return _seo_html(_seo.page(
+        path="/", title="Not found | KHU Live", description="This page does not exist.", h1=f"{what} not found",
+        crumbs=[("KHU Live", "/")], body='<p class="lead">It may have moved. Try the <a href="/leagues/">league tables</a> '
+        'or the <a href="/teams/">teams</a>.</p>', noindex=True), 404)
+
+
+def _app_league_link(key: str) -> str:
+    return f"/#/table/{key}"
+
+
+@app.get("/api/seo/leagues")
+def seo_leagues_index():
+    year = _seo.current_year(LEAGUES)
+    teams = {t["name"]: s for s, t in _seo_teams().items()}
+    parts, items = [], []
+    for key, blk in _seo_leagues():
+        name = blk.get("league") or LEAGUES[key]["name"]
+        top = blk["standings"][0] if blk["standings"] else {}
+        leader = f" — {top.get('team')} lead with {top.get('points')} points" if top.get("team") else ""
+        parts.append(f'<li><a href="/leagues/{_seo.league_slug(key)}">{_seo.e(name)}</a>{_seo.e(leader)}</li>')
+        items.append(name)
+    body = (f'<p class="lead">Live tables for every Kenya Hockey Union league in the {year} season, updated through the day: '
+            f'Premier League, Super League and the National League zones, for men and women.</p>'
+            f'<ul class="links">{"".join(parts) or "<li>Tables are loading, check back in a minute.</li>"}</ul>')
+    return _seo_html(_seo.page(
+        path="/leagues/", title=f"Kenya hockey league tables {year} — all leagues | KHU Live",
+        description=f"Every Kenya hockey league table for {year}: Premier League Men and Women, Super League and National League zones, with results and fixtures.",
+        h1=f"Kenya hockey league tables {year}", crumbs=[("KHU Live", "/"), ("League tables", "/leagues/")],
+        body=body, app_link="/#/table"))
+
+
+@app.get("/api/seo/leagues/{league_slug}")
+def seo_league(league_slug: str):
+    key = re.sub(r"[^a-z0-9-]", "", league_slug.lower())[:60].replace("-", "_")
+    blk = cache["standings"].get(key) if key in LEAGUES else None
+    if not blk or not blk.get("standings"):
+        return _seo_not_found("League")
+    year = _seo.current_year(LEAGUES)
+    name = blk.get("league") or LEAGUES[key]["name"]
+    short = (blk.get("short") or LEAGUES[key]["short"]).upper()
+    rows = blk["standings"]
+    team_slugs = {t["name"]: s for s, t in _seo_teams().items()}
+    res, fix = _seo_matches()
+    res = [m for m in res if (m.get("league_short") or "").upper() == short][:12]
+    fix = [m for m in fix if (m.get("league_short") or "").upper() == short][:12]
+    top = rows[0]
+    lead = (f"{top.get('team')} top the {name} table with {top.get('points')} points from {top.get('played')} games"
+            if top.get("team") else f"The {name} table")
+    second = rows[1] if len(rows) > 1 else None
+    if second:
+        lead += f", ahead of {second.get('team')} on {second.get('points')}."
+    else:
+        lead += "."
+    body = (f'<p class="lead">{_seo.e(lead)} Live standings, latest results and upcoming fixtures for the {year} season.</p>'
+            f'<h2>{_seo.e(name)} table</h2>{_seo.table_html(rows, team_slugs, SEO_API_BASE)}'
+            f'<h2>Latest results</h2>{_seo.matches_html(res, _parse_match_date, team_slugs, True)}'
+            f'<h2>Upcoming fixtures</h2>{_seo.matches_html(fix, _parse_match_date, team_slugs, False)}'
+            f'<h2>Other leagues</h2><ul class="links">'
+            + "".join(f'<li><a href="/leagues/{_seo.league_slug(k)}">{_seo.e(b.get("league") or LEAGUES[k]["name"])}</a></li>'
+                      for k, b in _seo_leagues() if k != key) + "</ul>")
+    ld = [{"@type": "SportsOrganization", "name": f"{name} {year}", "sport": "Field hockey",
+           "parentOrganization": {"@type": "SportsOrganization", "name": "Kenya Hockey Union", "url": "https://www.kenyahockeyunion.org/"},
+           "member": [{"@type": "SportsTeam", "name": r.get("team", ""),
+                       **({"url": f"{_seo.SITE}/teams/{team_slugs[r['team']]}"} if r.get("team") in team_slugs else {})}
+                      for r in rows]}]
+    ld += [_seo.event_ld(m, _parse_match_date, name) for m in fix[:8]]
+    return _seo_html(_seo.page(
+        path=f"/leagues/{_seo.league_slug(key)}", title=f"{name} table, results & fixtures {year} | Kenya Hockey | KHU Live",
+        description=f"{lead} See the full {name} {year} table, latest scores and next fixtures.",
+        h1=f"{name} {year}: table, results and fixtures",
+        crumbs=[("KHU Live", "/"), ("League tables", "/leagues/"), (name, f"/leagues/{_seo.league_slug(key)}")],
+        body=body, jsonld=ld, app_link=_app_league_link(key)))
+
+
+@app.get("/api/seo/teams")
+def seo_teams_index():
+    teams = _seo_teams()
+    by_league = {}
+    for s, t in teams.items():
+        by_league.setdefault(t["league"], []).append((t["name"], s))
+    body = ['<p class="lead">Every club in this season\'s Kenya hockey leagues, with each team\'s league position, '
+            'recent results and next matches.</p>']
+    for league, lst in by_league.items():
+        body.append(f"<h2>{_seo.e(league)}</h2><ul class=\"links\">"
+                    + "".join(f'<li><a href="/teams/{_seo.e(s)}">{_seo.e(n)}</a></li>' for n, s in sorted(lst)) + "</ul>")
+    if not teams:
+        body.append('<p class="lead">Teams are loading, check back in a minute.</p>')
+    return _seo_html(_seo.page(
+        path="/teams/", title="Kenya hockey teams — fixtures, results & positions | KHU Live",
+        description="All Kenya hockey clubs in the Premier League, Super League and National League: positions, results and fixtures.",
+        h1="Kenya hockey teams", crumbs=[("KHU Live", "/"), ("Teams", "/teams/")], body="".join(body)))
+
+
+@app.get("/api/seo/teams/{team_slug}")
+def seo_team(team_slug: str):
+    teams = _seo_teams()
+    t = teams.get(re.sub(r"[^a-z0-9-]", "", team_slug.lower())[:90])
+    if not t:
+        return _seo_not_found("Team")
+    team_slugs = {x["name"]: s for s, x in teams.items()}
+    name, r, short = t["name"], t["row"], t["short"].upper()
+    me = team_loose_key(name)
+    res, fix = _seo_matches()
+
+    def mine(m):
+        return (m.get("league_short") or "").upper() in ("", short) and me in (
+            team_loose_key(m.get("home_team", "")), team_loose_key(m.get("away_team", "")))
+    res = [m for m in res if mine(m)][:10]
+    fix = [m for m in fix if mine(m)][:8]
+    pos = _seo.ordinal(r.get("position"))
+    lead = (f"{name} are {pos} in the {t['league']} with {r.get('points')} points from {r.get('played')} games "
+            f"({r.get('won')} won, {r.get('drawn')} drawn, {r.get('lost')} lost).")
+    nxt = fix[0] if fix else None
+    if nxt:
+        opp = nxt["away_team"] if team_loose_key(nxt.get("home_team", "")) == me else nxt["home_team"]
+        lead += f" Next match: against {opp}, {_seo._nice_date(_parse_match_date(nxt.get('date', ''))) or nxt.get('date', '')}."
+    blk = cache["standings"].get(t["key"], {})
+    from urllib.parse import quote
+    app_link = (f"/#/table/{t['key']}?o=team&n={quote(name)}&l={t['key']}"
+                + (f"&u={quote(t['url'], safe='')}" if t["url"] else ""))
+    body = (f'<p class="lead">{_seo.e(lead)}</p>'
+            f'<h2>Latest results</h2>{_seo.matches_html(res, _parse_match_date, team_slugs, True)}'
+            f'<h2>Upcoming fixtures</h2>{_seo.matches_html(fix, _parse_match_date, team_slugs, False)}'
+            f'<h2>{_seo.e(t["league"])} table</h2>{_seo.table_html(blk.get("standings", []), team_slugs, SEO_API_BASE)}')
+    ld = [{"@type": "SportsTeam", "name": name, "sport": "Field hockey",
+           "url": f"{_seo.SITE}/teams/{team_slug}",
+           "memberOf": {"@type": "SportsOrganization", "name": t["league"]},
+           "location": {"@type": "Place", "address": {"@type": "PostalAddress", "addressCountry": "KE"}}}]
+    ld += [_seo.event_ld(m, _parse_match_date, t["league"]) for m in fix[:5]]
+    return _seo_html(_seo.page(
+        path=f"/teams/{team_slug}", title=f"{name} — fixtures, results & {t['league']} position | KHU Live",
+        description=lead, h1=f"{name}: fixtures, results and table",
+        crumbs=[("KHU Live", "/"), ("Teams", "/teams/"), (name, f"/teams/{team_slug}")],
+        body=body, jsonld=ld, app_link=app_link))
+
+
+@app.get("/api/seo/seasons")
+def seo_seasons_index():
+    seasons = db.list_season_snapshots()
+    items = []
+    for meta in seasons:
+        snap = db.get_season_snapshot(meta["label"]) or {}
+        champs = []
+        for lg in (snap.get("data") or {}).get("leagues", []) or []:
+            top = next((r for r in lg.get("standings") or [] if str(r.get("position")) == "1"), None)
+            if top:
+                champs.append(f"{lg.get('league')}: {top.get('team')}")
+        items.append(f'<li><a href="/seasons/{_seo.e(meta["label"])}">{_seo.e(meta.get("title") or meta["label"])}</a>'
+                     + (f" — {_seo.e('; '.join(champs[:4]))}" if champs else "") + "</li>")
+    body = ('<p class="lead">Final tables and champions of past Kenya hockey seasons.</p>'
+            f'<ul>{"".join(items) or "<li>No past seasons saved yet.</li>"}</ul>')
+    return _seo_html(_seo.page(
+        path="/seasons/", title="Past Kenya hockey seasons — final tables & champions | KHU Live",
+        description="Kenya hockey champions and final league tables from past seasons.",
+        h1="Past Kenya hockey seasons", crumbs=[("KHU Live", "/"), ("Past seasons", "/seasons/")],
+        body=body, app_link="/#/tournaments/past"))
+
+
+@app.get("/api/seo/seasons/{label}")
+def seo_season(label: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", label or ""):
+        return _seo_not_found("Season")
+    snap = db.get_season_snapshot(label)
+    if not snap:
+        return _seo_not_found("Season")
+    title = snap.get("title") or f"{label} season"
+    leagues = (snap.get("data") or {}).get("leagues", []) or []
+    body, champs = [], []
+    for lg in leagues:
+        groups = lg.get("groups") or ([{"name": "", "standings": lg.get("standings") or []}] if lg.get("standings") else [])
+        if not groups:
+            continue
+        body.append(f"<h2>{_seo.e(lg.get('league'))}</h2>")
+        for g in groups:
+            if g.get("name") and len(groups) > 1:
+                body.append(f'<p class="lead">{_seo.e(g["name"])}</p>')
+            body.append(_seo.table_html(g.get("standings") or [], {}, SEO_API_BASE))
+        top = next((r for r in lg.get("standings") or [] if str(r.get("position")) == "1"), None)
+        if top:
+            champs.append(f"{top.get('team')} won the {lg.get('league')}")
+    lead = ("; ".join(champs[:3]) + ".") if champs else f"Final tables from the Kenya hockey {label} season."
+    return _seo_html(_seo.page(
+        path=f"/seasons/{label}", title=f"Kenya hockey {title} — final tables & champions | KHU Live",
+        description=f"{lead} Final standings for every league in the {title}.",
+        h1=f"Kenya hockey {title}: final tables",
+        crumbs=[("KHU Live", "/"), ("Past seasons", "/seasons/"), (title, f"/seasons/{label}")],
+        body=f'<p class="lead">{_seo.e(lead)}</p>' + "".join(body), app_link="/#/tournaments/past"))
+
+
+@app.get("/api/seo/sitemap.xml")
+def seo_sitemap():
+    from fastapi.responses import Response
+    urls = [("/", "hourly", "1.0"), ("/leagues/", "hourly", "0.9"), ("/teams/", "daily", "0.8"), ("/seasons/", "weekly", "0.6")]
+    urls += [(f"/leagues/{_seo.league_slug(k)}", "hourly", "0.9") for k, _ in _seo_leagues()]
+    urls += [(f"/teams/{s}", "daily", "0.7") for s in _seo_teams()]
+    urls += [(f"/seasons/{m['label']}", "monthly", "0.5") for m in db.list_season_snapshots()
+             if re.fullmatch(r"[A-Za-z0-9_-]{1,20}", m["label"])]
+    urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),
+             ("/terms.html", "yearly", "0.2"), ("/refunds.html", "yearly", "0.2")]
+    return Response(_seo.sitemap(urls), media_type="application/xml", headers=_SEO_HEADERS)
+
+
 # ── Past seasons read from KHU's own site (past_seasons.py) ───────────────────
 import past_seasons as _past
 

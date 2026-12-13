@@ -299,3 +299,12 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 * `GET /api/admin/match-centre/status` (admin).
 * Off: `MATCH_CENTRE_ENABLED=0`.
 * Note: this data comes from FIH's match-centre provider (Sportradar). It is shown with credit, fetched sparingly, and can be switched off at once if FIH or the provider objects.
+
+## Search-engine pages (HTML)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/seo/leagues`, `/api/seo/leagues/{league-slug}` | Served on the site as `/leagues/…`; league slug = league key with `-` (e.g. `premier-league-men`) |
+| GET | `/api/seo/teams`, `/api/seo/teams/{team-slug}` | Served as `/teams/…`; team slug from the team's name |
+| GET | `/api/seo/seasons`, `/api/seo/seasons/{label}` | Served as `/seasons/…` |
+| GET | `/api/seo/sitemap.xml` | Served as `/sitemap.xml`; every page above plus the static pages |

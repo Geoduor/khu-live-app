@@ -74,5 +74,47 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/sitemap.xml",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/sitemap.xml"
+    },
+    {
+      "source": "/leagues",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/leagues"
+    },
+    {
+      "source": "/leagues/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/leagues"
+    },
+    {
+      "source": "/leagues/:slug",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/leagues/:slug"
+    },
+    {
+      "source": "/teams",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/teams"
+    },
+    {
+      "source": "/teams/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/teams"
+    },
+    {
+      "source": "/teams/:slug",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/teams/:slug"
+    },
+    {
+      "source": "/seasons",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/seasons"
+    },
+    {
+      "source": "/seasons/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/seasons"
+    },
+    {
+      "source": "/seasons/:label",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/seasons/:label"
+    }
   ]
 }

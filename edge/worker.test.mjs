@@ -142,6 +142,21 @@ check("same page with the options in another order shares one copy", state(k2) =
 await get("/api/team?name=b");
 check("a different question is a different copy", hits["/api/team"] === 2);
 
+await get("/api/seo/leagues/premier-league-men"); const seo2 = await get("/api/seo/leagues/premier-league-men");
+check("search-engine pages are kept at the edge", state(seo2) === "HIT" && hits["/api/seo/leagues/premier-league-men"] === 1);
+await get("/api/seo/sitemap.xml"); check("the sitemap is kept at the edge", state(await get("/api/seo/sitemap.xml")) === "HIT");
+check("odd search-engine addresses are not cached", state(await get("/api/seo/leagues/" + "x".repeat(120))) !== "HIT"
+  && state(await get("/api/seo/leagues/" + "x".repeat(120))) !== "HIT");
+{
+  const tight = mkEnv({ RL_API: counter(1) });
+  const codes = [];
+  for (let i = 0; i < 4; i += 1) codes.push((await call(tight, "/api/seo/teams/x" + i, { ip: "76.76.21.21" })).status);
+  check("crawlers arriving through Vercel's one address are not flood-limited on search-engine pages", codes.every((c) => c === 200), codes.join(","));
+  const codes2 = [];
+  for (let i = 0; i < 3; i += 1) codes2.push((await call(tight, "/api/health", { ip: "76.76.21.21" })).status);
+  check("...but the rest of the API still is", codes2.includes(429), codes2.join(","));
+}
+
 for (const [path, headers, why] of [
   ["/api/admin/results/list", {}, "admin pages"], ["/api/agent/me", {}, "agent pages"], ["/api/shop/orders/123", {}, "orders"],
   ["/api/shop/stores", {}, "the shop"], ["/api/push/favorites", {}, "push"], ["/api/health", {}, "the health check"],
