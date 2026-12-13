@@ -157,6 +157,8 @@ const CACHE_RULES = [
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|players\/top-scorers)$/, 120],
+  [/^\/api\/seo\/(leagues|teams|seasons)(\/[A-Za-z0-9_-]{1,90})?$/, 300],         // search-engine pages
+  [/^\/api\/seo\/sitemap\.xml$/, 900],
 ];
 const STALE_OK_S = 300;       // serve-and-refresh window beyond "fresh"
 const ERROR_OK_S = 3600;      // serve an old copy if the API is failing
@@ -268,7 +270,10 @@ export default {
       if (await limited(env.RL_ORDER, ipKey(ip))) return reply(request, env, 429, "Too many orders from this connection. Wait a minute and try again.", { "Retry-After": "60" });
       if (!(await turnstileOk(request, env, ip))) return reply(request, env, 403, "Please complete the human check and try again.");
     }
-    if (request.method !== "OPTIONS" && (await limited(env.RL_API, ipKey(ip)))) {
+    // Search-engine pages arrive through Vercel (one shared address for every crawler) and are cached
+    // here, so they skip the per-address flood limit; the backend renders them from memory.
+    const seoPage = request.method === "GET" && url.pathname.startsWith("/api/seo/");
+    if (request.method !== "OPTIONS" && !seoPage && (await limited(env.RL_API, ipKey(ip)))) {
       return reply(request, env, 429, "Too many requests. Slow down and try again shortly.", { "Retry-After": "60" });
     }
 
