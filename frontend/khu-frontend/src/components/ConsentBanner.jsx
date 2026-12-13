@@ -33,28 +33,28 @@ export function PrivacyLinks() {
     return () => window.removeEventListener("khu-consent-changed", sync);
   }, []);
   return (
-    <p className="privacy-links">
-      <a href="/leagues/">League tables</a>
-      {" · "}
-      <a href="/news/">Round-ups</a>
-      {" · "}
-      <a href="/teams/">Teams</a>
-      {" · "}
-      <a href="/seasons/">Past seasons</a>
-      {" · "}
-      <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a>
-      {" · "}
-      <a href="/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>
-      {" · "}
-      <a href="/about.html" target="_blank" rel="noopener noreferrer">About &amp; contact</a>
-      {cookiesInUse() ? (
-        <>
-          {" · "}
-          <button type="button" className="link-btn" onClick={() => resetConsent()}>
-            Cookie choices{state === "granted" ? " (on)" : state === "denied" ? " (off)" : ""}
-          </button>
-        </>
-      ) : null}
-    </p>
+    <div className="site-foot">
+      <nav className="site-foot-more" aria-label="More from KHU Live">
+        <a href="/news/">Round-ups</a>
+        <a href="/leagues/">Tables</a>
+        <a href="/teams/">Teams</a>
+        <a href="/seasons/">Past seasons</a>
+      </nav>
+      <p className="privacy-links">
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a>
+        {" · "}
+        <a href="/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>
+        {" · "}
+        <a href="/about.html" target="_blank" rel="noopener noreferrer">About</a>
+        {cookiesInUse() ? (
+          <>
+            {" · "}
+            <button type="button" className="link-btn" onClick={() => resetConsent()}>
+              Cookies{state === "granted" ? " on" : state === "denied" ? " off" : ""}
+            </button>
+          </>
+        ) : null}
+      </p>
+    </div>
   );
 }

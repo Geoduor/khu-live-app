@@ -96,8 +96,9 @@ body{
   filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));pointer-events:none}
 .snowfall{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:150;color:#b9d4ec}
 :root[data-theme="dark"] .snowfall{color:#fff}
-.festive-lights{position:absolute;left:0;bottom:-24px;pointer-events:none;overflow:visible;
+.festive-lights{position:absolute;left:0;top:3px;pointer-events:none;overflow:visible;z-index:0;opacity:.95;
   filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
+.header-festive .header-inner{position:relative;z-index:1}
 .xbulb-flicker{animation-name:bulbFlicker;animation-timing-function:ease-in-out;animation-iteration-count:infinite}
 @keyframes bulbFlicker{0%,100%{opacity:1}40%{opacity:1}55%{opacity:.55}62%{opacity:.95}70%{opacity:.7}}
 .xwire{stroke:#2b3a2c;opacity:.75}
@@ -1284,8 +1285,13 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 .consent-btn{padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:transparent;
   color:var(--text);font-weight:700;font-size:12px;cursor:pointer}
 .consent-accept{background:var(--red);border-color:var(--red);color:#fff}
-.privacy-links{text-align:center;font-size:12px;color:var(--muted);margin:22px 0 6px}
-.privacy-links a,.link-btn{color:var(--muted);text-decoration:underline;background:none;border:none;padding:0;font:inherit;cursor:pointer}
+.site-foot{margin:26px 0 6px;text-align:center}
+.site-foot-more{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 18px;font-size:13px;font-weight:600}
+.site-foot-more a{color:var(--muted);text-decoration:none}
+.site-foot-more a:hover,.site-foot-more a:focus-visible{color:var(--text, inherit);text-decoration:underline}
+.privacy-links{text-align:center;font-size:11px;color:var(--muted);opacity:.75;margin:8px 0 0}
+.privacy-links a,.link-btn{color:var(--muted);text-decoration:none;background:none;border:none;padding:0;font:inherit;cursor:pointer}
+.privacy-links a:hover,.link-btn:hover,.privacy-links a:focus-visible,.link-btn:focus-visible{text-decoration:underline}
 
 /* Visible keyboard focus on the search boxes (they hide the default outline). */
 .onboarding-search:focus-visible,.league-filter-select:focus-visible{ outline:2px solid var(--amber); outline-offset:2px; }
