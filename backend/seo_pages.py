@@ -79,35 +79,75 @@ def ordinal(n) -> str:
 
 # ── page shell ───────────────────────────────────────────────────────────────
 CSS = """
-:root{--ink:#191512;--muted:#6f6660;--line:#e8e2de;--bg:#fbf8f7;--card:#fff;--red:#b3141b;--green:#0f6b37}
-@media (prefers-color-scheme:dark){:root{--ink:#f3efec;--muted:#a59c96;--line:#2c2724;--bg:#110e0d;--card:#1a1615}}
-*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-a{color:var(--red)}header{border-top:4px solid;border-image:linear-gradient(90deg,#111 25%,#b3141b 25% 50%,#fff 50% 75%,#0f6b37 75%) 1;
-background:var(--card);border-bottom:1px solid var(--line)}
-.wrap{max-width:860px;margin:0 auto;padding:0 16px}
-.top{display:flex;align-items:center;gap:10px;padding:10px 0}.top img{width:40px;height:40px}
-.brand{font-weight:800;font-size:20px;color:var(--ink);text-decoration:none}.brand small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em}
-nav.crumbs{font-size:13px;color:var(--muted);margin:16px 0 4px}nav.crumbs a{color:var(--muted)}
-h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h2{font-size:19px;margin:28px 0 8px}
-.lead{color:var(--muted);margin:0 0 14px}
-.cta{display:inline-block;background:var(--red);color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:999px;margin:6px 0 4px}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
-th,td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--muted);font-weight:700}
-td.t,th.t{text-align:left}td.t a{color:var(--ink);text-decoration:none;font-weight:600}td.t img{width:20px;height:20px;vertical-align:-5px;margin-right:6px;object-fit:contain}
-tr:last-child td{border-bottom:0}
-ul.m{list-style:none;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px}
-ul.m li{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:14px}
-ul.m li:last-child{border-bottom:0}.h{text-align:right;font-weight:600}.a{font-weight:600}.s{font-weight:800;min-width:46px;text-align:center}
-ul.m .d{grid-column:1/-1;color:var(--muted);font-size:12px;text-align:center;margin-top:-4px}
-ul.links{columns:2;padding-left:18px}ul.links li{margin:3px 0}
-h3{font-size:16px;margin:18px 0 6px}
-footer{margin:36px 0 28px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
-@media (max-width:520px){h1{font-size:23px}ul.links{columns:1}th.x,td.x{display:none}}
+:root{--ink:#17110f;--muted:#6f645e;--line:#ece4df;--bg:#f7f2ef;--card:#fff;--soft:#f3ece8;--red:#c0161f;--red-d:#8e0f15;--green:#0f7a3d;--gold:#e0a526}
+@media (prefers-color-scheme:dark){:root{--ink:#f4efec;--muted:#a69b95;--line:#2d2522;--bg:#0f0b0a;--card:#181211;--soft:#211917}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:880px;margin:0 auto;padding:0 16px}
+.bar{position:sticky;top:0;z-index:5;background:rgba(16,11,10,.92);backdrop-filter:blur(8px);color:#fff}
+.bar-in{display:flex;align-items:center;justify-content:space-between;gap:12px;height:56px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:18px;letter-spacing:.01em}
+.brand img{width:32px;height:32px}.brand small{display:block;font-size:10px;font-weight:700;letter-spacing:.08em;opacity:.65;text-transform:uppercase}
+.bar-cta{background:var(--red);color:#fff;font-weight:800;font-size:13px;padding:8px 14px;border-radius:999px}
+.stripe{height:4px;background:linear-gradient(90deg,#111 0 25%,var(--red) 25% 50%,#fff 50% 75%,var(--green) 75%)}
+.hero{background:radial-gradient(120% 140% at 100% 0,#7a1016 0,#2a0f10 45%,#120b0a 100%);color:#fff;padding:22px 0 26px}
+.crumbs{font-size:12.5px;opacity:.7;margin-bottom:10px}.crumbs a{text-decoration:underline;text-underline-offset:2px}
+.kicker{display:inline-block;font-size:11.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);
+  background:rgba(224,165,38,.12);border:1px solid rgba(224,165,38,.35);padding:4px 10px;border-radius:999px;margin:0 0 10px}
+h1{font-size:clamp(26px,6.4vw,40px);line-height:1.08;letter-spacing:-.02em;font-weight:900;margin:0 0 12px}
+.hero .lead{color:rgba(255,255,255,.78);font-size:16.5px;margin:0;max-width:62ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{display:inline-flex;align-items:baseline;gap:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+  border-radius:12px;padding:8px 12px;font-size:12px;color:rgba(255,255,255,.75);text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.chip b{font-size:20px;color:#fff;letter-spacing:0}
+main{padding:8px 0 10px}
+h2{font-size:22px;letter-spacing:-.01em;font-weight:900;margin:34px 0 12px}h3{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px;font-weight:800}
+p{margin:0 0 12px}.lead{color:var(--muted)}
+.spot{margin:-14px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 16px 16px;box-shadow:0 10px 30px rgba(0,0,0,.08);position:relative;z-index:1}
+.spot-k{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--red);margin-bottom:10px}
+.spot-board{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;text-align:center}
+.spot-team{display:flex;flex-direction:column;align-items:center;gap:8px;font-weight:800;font-size:14px;line-height:1.2}
+.spot-team img,.spot-team .ini{width:52px;height:52px}
+.spot-score{font-size:40px;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.spot p{margin:12px 0 0;text-align:center;color:var(--muted);font-size:14.5px}
+.lg{margin-top:30px}
+.lg-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:3px solid var(--ink);padding-bottom:6px;margin-bottom:14px}
+.lg-head h2{margin:0;font-size:21px}.lg-head a{font-size:13px;font-weight:800;color:var(--red);white-space:nowrap}
+.story{font-size:16.5px;line-height:1.65}
+.mg{list-style:none;padding:0;margin:0 0 6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.mc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.mc-when{font-size:11.5px;color:var(--muted);font-weight:700;letter-spacing:.02em;margin-bottom:6px;text-transform:uppercase}
+.mc-row{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:9px;padding:3px 0;font-size:14.5px;color:var(--muted)}
+.mc-row.win{color:var(--ink);font-weight:800}.mc-row.draw{color:var(--ink);font-weight:600}
+.mc-row .sc{font-weight:900;font-size:17px;font-variant-numeric:tabular-nums;min-width:18px;text-align:right}
+.mc-row.fix{color:var(--ink);font-weight:700}
+img.lg-logo,.ini{width:22px;height:22px;border-radius:6px;object-fit:contain;background:#fff}
+.ini{display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;color:#fff;background:#5a4a44;border-radius:6px}
+.spot .ini{font-size:18px;border-radius:12px}
+.callout{display:flex;gap:10px;align-items:flex-start;background:var(--soft);border-radius:12px;padding:11px 14px;margin:14px 0 10px;font-weight:600;font-size:14.5px}
+.callout:before{content:"";flex:0 0 4px;align-self:stretch;border-radius:4px;background:var(--red)}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14px}
+th,td{padding:9px 6px;text-align:center;border-bottom:1px solid var(--line)}th{font-size:11px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.06em;background:var(--soft)}
+tr:last-child td{border-bottom:0}td.t,th.t{text-align:left}td.t a{font-weight:700}.tn{display:flex;align-items:center;gap:9px}.tn img,.tn .ini{flex:0 0 22px}
+td.pts{font-weight:900}tr.lead1 td{background:linear-gradient(90deg,rgba(224,165,38,.16),transparent 70%)}tr.lead1 td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
+.pos{display:inline-block;min-width:22px;font-weight:800;color:var(--muted)}tr.lead1 .pos{color:var(--ink)}
+.rl{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.rl a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-weight:800;line-height:1.3}
+.rl a span{display:block;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red);margin-bottom:3px}
+ul.links{columns:2;padding-left:18px}ul.links li{margin:4px 0}ul.links a{text-decoration:underline;text-underline-offset:2px}
+.cta{display:inline-block;background:var(--red);color:#fff;font-weight:800;padding:12px 18px;border-radius:999px;margin:26px 0 6px;text-decoration:none!important}
+.more{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;font-weight:700;margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
+footer{color:var(--muted);font-size:12.5px;margin:10px 0 30px}footer a{text-decoration:underline}
+@media (max-width:520px){ul.links{columns:1}th.x,td.x{display:none}.spot-score{font-size:34px}}
 """
 
 
 def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body: str,
-         jsonld: list = None, app_link: str = "/", noindex: bool = False) -> str:
+         jsonld: list = None, app_link: str = "/", noindex: bool = False,
+         kicker: str = "", lead: str = "", chips: list = None) -> str:
+    """The shell every search-engine page shares: top bar, dark hero (crumbs,
+    kicker, H1, lead, stat chips), the body, links and the unofficial notice."""
     url = SITE + path
     crumb_ld = {"@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": i + 1, "name": name, "item": SITE + href}
@@ -117,6 +157,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
         (f'<a href="{e(href)}">{e(name)}</a>' if i < len(crumbs) - 1 else e(name))
         for i, (name, href) in enumerate(crumbs))
     ld = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
+    chip_html = ('<div class="chips">' + "".join(f"<span class=\"chip\"><b>{e(v)}</b>{e(k)}</span>" for v, k in chips) + "</div>") if chips else ""
     return f"""<!doctype html>
 <html lang="en-KE"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -128,34 +169,41 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(description)}">
 <meta property="og:url" content="{e(url)}"><meta property="og:image" content="{SITE}/og-logo.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#FBF8F7"><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#120b0a"><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>{CSS}</style>
 <script type="application/ld+json">{ld}</script>
 </head><body>
-<header><div class="wrap top"><img src="/khu-crest.png" alt="" width="40" height="40">
-<a class="brand" href="/">KHU Live<small>UNOFFICIAL KENYA HOCKEY FAN APP</small></a></div></header>
-<main class="wrap">
+<header class="bar"><div class="wrap bar-in">
+<a class="brand" href="/"><img src="/khu-crest.png" alt="" width="32" height="32"><span>KHU Live<small>Unofficial fan app</small></span></a>
+<a class="bar-cta" href="{e(app_link)}">Open app</a></div></header>
+<div class="stripe"></div>
+<section class="hero"><div class="wrap">
 <nav class="crumbs" aria-label="Breadcrumb">{crumb_html}</nav>
+{f'<p class="kicker">{e(kicker)}</p>' if kicker else ''}
 <h1>{e(h1)}</h1>
+{f'<p class="lead">{e(lead)}</p>' if lead else ''}
+{chip_html}
+</div></section>
+<main class="wrap">
 {body}
-<p><a class="cta" href="{e(app_link)}">Open live in the KHU Live app</a></p>
+<a class="cta" href="{e(app_link)}">Open live in the KHU Live app</a>
+<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
 <footer>
-<p><a href="/leagues/">League tables</a> · <a href="/news/">Weekly round-ups</a> · <a href="/teams/">Teams</a> · <a href="/seasons/">Past seasons</a> · <a href="/about.html">About</a> · <a href="/privacy.html">Privacy</a></p>
 <p>KHU Live is an unofficial fan app. It is not affiliated with or endorsed by the Kenya Hockey Union. Data comes from the public
 <a href="https://www.kenyahockeyunion.org/" rel="nofollow noopener">kenyahockeyunion.org</a> website.</p>
 </footer></main></body></html>"""
 
 
 # ── pieces ───────────────────────────────────────────────────────────────────
-def logo_img(raw: str, api_base: str) -> str:
-    if not raw:
-        return ""
-    if "kenyahockeyunion.org" in raw:
+def logo_img(raw: str, api_base: str, name: str = "", size: int = 22) -> str:
+    """The team's crest (through the logo proxy), or its initials when there is none."""
+    if raw and "kenyahockeyunion.org" in raw:
         from urllib.parse import quote
         raw = f"{api_base}/api/logo?url={quote(raw, safe='')}"
-    elif not raw.startswith("https://"):
-        return ""
-    return f'<img src="{e(raw)}" alt="" loading="lazy" width="20" height="20">'
+    if raw and raw.startswith("https://"):
+        return f'<img class="lg-logo" src="{e(raw)}" alt="" loading="lazy" width="{size}" height="{size}">'
+    initials = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", name or "")[:2]).upper() or "?"
+    return f'<span class="ini" aria-hidden="true">{e(initials)}</span>'
 
 
 def table_html(rows: list, team_slugs: dict, api_base: str) -> str:
@@ -165,28 +213,51 @@ def table_html(rows: list, team_slugs: dict, api_base: str) -> str:
         name = r.get("team", "")
         s = team_slugs.get(name)
         link = f'<a href="/teams/{e(s)}">{e(name)}</a>' if s else e(name)
-        out.append(f'<tr><td>{e(r.get("position") or i + 1)}</td><td class="t">{logo_img(r.get("team_logo_url", ""), api_base)}{link}</td>'
+        pos = r.get("position") or i + 1
+        lead = ' class="lead1"' if str(pos) == "1" else ""
+        out.append(f'<tr{lead}><td><span class="pos">{e(pos)}</span></td><td class="t"><span class="tn">{logo_img(r.get("team_logo_url", ""), api_base, name)}<span>{link}</span></span></td>'
                    f'<td>{e(r.get("played"))}</td><td>{e(r.get("won"))}</td><td>{e(r.get("drawn"))}</td><td>{e(r.get("lost"))}</td>'
-                   f'<td class="x">{e(r.get("goal_diff"))}</td><td><strong>{e(r.get("points"))}</strong></td></tr>')
+                   f'<td class="x">{e(r.get("goal_diff"))}</td><td class="pts">{e(r.get("points"))}</td></tr>')
     out.append("</tbody></table>")
     return "".join(out)
 
 
-def matches_html(matches: list, parse_date, team_slugs: dict, results: bool) -> str:
+def _short_when(dt, raw: str) -> str:
+    if not dt or dt == datetime.min:
+        return raw or ""
+    s = dt.strftime("%a %d %b")
+    if dt.hour or dt.minute:
+        s += dt.strftime(" · %H:%M")
+    return s
+
+
+def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
+                 logos: dict = None, api_base: str = "") -> str:
+    """Results or fixtures as small score cards (winner in bold, crest beside each team)."""
     if not matches:
         return '<p class="lead">None right now.</p>'
-    out = ['<ul class="m">']
+    logos = logos or {}
+    out = ['<ul class="mg">']
     for m in matches:
         dt = parse_date(m.get("date", ""))
         hs, as_ = m.get("home_score"), m.get("away_score")
-        mid = f"{e(hs)}–{e(as_)}" if results and hs is not None and as_ is not None else "vs"
+        scored = results and hs is not None and as_ is not None
+        when = " · ".join(x for x in (_short_when(dt, m.get("date", "")), m.get("venue", "")) if x)
 
         def team(n):
             s = team_slugs.get(n)
             return f'<a href="/teams/{e(s)}">{e(n)}</a>' if s else e(n)
-        extra = " · ".join(x for x in (_nice_date(dt) or m.get("date", ""), m.get("venue", ""), m.get("league_short", "")) if x)
-        out.append(f'<li><span class="h">{team(m.get("home_team", ""))}</span><span class="s">{mid}</span>'
-                   f'<span class="a">{team(m.get("away_team", ""))}</span><span class="d">{e(extra)}</span></li>')
+
+        def row(n, mine, theirs):
+            if not scored:
+                cls, sc = "fix", ""
+            else:
+                cls = "win" if mine > theirs else ("draw" if mine == theirs else "")
+                sc = e(mine)
+            logo = logo_img(m.get(f"{'home' if n == m.get('home_team') else 'away'}_logo_url") or logos.get(n, ""), api_base, n)
+            return f'<div class="mc-row {cls}">{logo}<span>{team(n)}</span><span class="sc">{sc}</span></div>'
+        out.append(f'<li class="mc"><div class="mc-when">{e(when)}</div>'
+                   f'{row(m.get("home_team", ""), hs, as_)}{row(m.get("away_team", ""), as_, hs)}</li>')
     out.append("</ul>")
     return "".join(out)
 

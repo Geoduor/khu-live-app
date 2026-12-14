@@ -49,7 +49,9 @@ check("league page: 200 HTML", r.status_code == 200 and r.headers["content-type"
 check("league page: title, canonical and H1", "<title>Premier League Men table, results &amp; fixtures 2026" in t
       and '<link rel="canonical" href="https://khulive.co.ke/leagues/premier-league-men">' in t and "<h1>Premier League Men 2026" in t)
 check("league page: lead sentence with the leader", "Butali Warriors top the Premier League Men table with 22 points" in t)
-check("league page: table, result and fixture in the HTML", "Kenya Police" in t and "3–1" in t and "vs" in t)
+check("league page: table, result and fixture in the HTML", "Kenya Police" in t and '<span class="sc">3</span>' in t
+      and '<div class="mc-row win">' in t and '<div class="mc-row fix">' in t)
+check("league page: hero with kicker and stat chips", '<p class="kicker">PLM · 2026 season</p>' in t and 'class="chip"' in t)
 check("league page: team names escaped", "Sailors &lt;b&gt;XI&lt;/b&gt;" in t and "<b>XI</b>" not in t)
 check("league page: team links and app link", 'href="/teams/butali-warriors"' in t and 'href="/#/table/premier_league_men"' in t)
 check("league page: logos go through the logo proxy", "/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org" in t)
