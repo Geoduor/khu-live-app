@@ -282,7 +282,12 @@ def event_ld(m: dict, parse_date, league_name: str) -> dict:
 
 
 def sitemap(urls: list) -> str:
-    today = datetime.now(EAT).date().isoformat()
-    items = "".join(f"<url><loc>{e(SITE + u)}</loc><lastmod>{today}</lastmod><changefreq>{f}</changefreq>"
-                    f"<priority>{p}</priority></url>" for u, f, p in urls)
+    """urls: (path, changefreq, priority) or (path, changefreq, priority, lastmod). lastmod is the day the
+    page's content really last changed (YYYY-MM-DD); with none, the entry has no <lastmod> at all. Never
+    stamp today's date on everything: Google stops trusting lastmod on a site that always says "today"."""
+    items = ""
+    for u, f, p, *rest in urls:
+        day = rest[0] if rest else None
+        mod = f"<lastmod>{e(day)}</lastmod>" if day and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else ""
+        items += f"<url><loc>{e(SITE + u)}</loc>{mod}<changefreq>{f}</changefreq><priority>{p}</priority></url>"
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>\n'

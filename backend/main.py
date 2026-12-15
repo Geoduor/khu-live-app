@@ -5473,14 +5473,46 @@ def seo_season(label: str):
 
 @app.get("/api/seo/sitemap.xml")
 def seo_sitemap():
+    """Each <lastmod> is the day that page's content last changed: the newest result shown on a league or
+    team page, the day a past season was saved, the day a round-up was published. Pages with no such date
+    (static pages, or before the first scrape) get no <lastmod> rather than a made-up one."""
     from fastapi.responses import Response
-    urls = [("/", "hourly", "1.0"), ("/leagues/", "hourly", "0.9"), ("/teams/", "daily", "0.8"), ("/seasons/", "weekly", "0.6")]
-    urls += [(f"/leagues/{_seo.league_slug(k)}", "hourly", "0.9") for k, _ in _seo_leagues()]
-    urls += [(f"/teams/{s}", "daily", "0.7") for s in _seo_teams()]
-    urls += [(f"/seasons/{m['label']}", "monthly", "0.5") for m in db.list_season_snapshots()
-             if re.fullmatch(r"[A-Za-z0-9_-]{1,20}", m["label"])]
-    urls += [("/news/", "weekly", "0.8")] + [(f"/news/{r['slug']}", "monthly", "0.7")
-                                             for r in db.list_roundups(published_only=True, limit=200)]
+
+    def day(dt):
+        return dt.date().isoformat() if isinstance(dt, datetime) and dt.year >= 2000 else None
+
+    def newest(*days):
+        days = [d for d in days if d]
+        return max(days) if days else None
+
+    res, _ = _seo_matches()
+    played = [(m, day(_parse_match_date(m.get("date", "")))) for m in res]
+    today = datetime.now(_seo.EAT).date().isoformat()
+    played = [(m, d) for m, d in played if d and d <= today]  # a typo'd future date never becomes a lastmod
+
+    league_urls = []
+    for k, blk in _seo_leagues():
+        short = (blk.get("short") or LEAGUES[k]["short"]).upper()
+        last = newest(*(d for m, d in played if (m.get("league_short") or "").upper() == short))
+        league_urls.append((f"/leagues/{_seo.league_slug(k)}", "hourly", "0.9", last))
+    team_urls = []
+    for s, t in _seo_teams().items():
+        me, short = team_loose_key(t["name"]), (t["short"] or "").upper()
+        last = newest(*(d for m, d in played if (m.get("league_short") or "").upper() in ("", short)
+                        and me in (team_loose_key(m.get("home_team", "")), team_loose_key(m.get("away_team", "")))))
+        team_urls.append((f"/teams/{s}", "daily", "0.7", last))
+    season_urls = [(f"/seasons/{m['label']}", "monthly", "0.5", (m.get("created_at") or "")[:10] or None)
+                   for m in db.list_season_snapshots() if re.fullmatch(r"[A-Za-z0-9_-]{1,20}", m["label"])]
+    news_urls = [(f"/news/{r['slug']}", "monthly", "0.7", (r.get("published_at") or r.get("created_at") or "")[:10] or None)
+                 for r in db.list_roundups(published_only=True, limit=200)]
+
+    any_result = newest(*(d for _, d in played))
+    urls = [("/", "hourly", "1.0", any_result),
+            ("/leagues/", "hourly", "0.9", newest(*(u[3] for u in league_urls))),
+            ("/teams/", "daily", "0.8", newest(*(u[3] for u in team_urls))),
+            ("/seasons/", "weekly", "0.6", newest(*(u[3] for u in season_urls)))]
+    urls += league_urls + team_urls + season_urls
+    urls += [("/news/", "weekly", "0.8", newest(*(u[3] for u in news_urls)))] + news_urls
     urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),
              ("/terms.html", "yearly", "0.2"), ("/refunds.html", "yearly", "0.2")]
     return Response(_seo.sitemap(urls), media_type="application/xml", headers=_SEO_HEADERS)
