@@ -89,6 +89,13 @@ x = r.text
 check("sitemap: XML with leagues, teams and seasons", r.headers["content-type"].startswith("application/xml")
       and "<loc>https://khulive.co.ke/leagues/premier-league-men</loc>" in x and "<loc>https://khulive.co.ke/teams/kenya-police</loc>" in x
       and "<loc>https://khulive.co.ke/seasons/2023</loc>" in x and "<loc>https://khulive.co.ke/</loc>" in x)
+check("sitemap: league and team dated by their newest result, not today",
+      "<loc>https://khulive.co.ke/leagues/premier-league-men</loc><lastmod>2026-12-06</lastmod>" in x
+      and "<loc>https://khulive.co.ke/teams/kenya-police</loc><lastmod>2026-12-06</lastmod>" in x
+      and "<loc>https://khulive.co.ke/leagues/</loc><lastmod>2026-12-06</lastmod>" in x)
+check("sitemap: no made-up date where nothing has changed", "<loc>https://khulive.co.ke/teams/blazers</loc><changefreq>" in x
+      and "<loc>https://khulive.co.ke/about.html</loc><changefreq>" in x
+      and "<loc>https://khulive.co.ke/leagues/premier-league-women</loc><changefreq>" in x)
 check("sitemap: escaped and well formed", __import__("xml.dom.minidom").dom.minidom.parseString(x) is not None)
 
 main.cache["standings"] = {}
