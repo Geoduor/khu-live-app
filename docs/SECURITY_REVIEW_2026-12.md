@@ -171,3 +171,40 @@ admin and agent pages had their own rule without them.
    (existing admin sessions end when it changes).
 3. **Check `EDGE_KEY` and `ALLOWED_ORIGINS` are set on Render.** The server
    logs a warning at start-up if either is missing.
+
+---
+
+## Follow-up, 16 December 2026 (launch checklists)
+
+Checked again against the "make no mistakes" security list and the launch
+videos (framework headers, webhook signatures, preview deployments). Changes:
+
+- **Payment reports are confirmed with Safaricom (Medium).** Safaricom does not
+  sign M-Pesa callbacks, so the secret address was the only proof a report was
+  real: anyone who learned it could mark their own order paid. Now a report
+  changes nothing by itself. The API asks Safaricom about that payment (at
+  once, then after 4 and 10 seconds; after that the every-minute check takes
+  over) and applies only Safaricom's answer. Forged "paid" and forged "failed"
+  reports are both ignored. Tests: `verify_shop.py`, `verify_redteam.py`.
+- **No double charge after a lost answer (Low).** If the reply to "place order"
+  was lost on a bad connection and Pay was tapped again, a second order and a
+  second PIN prompt could follow once the first was paid. The app now names
+  each checkout (`attempt_id`, kept with the bag) and the server hands back
+  the order it already made for that name. Tests: `verify_shop.py` 8b.
+- **Server software not announced (Low).** The edge drops `server`,
+  `x-powered-by` and Render's `x-render-*`/`rndr-id` headers, and the API
+  starts with `--no-server-header`. Hiding this is not the protection itself:
+  packages were re-checked (npm: 0 vulnerabilities; every pinned Python
+  package checked against PyPI's advisories: none known) and patch updates
+  applied.
+- **A build script was served publicly (Low).** `generate_icons.py` sat in
+  `public/` and was downloadable from the live site; it now lives in
+  `frontend/khu-frontend/scripts/`.
+
+Checked and fine: API docs off; no debug output or source maps in the build;
+preview deployments need a Vercel sign-in (all but the khulive.co.ke address)
+and Render previews are off; no AI model reads user input, so prompt injection
+does not apply.
+
+Not done: a scan of the full git history for old secrets. The scanner download
+was stopped by an automatic safety check; it can be run on request.
