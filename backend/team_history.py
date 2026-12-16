@@ -1,0 +1,181 @@
+"""
+team_history.py: every played match of a team across all seasons we hold, and
+the past meetings of two teams (head-to-head).
+
+The source is the permanent match archive (this season's matches are copied in
+on every refresh, past seasons by the importer), read into memory every
+INDEX_TTL seconds so a team page or match page never waits on the database.
+
+Telling teams apart is strict, the same way the rest of the app does it: the
+names must be the same team by the app's own rule (passed in as `same_team`),
+and the league must be for the same gender. KHU's convention is that a name
+without "Ladies"/"Men" is the men's side, but some women's clubs are called
+just "Lakers Hockey Club"; the league's gender keeps them apart from
+"Lakers Hockey Club Men".
+"""
+import logging
+import re
+import threading
+import time
+
+from scraper import team_loose_key
+
+log = logging.getLogger("team_history")
+INDEX_TTL = 600
+H2H_LIMIT = 20
+
+_lock = threading.Lock()
+_INDEX = {"at": 0.0, "by_key": {}, "matches": 0}
+
+
+def league_gender(short: str) -> str:
+    """'PLW' -> women, 'NLM-EZ' -> men, '' / cups -> '' (unknown)."""
+    base = (short or "").upper().split("-")[0].strip()
+    if base.endswith("W"):
+        return "women"
+    if base.endswith("M"):
+        return "men"
+    return ""
+
+
+def _score(v):
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= 99 else None
+
+
+def _row(match_key: str, season: str, league_short: str, match_date: str, m: dict):
+    hs, as_ = _score(m.get("home_score")), _score(m.get("away_score"))
+    home, away = (m.get("home_team") or "").strip(), (m.get("away_team") or "").strip()
+    if hs is None or as_ is None or not home or not away:
+        return None
+    short = (league_short or m.get("league_short") or "").upper()
+    return {"key": match_key, "season": str(season or match_date[:4])[:4], "league_short": short,
+            "league": m.get("league") or "", "date": match_date, "time": _time_of(m.get("date")),
+            "home_team": home, "away_team": away, "home_score": hs, "away_score": as_,
+            "venue": m.get("venue") or "", "match_url": m.get("match_url") or "",
+            "note": m.get("score_note") or "", "gender": league_gender(short)}
+
+
+def _time_of(raw) -> str:
+    t = re.search(r"(\d{1,2}:\d{2})", str(raw or ""))
+    return t.group(1) if t else ""
+
+
+def build_index(rows) -> dict:
+    """rows: iterables of (match_key, season, league_short, match_date, data). -> {loose key: [row, ...]}"""
+    by_key, n = {}, 0
+    for match_key, season, league_short, match_date, data in rows:
+        r = _row(match_key, season, league_short, match_date, data or {})
+        if not r:
+            continue
+        n += 1
+        keys = {team_loose_key(r["home_team"]), team_loose_key(r["away_team"])}
+        for k in keys:
+            if k:
+                by_key.setdefault(k, []).append(r)
+    return {"by_key": by_key, "matches": n}
+
+
+def refresh(load_rows) -> dict:
+    """Re-read the archive (load_rows() -> rows as in build_index). Keeps the old index if reading fails."""
+    try:
+        built = build_index(load_rows())
+    except Exception as e:  # noqa: BLE001 - a failed read must never empty the pages
+        log.warning("Team history: archive read failed: %s", type(e).__name__)
+        return _INDEX
+    with _lock:
+        _INDEX.update(built, at=time.time())
+    return _INDEX
+
+
+def _index(load_rows) -> dict:
+    if not _INDEX["at"] or time.time() - _INDEX["at"] > INDEX_TTL * 3:
+        refresh(load_rows)  # first use, or the background refresh has stopped: read it now
+    return _INDEX
+
+
+def _is(team: str, side: str, gender: str, row_gender: str, same_team) -> bool:
+    if gender and row_gender and gender != row_gender:
+        return False
+    return team.strip().lower() == side.strip().lower() or bool(same_team(team, side))
+
+
+def _summary(rows, team, gender, same_team):
+    s = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "goals_for": 0, "goals_against": 0}
+    for r in rows:
+        home = _is(team, r["home_team"], gender, r["gender"], same_team)
+        gf, ga = (r["home_score"], r["away_score"]) if home else (r["away_score"], r["home_score"])
+        s["played"] += 1
+        s["goals_for"] += gf
+        s["goals_against"] += ga
+        s["won" if gf > ga else "lost" if gf < ga else "drawn"] += 1
+    return s
+
+
+def team_matches(load_rows, team: str, gender: str, same_team, extra=(), aliases=()) -> list:
+    """Every played match of `team` (newest first). `extra`: rows from the live cache not yet archived.
+    `aliases`: other names KHU uses for the same team ("Warriors" for "Butali Warriors"), looked up too."""
+    keys = {team_loose_key(n) for n in (team, *aliases)} - {""}
+    if not keys:
+        return []
+    by_key = _index(load_rows)["by_key"]
+    cands = [r for k in keys for r in by_key.get(k, [])] + [r for r in extra if r]
+    seen, out = set(), []
+    for r in cands:
+        if r["key"] in seen:
+            continue
+        if _is(team, r["home_team"], gender, r["gender"], same_team) or _is(team, r["away_team"], gender, r["gender"], same_team):
+            seen.add(r["key"])
+            out.append(r)
+    out.sort(key=lambda r: (r["date"], r["time"]), reverse=True)
+    return out
+
+
+def team_history(load_rows, team: str, gender: str, same_team, extra=(), aliases=()) -> dict:
+    """{team, total: {...}, seasons: [{season, played, won, ..., matches: [...]}]} newest season first."""
+    rows = team_matches(load_rows, team, gender, same_team, extra, aliases)
+    seasons = {}
+    for r in rows:
+        seasons.setdefault(r["season"], []).append(r)
+    out = []
+    for season in sorted(seasons, reverse=True):
+        ms = []
+        for r in seasons[season]:
+            home = _is(team, r["home_team"], gender, r["gender"], same_team)
+            gf, ga = (r["home_score"], r["away_score"]) if home else (r["away_score"], r["home_score"])
+            ms.append({"date": r["date"], "time": r["time"], "league_short": r["league_short"], "league": r["league"],
+                       "opponent": r["away_team"] if home else r["home_team"], "home": home,
+                       "goals_for": gf, "goals_against": ga, "outcome": "W" if gf > ga else "L" if gf < ga else "D",
+                       "home_team": r["home_team"], "away_team": r["away_team"],
+                       "home_score": r["home_score"], "away_score": r["away_score"],
+                       "venue": r["venue"], "match_url": r["match_url"], "note": r["note"]})
+        out.append({"season": season, **_summary(seasons[season], team, gender, same_team), "matches": ms})
+    return {"team": team, "total": _summary(rows, team, gender, same_team), "seasons": out}
+
+
+def head_to_head(load_rows, a: str, b: str, gender: str, same_team, before: str = "", extra=(), limit: int = H2H_LIMIT,
+                 aliases=()) -> dict:
+    """Past meetings of a and b (newest first, at most `limit`), with wins/draws/goals counted from a's side.
+    `before` (YYYY-MM-DD): only meetings before that day, e.g. before the match being looked at."""
+    rows = []
+    for r in team_matches(load_rows, a, gender, same_team, extra, aliases):
+        a_home = _is(a, r["home_team"], gender, r["gender"], same_team)
+        other = r["away_team"] if a_home else r["home_team"]
+        if not _is(b, other, gender, r["gender"], same_team):
+            continue
+        if before and r["date"] >= before:
+            continue
+        rows.append((r, a_home))
+    s = {"played": 0, "a_wins": 0, "draws": 0, "b_wins": 0, "a_goals": 0, "b_goals": 0}
+    for r, a_home in rows:
+        ag, bg = (r["home_score"], r["away_score"]) if a_home else (r["away_score"], r["home_score"])
+        s["played"] += 1
+        s["a_goals"] += ag
+        s["b_goals"] += bg
+        s["a_wins" if ag > bg else "b_wins" if bg > ag else "draws"] += 1
+    matches = [{k: r[k] for k in ("date", "time", "season", "league_short", "league", "home_team", "away_team",
+                                  "home_score", "away_score", "venue", "match_url", "note")} for r, _ in rows[:limit]]
+    return {"a": a, "b": b, **s, "matches": matches}

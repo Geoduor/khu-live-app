@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { getTournaments, getTournament, getTournamentMatch } from "../api";
+import { getTournaments, getTournament, getTournamentMatch, peekTournaments } from "../api";
 import ShareButton from "./ShareButton";
 import Flag from "./Flag";
 import { isKenya } from "../utils/flags";
@@ -76,7 +76,7 @@ function ProgressRing({ played, total }) {
  * matches (by day) and computed group tables.
  */
 export default function TournamentsView({ selectedId: selectedProp, onSelect, detailPlace, onDetailPlace } = {}) {
-  const [list, setList] = useState(null);
+  const [list, setList] = useState(() => peekTournaments()?.tournaments || null);
   const [error, setError] = useState("");
   const [ownId, setOwnId] = useState(null);
   const selectedId = onSelect ? selectedProp : ownId;
@@ -86,7 +86,7 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
     setError("");
     getTournaments()
       .then((d) => setList(d.tournaments || []))
-      .catch(() => setError("Could not load tournaments. Check your connection and try again."));
+      .catch(() => { if (!peekTournaments()) setError("Could not load tournaments. Check your connection and try again."); });
   }, []);
 
   useEffect(() => { load(); }, [load]);

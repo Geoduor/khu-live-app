@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { getTeamProfile } from "../api";
+import { getTeamProfile, peekTeamProfile } from "../api";
+import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
@@ -14,19 +15,21 @@ function splitDateTime(s) {
 }
 
 // Everything below renders API text as React text nodes only (never HTML).
-export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenTeam, onOpenPlayer, isFavorite, toggleFavorite }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenTeam, onOpenPlayer, onOpenVersus, isFavorite, toggleFavorite }) {
+  // Opens with this phone's last copy of the page (if any), then refreshes.
+  const [data, setData] = useState(() => peekTeamProfile(teamUrl, teamName, league));
+  const [loading, setLoading] = useState(() => !peekTeamProfile(teamUrl, teamName, league));
   const [tab, setTab] = useState("matches");
 
   useEffect(() => {
-    setLoading(true);
-    setData(null);
+    const kept = peekTeamProfile(teamUrl, teamName, league);
+    setData(kept);
+    setLoading(!kept);
     setTab("matches");
     let alive = true;
     getTeamProfile(teamUrl, teamName, league)
       .then((d) => alive && setData(d))
-      .catch(() => alive && setData({ error: "Could not load team profile" }))
+      .catch(() => alive && setData((prev) => (prev && !prev.error ? prev : { error: "Could not load team profile" })))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [teamUrl, teamName, league]);
@@ -102,7 +105,15 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
               className={activeTab === "matches" ? "active" : ""}
               onClick={() => setTab("matches")}
             >
-              Matches
+              This season
+            </button>
+            <button
+              role="tab"
+              aria-selected={activeTab === "history"}
+              className={activeTab === "history" ? "active" : ""}
+              onClick={() => setTab("history")}
+            >
+              All seasons
             </button>
             <button
               role="tab"
@@ -181,6 +192,12 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
                   </section>
                 )
               )}
+            </div>
+          )}
+
+          {activeTab === "history" && (
+            <div className="tp-panel">
+              <TeamHistory teamName={data.team_name || teamName} league={data.league_short || league} onOpenVersus={onOpenVersus} />
             </div>
           )}
 

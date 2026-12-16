@@ -36,49 +36,130 @@ const api = axios.create({
   timeout: 60000, // Render's free tier can take ~30-60s to wake from sleep
 });
 
+// ── The last good answer, shown instantly next time ──
+// Every page used to open on a spinner and wait for the network, even when the phone had seen the
+// same table a minute ago. Now each kept answer is saved on the phone; a page opens with it at once
+// (peek…) and swaps in the fresh answer the moment it arrives. Live scores are never kept this way.
+const LAST_PREFIX = "khu_last:";
+const LAST_INDEX = "khu_last_index";
+const LAST_MAX_ENTRIES = 40;        // most-recently used pages; older ones are dropped
+const LAST_MAX_CHARS = 300000;      // one answer bigger than this is not saved on the phone
+const LAST_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+const lastMemory = new Map();
+
+function lastKey(path, params) {
+  const p = params ? Object.keys(params).filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== "").sort()
+    .map((k) => `${k}=${params[k]}`).join("&") : "";
+  return path + (p ? `?${p}` : "");
+}
+
+/** What this phone last got for this address (or null). Never throws. */
+export function peek(path, params) {
+  const key = lastKey(path, params);
+  const mem = lastMemory.get(key);
+  if (mem) return mem.data;
+  try {
+    const raw = localStorage.getItem(LAST_PREFIX + key);
+    if (!raw) return null;
+    const { at, data } = JSON.parse(raw);
+    if (!at || Date.now() - at > LAST_MAX_AGE_MS) return null;
+    lastMemory.set(key, { at, data });
+    return data;
+  } catch { return null; }
+}
+
+function remember(key, data) {
+  if (!data || typeof data !== "object" || data.error) return; // never keep an error as "the last good answer"
+  const at = Date.now();
+  lastMemory.set(key, { at, data });
+  try {
+    const raw = JSON.stringify({ at, data });
+    if (raw.length > LAST_MAX_CHARS) return;
+    let index = [];
+    try { index = JSON.parse(localStorage.getItem(LAST_INDEX) || "[]"); } catch { index = []; }
+    if (!Array.isArray(index)) index = [];
+    index = index.filter((k) => k !== key);
+    index.push(key);
+    while (index.length > LAST_MAX_ENTRIES) localStorage.removeItem(LAST_PREFIX + index.shift());
+    localStorage.setItem(LAST_PREFIX + key, raw);
+    localStorage.setItem(LAST_INDEX, JSON.stringify(index));
+  } catch { /* storage full or blocked: the in-memory copy still helps for this visit */ }
+}
+
+/** GET that also keeps the answer for next time. `keep(data)` can refuse (e.g. a match still being played). */
+const kept = (path, params, keep) => api.get(path, params ? { params } : undefined).then((r) => {
+  if (!keep || keep(r.data)) remember(lastKey(path, params), r.data);
+  return r.data;
+});
+
 // ── Leagues ──
-export const getLeagues = () => api.get("/api/leagues").then(r => r.data);
+export const getLeagues = () => kept("/api/leagues");
+export const peekLeagues = () => peek("/api/leagues");
 
 // ── Standings ──
-export const getStandings = (leagueKey) =>
-  api.get(`/api/standings/${leagueKey}`).then(r => r.data);
+export const getStandings = (leagueKey) => kept(`/api/standings/${leagueKey}`);
 
-export const getAllStandings = () =>
-  api.get("/api/standings/all").then(r => r.data);
+export const getAllStandings = () => kept("/api/standings/all");
+export const peekAllStandings = () => peek("/api/standings/all");
 
 // ── Fixtures & Results ──
-export const getFixtures = () => api.get("/api/fixtures").then(r => r.data);
-export const getResults = () => api.get("/api/results").then(r => r.data);
+export const getFixtures = () => kept("/api/fixtures");
+export const peekFixtures = () => peek("/api/fixtures");
+export const getResults = () => kept("/api/results");
+export const peekResults = () => peek("/api/results");
 export const getLiveMatches = () => api.get("/api/live").then(r => r.data);
-export const getPlayoffBracket = () => api.get("/api/playoffs/nlm").then(r => r.data);
-export const getTeamProfile = (url, name = "", league = "") => api.get("/api/team", { params: { url, name, league } }).then(r => r.data);
-export const getMatchDetail = (url) => api.get("/api/match", { params: { url } }).then(r => r.data);
-export const getAllTeamsFlat = () => api.get("/api/teams/all").then(r => r.data);
+export const getPlayoffBracket = () => kept("/api/playoffs/nlm");
+export const peekPlayoffBracket = () => peek("/api/playoffs/nlm");
+export const getTeamProfile = (url, name = "", league = "") => kept("/api/team", { url, name, league });
+export const peekTeamProfile = (url, name = "", league = "") => peek("/api/team", { url, name, league });
+// A finished match never changes, so it is kept; one still being played is not.
+export const getMatchDetail = (url) => kept("/api/match", { url }, (d) => !d.is_live);
+export const peekMatchDetail = (url) => peek("/api/match", { url });
+export const getAllTeamsFlat = () => kept("/api/teams/all");
+export const peekAllTeamsFlat = () => peek("/api/teams/all");
 export const updatePushFavorites = (endpoint, favoriteTeams) =>
   api.post("/api/push/update-favorites", { endpoint, favoriteTeams }).then(r => r.data);
 
-export const getTopScorers = (leagueShort = "") =>
-  api.get("/api/players/top-scorers", { params: leagueShort ? { league_short: leagueShort } : {} }).then(r => r.data);
+export const getTopScorers = (leagueShort = "") => kept("/api/players/top-scorers", leagueShort ? { league_short: leagueShort } : undefined);
+export const peekTopScorers = (leagueShort = "") => peek("/api/players/top-scorers", leagueShort ? { league_short: leagueShort } : undefined);
 
 // ── Tournaments (separate from league data) ──
-export const getTournaments = () => api.get("/api/tournaments").then(r => r.data);
+export const getTournaments = () => kept("/api/tournaments");
+export const peekTournaments = () => peek("/api/tournaments");
 export const getTournament = (id) => api.get(`/api/tournaments/${encodeURIComponent(id)}`).then(r => r.data);
 export const getTournamentMatch = (id, matchId) => api.get(`/api/tournaments/${encodeURIComponent(id)}/match/${encodeURIComponent(matchId)}`).then(r => r.data);
 
 // ── Past matches archive + status notices ──
-export const getMatchHistory = (params = {}) => api.get("/api/matches/history", { params }).then(r => r.data);
+export const getMatchHistory = (params = {}) => kept("/api/matches/history", params);
+export const peekMatchHistory = (params = {}) => peek("/api/matches/history", params);
 export const getMatchNotices = () => api.get("/api/match-notices").then(r => r.data);
 
+// ── A team's results in every season we hold, and two teams' past meetings ──
+export const getTeamHistory = (name, league = "") => kept("/api/teams/history", { name, league });
+export const peekTeamHistory = (name, league = "") => peek("/api/teams/history", { name, league });
+/** before (YYYY-MM-DD): only meetings before that day, e.g. before the match being looked at. */
+export const getHeadToHead = (a, b, league = "", before = "") => kept("/api/matches/h2h", { a, b, league, before });
+export const peekHeadToHead = (a, b, league = "", before = "") => peek("/api/matches/h2h", { a, b, league, before });
+
 // ── Sponsor slot + season history ──
-export const getSponsors = () => api.get("/api/sponsors/active").then(r => r.data);
+export const getSponsors = () => kept("/api/sponsors/active");
+export const peekSponsors = () => peek("/api/sponsors/active");
 export const sponsorLogoUrl = (id) => `${API_BASE}/api/sponsors/${encodeURIComponent(id)}/logo`;
-export const getSeasons = () => api.get("/api/seasons").then(r => r.data);
-export const getSeason = (label) => api.get(`/api/seasons/${encodeURIComponent(label)}`).then(r => r.data);
-export const getHonours = () => api.get("/api/history/honours").then(r => r.data);
-export const getLatestRoundup = () => api.get("/api/roundups/latest").then(r => r.data);
+export const getSeasons = () => kept("/api/seasons");
+export const getSeason = (label) => kept(`/api/seasons/${encodeURIComponent(label)}`);
+export const peekSeason = (label) => peek(`/api/seasons/${encodeURIComponent(label)}`);
+export const getHonours = () => kept("/api/history/honours");
+export const peekHonours = () => peek("/api/history/honours");
+export const getLatestRoundup = () => kept("/api/roundups/latest");
+export const peekLatestRoundup = () => peek("/api/roundups/latest");
+export const getHighlights = () => kept("/api/highlights/latest");
+export const peekHighlights = () => peek("/api/highlights/latest");
+/** A video thumbnail served by our backend (".../api/yt-thumb/<id>.jpg"), so YouTube is only contacted on play. */
+export const ytThumbUrl = (id) => `${API_BASE}/api/yt-thumb/${encodeURIComponent(id)}.jpg`;
 
 // ── Players ──
-export const getPlayer = (id) => api.get(`/api/players/${encodeURIComponent(id)}`).then(r => r.data);
+export const getPlayer = (id) => kept(`/api/players/${encodeURIComponent(id)}`);
+export const peekPlayer = (id) => peek(`/api/players/${encodeURIComponent(id)}`);
 export const playerPhotoUrl = (id, version = "") => `${API_BASE}/api/players/${encodeURIComponent(id)}/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;
 
 // ── Health check ──

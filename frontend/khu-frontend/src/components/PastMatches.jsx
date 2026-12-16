@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import MatchCard from "./MatchCard";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
-import { getMatchHistory } from "../api";
+import { getMatchHistory, peekMatchHistory } from "../api";
 
 const PAGE = 30;
 
@@ -14,14 +14,18 @@ export default function PastMatches({ kind = "results", leagues, onOpenMatch, on
   const [teamInput, setTeamInput] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [rows, setRows] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [seasons, setSeasons] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // The unfiltered first page opens with this phone's last copy, then refreshes.
+  const [first] = useState(() => peekMatchHistory({ kind, limit: PAGE, offset: 0 }));
+  const [rows, setRows] = useState(() => first?.matches || []);
+  const [total, setTotal] = useState(() => first?.total || 0);
+  const [seasons, setSeasons] = useState(() => first?.seasons || []);
+  const [loading, setLoading] = useState(() => !first);
   const [error, setError] = useState("");
 
   const load = useCallback(async (offset) => {
-    setLoading(true);
+    const kept = peekMatchHistory({ league, season, team, date_from: from, date_to: to, kind, limit: PAGE, offset });
+    if (kept && !offset) { setRows(kept.matches || []); setTotal(kept.total || 0); setSeasons(kept.seasons || []); }
+    setLoading(!kept || Boolean(offset));
     setError("");
     try {
       const d = await getMatchHistory({

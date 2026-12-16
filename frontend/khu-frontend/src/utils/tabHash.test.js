@@ -70,4 +70,11 @@ describe("tabHash", () => {
     expect(readInitial(null)).toEqual(P("home"));
     expect(() => writeHash(P("results"), null)).not.toThrow();
   });
+  it("remembers a head-to-head page, and refuses odd input", () => {
+    const place = { tab: "fixtures", overlay: { type: "versus", a: "Butali Warriors", b: "Kenya Police", league: "PLM" } };
+    const h = buildHash(place);
+    expect(parseHash(h).overlay).toEqual({ type: "versus", a: "Butali Warriors", b: "Kenya Police", league: "PLM" });
+    expect(parseHash("#/?o=vs&a=X&b=Kenya%20Police").overlay).toBeNull();
+    expect(parseHash("#/?o=vs&a=%3Cscript%3EAa&b=Bb&l=%3Cx%3E").overlay).toEqual({ type: "versus", a: "scriptAa", b: "Bb", league: "" });
+  });
 });
