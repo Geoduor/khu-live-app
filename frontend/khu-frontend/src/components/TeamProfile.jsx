@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { friendlyDate, kickoff } from "../utils/khuDate";
 import { getTeamProfile, peekTeamProfile } from "../api";
 import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
@@ -8,10 +9,9 @@ import { PlayerAvatar } from "./PlayerProfile";
 
 // "2026-11-28 16:00" -> { day: "2026-11-28", time: "16:00" }. Anything that
 // doesn't look like that is shown untouched (day only).
+/** "Sun 20 Dec" and "13:00" from KHU's "20-12-2026 13:00". */
 function splitDateTime(s) {
-  const str = String(s || "");
-  const m = str.match(/^(.*?)[\sT]+(\d{1,2}:\d{2})$/);
-  return m ? { day: m[1], time: m[2] } : { day: str, time: "" };
+  return { day: friendlyDate(s).split(" · ")[0], time: kickoff(s) };
 }
 
 // Everything below renders API text as React text nodes only (never HTML).
@@ -171,7 +171,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
                         )}
                         <div className="tp-opp">
                           <span className="tp-opp-name">vs {r.opponent}</span>
-                          <span className="tp-opp-sub">{[r.date, r.venue].filter(Boolean).join(" · ")}</span>
+                          <span className="tp-opp-sub">{[friendlyDate(r.date), r.venue].filter(Boolean).join(" · ")}</span>
                         </div>
                         <div className="tp-score">{r.result}</div>
                       </div>

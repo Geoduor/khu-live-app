@@ -74,8 +74,7 @@ export default function PlayoffBracket({ onBack, onOpenTeam }) {
       ) : (
         <>
           <div className="source-notice">
-            <strong>Seeding:</strong> live from current NLM zone standings.{" "}
-            <strong>Match scores:</strong> not yet available — {data.match_results_note}
+            Teams are seeded from the current National League zone tables. Scores appear here once KHU publishes the playoff matches.
           </div>
 
           <div className="bracket-round">

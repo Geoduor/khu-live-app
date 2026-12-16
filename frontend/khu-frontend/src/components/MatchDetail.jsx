@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getMatchDetail, peekMatchDetail } from "../api";
 import HeadToHead from "./HeadToHead";
-import { isoDay } from "../utils/khuDate";
+import { isoDay, friendlyDate, kickoff } from "../utils/khuDate";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
@@ -10,6 +10,32 @@ import { teamLogoUrl } from "../api";
 import { renderMatchCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 
 const CARD_ICON = { green: "🟩", yellow: "🟨", red: "🟥" };
+
+const CalIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" />
+  </svg>
+);
+const PinIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" />
+  </svg>
+);
+
+/** One side of the score card: crest on a white tile and the name; a button when the team has a page. */
+function HeroTeam({ name, logo, url, onOpen }) {
+  const inner = (
+    <>
+      <span className="mh-crest"><TeamLogo src={logo} name={name} className="mh-logo" /></span>
+      <span className="mh-tname">{name || "TBD"}</span>
+    </>
+  );
+  return url && onOpen ? (
+    <button type="button" className="mh-team" onClick={onOpen} aria-label={`Open ${name}`}>{inner}</button>
+  ) : (
+    <span className="mh-team">{inner}</span>
+  );
+}
 
 /** Goals and cards merged into one list ordered by minute (no-minute last). */
 function buildEvents(scorers, cards) {
@@ -64,47 +90,39 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus
       ) : data?.error ? (
         <ErrorState title="Could not load match" message={data.error} />
       ) : (
-        <div className="match-detail-card">
-          <div className="match-detail-meta">
-            {data.matchday && <div className="match-detail-matchday">{data.matchday}</div>}
-            {data.date && <div className="match-detail-date">📅 {data.date}</div>}
-            {data.venue && <div className="match-detail-venue">📍 {data.venue}</div>}
-          </div>
-
-          {data.is_live && (
-            <div className="match-state-live" style={{ justifyContent: "center", marginBottom: 12 }}>
-              <span className="pulse-dot" /> LIVE NOW
+        <>
+          {/* The score card: dark, like the home and Cups cards. */}
+          <div className={`mh ${data.is_live ? "mh-is-live" : ""}`}>
+            <div className="mh-kicker">
+              <span className="mh-league">{data.league || data.league_short || "Match"}</span>
+              <span className={`mh-state ${data.is_live ? "mh-state-live" : ""}`}>
+                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />Live</> : data.home_score != null ? "Full time" : "Upcoming"}
+              </span>
             </div>
-          )}
-
-          {data.league && <div className="match-detail-matchday">{data.league}</div>}
-
-          <div className="match-detail-body">
-            <div
-              className="match-detail-team"
-              onClick={() => data.home_team_url && onOpenTeam(data.home_team_url, data.home_team)}
-            >
-              <TeamLogo src={data.home_logo_url} name={data.home_team} className="md-logo" />
-              <div>{data.home_team || "TBD"}</div>
+            {data.matchday && <div className="mh-matchday">{data.matchday}</div>}
+            <div className="mh-board">
+              <HeroTeam name={data.home_team} logo={data.home_logo_url} url={data.home_team_url}
+                onOpen={() => onOpenTeam(data.home_team_url, data.home_team, data.league_short)} />
+              <div className="mh-score" aria-label={data.home_score != null ? `${data.home_score} to ${data.away_score}` : "Not played yet"}>
+                {data.home_score != null ? (
+                  <>{data.home_score}<i>–</i>{data.away_score}</>
+                ) : (
+                  <span className="mh-ko">{kickoff(data.date) || "VS"}<small>{kickoff(data.date) ? "Kick-off" : ""}</small></span>
+                )}
+              </div>
+              <HeroTeam name={data.away_team} logo={data.away_logo_url} url={data.away_team_url}
+                onOpen={() => onOpenTeam(data.away_team_url, data.away_team, data.league_short)} />
             </div>
-            <div className="match-detail-score">
-              {data.home_score != null ? (
-                <>{data.home_score} <span style={{ color: "var(--muted)" }}>–</span> {data.away_score}</>
-              ) : (
-                <span className="score-tbd">VS</span>
-              )}
-            </div>
-            <div
-              className="match-detail-team"
-              onClick={() => data.away_team_url && onOpenTeam(data.away_team_url, data.away_team)}
-            >
-              <TeamLogo src={data.away_logo_url} name={data.away_team} className="md-logo" />
-              <div>{data.away_team || "TBD"}</div>
-            </div>
+            {(data.date || data.venue) && (
+              <div className="mh-meta">
+                {data.date && <span><CalIcon />{friendlyDate(data.date)}</span>}
+                {data.venue && <span><PinIcon />{data.venue}</span>}
+              </div>
+            )}
           </div>
 
           {buildEvents(data.scorers, data.cards).length > 0 && (
-            <div className="md-events">
+            <div className="md-events md-card">
               <div className="md-events-title">Match events</div>
               {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} />)}
             </div>
@@ -124,7 +142,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus
           )}
 
           {data.home_score != null && data.away_score != null && (
-            <div className="match-share-row" style={{ marginTop: 14 }}>
+            <div className="match-share-row mh-share">
               <ShareButton
                 label="Share result"
                 onShare={async () => {
@@ -143,7 +161,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus
               />
             </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );
