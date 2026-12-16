@@ -1,29 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import TeamLogo from "./TeamLogo";
-import RoundupLink from "./RoundupLink";
 import SponsorSlot from "./SponsorSlot";
-import LoadingState from "./LoadingState";
-import { getAllStandings } from "../api";
+import { shortHeadline } from "./RoundupLink";
+import { getAllStandings, getLatestRoundup } from "../api";
 
 /*
- * Home screen.
+ * Home screen: calm, few words, nothing in long lists.
  *
- * Built on the rules the best score apps share (FotMob, Sofascore, Flashscore):
- *   - one featured match at the top, shown large (live first);
- *   - then the matches, one line each, grouped under league headers, with every
- *     score in the same centre column so results scan like a table;
- *   - "when" before "which league": a Results / Fixtures switch (plus Live when
- *     there is live hockey) picks the matchday, leagues are the group headers;
- *   - the user's own teams with something useful (next or last match);
- *   - league tables as a short list with each leader, not a wall of tiles.
- * Sharing, favourite stars and full match details stay one tap away in the
- * match page and the Results / Fixtures tabs.
+ *   1. One featured match (live first, otherwise the top-flight match of the
+ *      matchday), large.
+ *   2. Four tiles: last matchday, next matchday, the weekend round-up and your
+ *      team. Each opens the full page for it.
+ *   3. Results and fixtures as small side-scrolling cards, so a busy weekend
+ *      never makes the page longer.
+ *   4. The top of the main tables, with all eight a tap away.
+ * Sharing, favourite stars and full match details stay on the match page and
+ * in the Results / Fixtures tabs.
  */
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_MS = 86400000;
-const MAX_ROWS = 14;
 
 /** KHU dates ("13-12-2026 11:00", "2026-12-13", …) as a Date, or null. */
 export function parseKhuDate(text) {
@@ -76,37 +73,65 @@ function matchday(list, newestFirst) {
   });
 }
 
-function ScoreOrTime({ m, d, mode }) {
-  const info = m.status_info;
-  if (info && info.status === "postponed") return <span className="hm-sc hm-sc-note">P–P</span>;
-  if (info && info.status !== "awarded") return <span className="hm-sc hm-sc-note">{info.status.slice(0, 4).toUpperCase()}</span>;
-  if (mode !== "fixtures" && m.home_score != null && m.away_score != null) {
-    return (
-      <span className={`hm-sc ${mode === "live" ? "hm-sc-live" : ""}`}>
-        {m.home_score}<i>–</i>{m.away_score}
-      </span>
-    );
-  }
-  return <span className="hm-sc hm-sc-time">{d && hasTime(d) ? hhmm(d) : "vs"}</span>;
+const LEAGUE_SHORTLIST = 4;
+
+function Crests({ list }) {
+  const seen = new Set();
+  const teams = [];
+  list.forEach(({ m }) => {
+    [[m.home_team, m.home_logo_url], [m.away_team, m.away_logo_url]].forEach(([n, l]) => {
+      if (n && !seen.has(n) && teams.length < 4) { seen.add(n); teams.push([n, l]); }
+    });
+  });
+  return (
+    <span className="hm-stack" aria-hidden="true">
+      {teams.map(([n, l]) => <TeamLogo key={n} src={l} name={n} className="hm-crest" />)}
+    </span>
+  );
 }
 
-function MatchRow({ m, d, mode, mine, onOpenMatch }) {
-  const done = mode !== "fixtures" && m.home_score != null && m.away_score != null;
-  const hw = done && m.home_score > m.away_score;
-  const aw = done && m.away_score > m.home_score;
-  const open = () => m.match_url && onOpenMatch && onOpenMatch(m.match_url);
+function MiniCard({ m, d, mode, mine, onOpenMatch }) {
+  const info = m.status_info;
+  const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null && !(info && info.status !== "awarded");
+  const hw = scored && m.home_score > m.away_score;
+  const aw = scored && m.away_score > m.home_score;
+  const when = mode === "live" ? "LIVE"
+    : info && info.status !== "awarded" ? info.status.toUpperCase()
+      : mode === "fixtures" ? `${d ? DAYS[d.getDay()] : ""}${d && hasTime(d) ? ` ${hhmm(d)}` : ""}`
+        : `${d ? DAYS[d.getDay()] : ""} · FT`;
+  const row = (name, logo, score, won, lost) => (
+    <span className={`hm-mrow ${won ? "hm-won" : ""} ${lost ? "hm-lost" : ""}`}>
+      <TeamLogo src={logo} name={name} className="hm-crest-sm" />
+      <span className="hm-mname">{name}</span>
+      {scored && <b>{score}</b>}
+    </span>
+  );
   return (
-    <button type="button" className={`hm-row ${mine ? "hm-row-mine" : ""}`} onClick={open} disabled={!m.match_url}
-      aria-label={`${m.home_team} ${done ? `${m.home_score} ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}`}>
-      <span className={`hm-team hm-home ${done && !hw && !(m.home_score === m.away_score) ? "hm-lost" : ""} ${hw ? "hm-won" : ""}`}>{m.home_team}</span>
-      <TeamLogo src={m.home_logo_url} name={m.home_team} className="hm-crest" />
-      <span className="hm-mid">
-        <ScoreOrTime m={m} d={d} mode={mode} />
-        <span className="hm-day">{mode === "live" ? <b className="hm-live-tag">LIVE</b> : d ? DAYS[d.getDay()] : ""}</span>
+    <button type="button" className={`hm-mini ${mine ? "hm-mini-mine" : ""} ${mode === "live" ? "hm-mini-live" : ""}`}
+      onClick={() => m.match_url && onOpenMatch && onOpenMatch(m.match_url)} disabled={!m.match_url}
+      aria-label={`${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}`}>
+      <span className="hm-mtop">
+        <span className="hm-badge">{m.league_short}</span>
+        <span className={`hm-mwhen ${mode === "fixtures" ? "hm-mwhen-fix" : ""} ${mode === "live" ? "hm-mwhen-live" : ""}`}>{when}</span>
       </span>
-      <TeamLogo src={m.away_logo_url} name={m.away_team} className="hm-crest" />
-      <span className={`hm-team hm-away ${done && !aw && !(m.home_score === m.away_score) ? "hm-lost" : ""} ${aw ? "hm-won" : ""}`}>{m.away_team}</span>
+      {row(m.home_team, m.home_logo_url, m.home_score, hw, aw)}
+      {row(m.away_team, m.away_logo_url, m.away_score, aw, hw)}
     </button>
+  );
+}
+
+function Rail({ title, sub, more, onMore, items, mode, isMine, onOpenMatch }) {
+  if (!items.length) return null;
+  return (
+    <section className="hm-block" aria-label={title}>
+      <div className="hm-shead">
+        <h2 className="hm-h">{title}{sub && <small>{sub}</small>}</h2>
+        {more && <button className="hm-link" onClick={onMore}>{more}</button>}
+      </div>
+      <div className="hm-rail">
+        {items.map((x) => <MiniCard key={keyOf(x.m)} m={x.m} d={x.d} mode={mode} mine={isMine(x.m)} onOpenMatch={onOpenMatch} />)}
+      </div>
+    </section>
   );
 }
 
@@ -140,8 +165,8 @@ function Featured({ m, mode, onOpenMatch }) {
   );
 }
 
-export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live, loadingFixtures, loadingResults,
-  onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onGoToResults, onGoToFixtures }) {
+export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live,
+  onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onGoToResults, onGoToFixtures, onGoToCups, onFollowTeams }) {
   const liveList = useMemo(() => (live?.live || []).filter((m) => m.home_team), [live]);
   const resultList = useMemo(() => results?.most_recent || results?.results || [], [results]);
   const fixtureList = useMemo(() => (fixtures?.fixtures || []).filter((m) => m && m.home_team), [fixtures]);
@@ -149,60 +174,36 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
   const lastDay = useMemo(() => matchday(resultList, true), [resultList]);
   const nextDay = useMemo(() => matchday(fixtureList, false), [fixtureList]);
 
-  // Which matchday to open on: live hockey first; otherwise whichever of the last
-  // results and the next fixtures is nearer to today.
-  const defaultMode = useMemo(() => {
-    if (liveList.length) return "live";
-    if (!nextDay.length) return "results";
-    if (!lastDay.length) return "fixtures";
-    const now = Date.now();
-    const since = now - Math.max(...lastDay.map((x) => x.d.getTime()));
-    const until = Math.min(...nextDay.map((x) => x.d.getTime())) - now;
-    return until < since ? "fixtures" : "results";
-  }, [liveList, lastDay, nextDay]);
-  const [picked, setPicked] = useState(null);
-  const mode = picked && (picked !== "live" || liveList.length) ? picked : defaultMode;
-
   const order = useMemo(() => {
     const o = {};
     leagues.forEach((l, i) => { o[l.short] = i; });
     return o;
   }, [leagues]);
   const rank = (m) => (m.league_short in order ? order[m.league_short] : 99);
+  const byLeague = (list) => [...list].sort((a, b) => rank(a.m) - rank(b.m) || a.d - b.d);
 
-  const rows = useMemo(() => {
-    if (mode === "live") return liveList.map((m) => ({ m, d: parseKhuDate(m.date) }));
-    return mode === "results" ? lastDay : nextDay;
-  }, [mode, liveList, lastDay, nextDay]);
-
-  // Featured match: the first live match; otherwise the top-flight match of the matchday
-  // (biggest win for results, the first kick-off for fixtures).
+  // The featured match: live first; otherwise whichever matchday is nearer to today
+  // (the last results early in the week, the next fixtures nearer the weekend),
+  // taking the highest league, then the biggest win or the first kick-off.
   const featured = useMemo(() => {
-    if (!rows.length) return null;
-    const scored = (x) => (x.m.home_score != null && x.m.away_score != null ? Math.abs(x.m.home_score - x.m.away_score) : 0);
-    return [...rows].sort((a, b) => rank(a.m) - rank(b.m)
-      || (mode === "results" ? scored(b) - scored(a) : a.d - b.d))[0];
-  }, [rows, mode, order]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (liveList.length) return { m: liveList[0], mode: "live" };
+    const now = Date.now();
+    const since = lastDay.length ? now - Math.max(...lastDay.map((x) => x.d.getTime())) : Infinity;
+    const until = nextDay.length ? Math.min(...nextDay.map((x) => x.d.getTime())) - now : Infinity;
+    const mode = until < since ? "fixtures" : "results";
+    const pool = mode === "results" ? lastDay : nextDay;
+    if (!pool.length) return null;
+    const margin = (x) => (x.m.home_score != null && x.m.away_score != null ? Math.abs(x.m.home_score - x.m.away_score) : 0);
+    const best = [...pool].sort((a, b) => rank(a.m) - rank(b.m) || (mode === "results" ? margin(b) - margin(a) : a.d - b.d))[0];
+    return { m: best.m, mode };
+  }, [liveList, lastDay, nextDay, order]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const groups = useMemo(() => {
-    const rest = rows.filter((x) => !featured || keyOf(x.m) !== keyOf(featured.m))
-      .sort((a, b) => rank(a.m) - rank(b.m) || a.d - b.d)
-      .slice(0, MAX_ROWS);
-    const out = [];
-    rest.forEach((x) => {
-      const g = out.find((y) => y.short === x.m.league_short);
-      if (g) g.items.push(x);
-      else out.push({ short: x.m.league_short, name: x.m.league || x.m.league_short, items: [x] });
-    });
-    return out;
-  }, [rows, featured, order]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastGoals = lastDay.reduce((n, x) => n + (Number(x.m.home_score) || 0) + (Number(x.m.away_score) || 0), 0);
+  const firstNext = nextDay.length ? nextDay.reduce((a, x) => (x.d < a.d ? x : a), nextDay[0]) : null;
 
-  const totalRows = rows.length;
-  const span = spanLabel(rows.map((x) => x.d));
-  const loading = mode === "results" ? loadingResults : mode === "fixtures" ? loadingFixtures : false;
-
-  // League leaders for the tables list (one cached request; the list still works without it).
+  // League leaders and the latest round-up (one cached request each; the page works without them).
   const [leaders, setLeaders] = useState({});
+  const [roundup, setRoundup] = useState(null);
   useEffect(() => {
     let alive = true;
     getAllStandings()
@@ -216,117 +217,112 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
         setLeaders(out);
       })
       .catch(() => {});
+    getLatestRoundup()
+      .then((d) => { if (alive && d && /^\/news\/[a-z0-9-]{1,90}$/.test(d.url || "")) setRoundup(d); })
+      .catch(() => {});
     return () => { alive = false; };
   }, []);
 
-  // Your teams: the next match if there is one, otherwise the last result.
-  const yourTeams = useMemo(() => (favoriteList || []).map((f) => {
+  // Your team tile: the first followed team, with its next match (or last result).
+  const favs = favoriteList || [];
+  const myTeam = useMemo(() => {
+    const f = favs[0];
+    if (!f) return null;
     const next = fixtureList.find((m) => involves(m, f));
     const last = next ? null : resultList.find((m) => involves(m, f));
     const m = next || last;
-    let logo = "";
-    let line = "No matches listed yet";
-    if (m) {
-      const home = involves({ ...m, away_team_url: "", away_team: "" }, f);
-      const opp = home ? m.away_team : m.home_team;
-      logo = home ? m.home_logo_url : m.away_logo_url;
-      const d = parseKhuDate(m.date);
-      if (next) line = `Next · ${dayLabel(d)} v ${opp}`;
-      else {
-        const mine = home ? m.home_score : m.away_score;
-        const theirs = home ? m.away_score : m.home_score;
-        const res = mine > theirs ? "W" : mine < theirs ? "L" : "D";
-        line = `${res} ${mine}–${theirs} v ${opp}`;
-      }
-    }
-    return { ...f, logo, line };
-  }), [favoriteList, fixtureList, resultList]);
+    if (!m) return { ...f, logo: "", line1: "No matches listed yet", line2: "" };
+    const home = involves({ ...m, away_team_url: "", away_team: "" }, f);
+    const opp = home ? m.away_team : m.home_team;
+    const d = parseKhuDate(m.date);
+    if (next) return { ...f, logo: home ? m.home_logo_url : m.away_logo_url, line1: `Next · ${dayLabel(d)}`, line2: `v ${opp}` };
+    const mine = home ? m.home_score : m.away_score;
+    const theirs = home ? m.away_score : m.home_score;
+    const res = mine > theirs ? "Won" : mine < theirs ? "Lost" : "Drew";
+    return { ...f, logo: home ? m.home_logo_url : m.away_logo_url, line1: `${res} ${mine}–${theirs}`, line2: `v ${opp}` };
+  }, [favs, fixtureList, resultList]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isMine = (m) => favs.some((f) => involves(m, f));
 
-  const favSet = favoriteList || [];
-  const isMine = (m) => favSet.some((f) => involves(m, f));
-
+  const [allLeagues, setAllLeagues] = useState(false);
+  const shownLeagues = allLeagues ? leagues : leagues.slice(0, LEAGUE_SHORTLIST);
   const nationals = leagues.filter((l) => l.short.startsWith("NLM"));
+
+  const liveRest = liveList.slice(1).map((m) => ({ m, d: parseKhuDate(m.date) }));
 
   return (
     <div className="hm">
-      {featured && <Featured m={featured.m} mode={mode} onOpenMatch={onOpenMatch} />}
+      {featured && <Featured m={featured.m} mode={featured.mode} onOpenMatch={onOpenMatch} />}
 
-      <section className="hm-block" aria-label="Matches">
-        <div className="hm-seg" role="tablist" aria-label="Matches to show">
-          {liveList.length > 0 && (
-            <button role="tab" aria-selected={mode === "live"} className={mode === "live" ? "on" : ""} onClick={() => setPicked("live")}>
-              <span className="pulse-dot" /> Live <b>{liveList.length}</b>
-            </button>
-          )}
-          <button role="tab" aria-selected={mode === "results"} className={mode === "results" ? "on" : ""} onClick={() => setPicked("results")}>Results</button>
-          <button role="tab" aria-selected={mode === "fixtures"} className={mode === "fixtures" ? "on" : ""} onClick={() => setPicked("fixtures")}>Fixtures</button>
-        </div>
-        {span && mode !== "live" && <div className="hm-span">{mode === "results" ? "Last matchday" : "Next matchday"} · {span}</div>}
+      <div className="hm-tiles">
+        <button className="hm-tile" onClick={onGoToResults}>
+          <span className="hm-tk">Last matchday</span>
+          {lastDay.length ? (
+            <>
+              <span className="hm-big">{lastDay.length}</span>
+              <span className="hm-sub">{lastDay.length === 1 ? "match" : "matches"} · {lastGoals} goals</span>
+            </>
+          ) : <span className="hm-sub hm-sub-top">No results yet</span>}
+          <span className="hm-tfoot">{lastDay.length > 0 && <Crests list={lastDay} />}<span className="hm-go">Results</span></span>
+        </button>
 
-        {loading ? (
-          <LoadingState message={mode === "results" ? "Loading results..." : "Loading fixtures..."} />
-        ) : !rows.length ? (
-          <div className="hm-empty">
-            {mode === "fixtures" ? "No upcoming fixtures have been published yet." : "No results yet."}
-          </div>
-        ) : !groups.length ? (
-          <div className="hm-empty hm-empty-sm">
-            {mode === "live" ? "No other matches are live right now." : mode === "results"
-              ? "That was the only match on the last matchday." : "That is the only match on the next matchday so far."}
-          </div>
+        <button className="hm-tile" onClick={onGoToFixtures}>
+          <span className="hm-tk">Next matchday</span>
+          {firstNext ? (
+            <>
+              <span className="hm-big">{DAYS[firstNext.d.getDay()]} {firstNext.d.getDate()}</span>
+              <span className="hm-sub">{nextDay.length} {nextDay.length === 1 ? "match" : "matches"}{hasTime(firstNext.d) ? ` · first ${hhmm(firstNext.d)}` : ""}</span>
+            </>
+          ) : <span className="hm-sub hm-sub-top">Fixtures not out yet</span>}
+          <span className="hm-tfoot">{nextDay.length > 0 && <Crests list={nextDay} />}<span className="hm-go">Fixtures</span></span>
+        </button>
+
+        {roundup ? (
+          <a className="hm-tile hm-tile-dark" href={roundup.url}>
+            <span className="hm-tk">Weekend round-up</span>
+            <span className="hm-ttitle">{shortHeadline(roundup.title)}</span>
+            <span className="hm-tfoot"><span className="hm-go">Read</span></span>
+          </a>
         ) : (
-          <div className="hm-groups">
-            {groups.map((g) => {
-              const lg = leagues.find((l) => l.short === g.short);
-              return (
-                <div key={g.short} className="hm-group">
-                  <div className="hm-ghead">
-                    <span className="hm-badge">{g.short}</span>
-                    <span className="hm-gname">{lg?.name || g.name}</span>
-                    {lg && <button className="hm-glink" onClick={() => onSelectLeague(lg.key)}>Table</button>}
-                  </div>
-                  {g.items.map((x) => (
-                    <MatchRow key={keyOf(x.m)} m={x.m} d={x.d} mode={mode} mine={isMine(x.m)} onOpenMatch={onOpenMatch} />
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {mode !== "live" && rows.length > 0 && (
-          <button className="hm-more" onClick={mode === "results" ? onGoToResults : onGoToFixtures}>
-            {mode === "results" ? "All results" : "All fixtures"}
-            {totalRows > MAX_ROWS + 1 ? ` · ${totalRows - MAX_ROWS - 1} more this matchday` : ""}
+          <button className="hm-tile hm-tile-dark" onClick={onGoToCups}>
+            <span className="hm-tk">Cups &amp; history</span>
+            <span className="hm-ttitle">Tournaments and past seasons</span>
+            <span className="hm-tfoot"><span className="hm-go">Open</span></span>
           </button>
         )}
-      </section>
 
-      <RoundupLink />
-
-      {yourTeams.length > 0 && (
-        <section className="hm-block" aria-label="Your teams">
-          <h2 className="hm-h">Your teams</h2>
-          <div className="hm-teams">
-            {yourTeams.map((t) => (
-              <button key={t.team_url} className="hm-teamcard" onClick={() => onOpenTeam(t.team_url, t.team_name)}>
-                <TeamLogo src={t.logo} name={t.team_name} className="hm-crest" />
-                <span className="hm-teamcard-txt">
-                  <b>{t.team_name}</b>
-                  <span>{t.line}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="hm-block" aria-label="League tables">
-        <h2 className="hm-h">League tables</h2>
-        {loadingLeagues ? (
-          <LoadingState message="Loading leagues..." />
+        {myTeam ? (
+          <button className="hm-tile" onClick={() => onOpenTeam(myTeam.team_url, myTeam.team_name)}>
+            <span className="hm-tk">Your team{favs.length > 1 ? ` · +${favs.length - 1}` : ""}</span>
+            <span className="hm-myteam">
+              <TeamLogo src={myTeam.logo} name={myTeam.team_name} className="hm-crest-lg" />
+              <b>{myTeam.team_name}</b>
+            </span>
+            <span className="hm-sub">{myTeam.line1}{myTeam.line2 && <><br />{myTeam.line2}</>}</span>
+            <span className="hm-tfoot"><span className="hm-go">Team</span></span>
+          </button>
         ) : (
+          <button className="hm-tile hm-tile-follow" onClick={onFollowTeams}>
+            <span className="hm-tk">Your team</span>
+            <span className="hm-plus" aria-hidden="true">+</span>
+            <span className="hm-sub">Follow your club to see its next match here</span>
+            <span className="hm-tfoot"><span className="hm-go">Follow</span></span>
+          </button>
+        )}
+      </div>
+
+      <Rail title="Live now" items={liveRest} mode="live" isMine={isMine} onOpenMatch={onOpenMatch} />
+      <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" onMore={onGoToResults}
+        items={byLeague(lastDay)} mode="results" isMine={isMine} onOpenMatch={onOpenMatch} />
+      <Rail title="Coming up" sub={spanLabel(nextDay.map((x) => x.d))} more="All fixtures" onMore={onGoToFixtures}
+        items={byLeague(nextDay)} mode="fixtures" isMine={isMine} onOpenMatch={onOpenMatch} />
+
+      <section className="hm-block" aria-label="Top of the tables">
+        <div className="hm-shead">
+          <h2 className="hm-h">Top of the tables</h2>
+        </div>
+        {loadingLeagues ? null : (
           <div className="hm-leagues">
-            {leagues.map((l) => {
+            {shownLeagues.map((l) => {
               const top = leaders[l.key];
               return (
                 <button key={l.key} className="hm-league" onClick={() => onSelectLeague(l.key)}>
@@ -341,15 +337,18 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
                     )}
                   </span>
                   {top && <span className="hm-pts">{top.points}<small>pts</small></span>}
-                  <span className="hm-chev" aria-hidden="true">›</span>
                 </button>
               );
             })}
-            {nationals.length > 0 && (
-              <button className="hm-league hm-league-extra" onClick={onOpenBracket}>
+            {allLeagues && nationals.length > 0 && (
+              <button className="hm-league" onClick={onOpenBracket}>
                 <span className="hm-badge hm-badge-gold">🏆</span>
                 <span className="hm-league-txt"><span className="hm-league-name">National League playoff bracket</span></span>
-                <span className="hm-chev" aria-hidden="true">›</span>
+              </button>
+            )}
+            {leagues.length > LEAGUE_SHORTLIST && (
+              <button className="hm-league hm-league-more" onClick={() => setAllLeagues((v) => !v)} aria-expanded={allLeagues}>
+                {allLeagues ? "Show fewer" : `See all ${leagues.length} leagues`}
               </button>
             )}
           </div>

@@ -131,13 +131,16 @@ function App() {
   // ── First-run onboarding: "which teams do you follow?" ──
   // Only shown once ever per device (tracked via localStorage), and only
   // once leagues have actually loaded so the picker has real teams to show.
-  const showOnboarding = !hasSeenOnboarding && !loadingLeagues && leagues.length > 0;
+  // The home screen's "Follow a team" tile opens the same picker again later.
+  const [pickingTeams, setPickingTeams] = useState(false);
+  const showOnboarding = (pickingTeams || !hasSeenOnboarding) && !loadingLeagues && leagues.length > 0;
 
   const handleOnboardingComplete = (chosenTeams) => {
     // chosenTeams is [{team_url, team_name}, ...] from OnboardingPicker,
-    // or [] if the user tapped "Skip for now".
-    chosenTeams.forEach(({ team_url, team_name }) => toggleFavorite(team_url, team_name));
+    // or [] if the user tapped "Skip for now". Teams already followed stay followed.
+    chosenTeams.forEach(({ team_url, team_name }) => { if (!isFavorite(team_url)) toggleFavorite(team_url, team_name); });
     markOnboardingSeen();
+    setPickingTeams(false);
   };
 
   // ── Track browser tab visibility — pause polling when tab is hidden ──
@@ -467,6 +470,8 @@ function App() {
             onOpenBracket={openBracket}
             onGoToResults={() => setTab("results")}
             onGoToFixtures={() => setTab("fixtures")}
+            onGoToCups={() => setTab("tournaments")}
+            onFollowTeams={() => setPickingTeams(true)}
           />
         )}
 

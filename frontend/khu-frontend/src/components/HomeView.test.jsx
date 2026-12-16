@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 
 vi.mock("../api", () => ({
   getAllStandings: () => Promise.resolve({ standings: { premier_league_men: { standings: [{ team: "Western Jaguars", points: "38", team_logo_url: "" }] } } }),
-  getLatestRoundup: () => Promise.resolve({}),
+  getLatestRoundup: () => Promise.resolve({ title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 1–6 Ulinzi Patriots", url: "/news/kenya-hockey-round-up-2026-12-13" }),
   getSponsors: () => Promise.resolve({ sponsors: [] }),
   sponsorLogoUrl: (id) => id,
   teamLogoUrl: (u) => u,
@@ -44,46 +44,64 @@ describe("dates", () => {
   });
 });
 
+const at = (y, mo, d) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(y, mo, d, 9, 0)); };
+
 describe("HomeView", () => {
-  it("features the top-flight match of the last matchday and groups the rest by league", () => {
-    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 14, 9, 0));
+  it("features the top-flight match of the last matchday", () => {
+    at(2026, 11, 14);
     render(<HomeView {...base} />);
     vi.useRealTimers();
-    expect(screen.getByText("Result of the weekend")).toBeInTheDocument();
     const hero = screen.getByText("Result of the weekend").closest("button");
     expect(within(hero).getByText("Butali Warriors")).toBeInTheDocument();
-    expect(screen.getByText(/Last matchday · Sat 12 – Sun 13 Dec/)).toBeInTheDocument();
+  });
+  it("sums up the last and next matchdays in tiles", () => {
+    at(2026, 11, 14);
+    render(<HomeView {...base} />);
+    vi.useRealTimers();
+    const last = screen.getByText("Last matchday").closest("button");
+    expect(within(last).getByText("3")).toBeInTheDocument();
+    expect(within(last).getByText("matches · 13 goals")).toBeInTheDocument();
+    fireEvent.click(last);
+    expect(base.onGoToResults).toHaveBeenCalled();
+    const next = screen.getByText("Next matchday").closest("button");
+    expect(within(next).getByText("Sat 19")).toBeInTheDocument();
+    expect(within(next).getByText("2 matches · first 13:00")).toBeInTheDocument();
+  });
+  it("shows results and fixtures as side-scrolling cards, this matchday only", () => {
+    at(2026, 11, 14);
+    render(<HomeView {...base} />);
+    vi.useRealTimers();
+    expect(screen.getByText("Sat 12 – Sun 13 Dec")).toBeInTheDocument();
     expect(screen.getByText("Ulinzi Patriots")).toBeInTheDocument();
-    expect(screen.queryByText("Old")).toBeNull(); // an earlier weekend is not this matchday
+    expect(screen.queryByText("Old")).toBeNull();
+    expect(screen.getByText("Sat 19 – Sun 20 Dec")).toBeInTheDocument();
   });
-  it("switches to the next fixtures", () => {
-    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 14, 9, 0));
+  it("features the next fixture when it is nearer than the last results", () => {
+    at(2026, 11, 18);
     render(<HomeView {...base} />);
     vi.useRealTimers();
-    fireEvent.click(screen.getByRole("tab", { name: "Fixtures" }));
     expect(screen.getByText("Next up")).toBeInTheDocument();
-    expect(screen.getByText(/Next matchday · Sat 19 – Sun 20 Dec/)).toBeInTheDocument();
-    expect(screen.getByText("Gorillas")).toBeInTheDocument();
-  });
-  it("opens on fixtures when they are nearer than the last results", () => {
-    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 18, 9, 0));
-    render(<HomeView {...base} />);
-    vi.useRealTimers();
-    expect(screen.getByRole("tab", { name: "Fixtures" })).toHaveAttribute("aria-selected", "true");
   });
   it("shows live hockey first", () => {
-    render(<HomeView {...base} live={{ live: [m("16-12-2026 15:00", "Blazers", 1, "Lakers", 0, "PLM")] }} />);
-    expect(screen.getByText("Live now")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Live/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("No other matches are live right now.")).toBeInTheDocument();
+    render(<HomeView {...base} live={{ live: [m("16-12-2026 15:00", "Blazers", 1, "Lakers", 0, "PLM"), m("16-12-2026 15:00", "Sliders", 0, "Swans", 0, "PLM")] }} />);
+    expect(screen.getByText("Live now", { selector: ".hm-hero-k" })).toBeInTheDocument();
+    expect(screen.getByText("Sliders")).toBeInTheDocument();
   });
-  it("gives your teams their next match", () => {
-    render(<HomeView {...base} favoriteList={[{ team_url: "u", team_name: "Kenya Police" }]} />);
-    expect(screen.getByText(/Next · Sat 19 Dec v Sikh Union/)).toBeInTheDocument();
+  it("gives your team its next match, or offers to follow one", () => {
+    const { unmount } = render(<HomeView {...base} favoriteList={[{ team_url: "u", team_name: "Kenya Police" }]} />);
+    expect(screen.getByText((_, el) => el?.classList?.contains("hm-sub") && el.textContent === "Next · Sat 19 Decv Sikh Union")).toBeInTheDocument();
+    unmount();
+    render(<HomeView {...base} onFollowTeams={vi.fn()} />);
+    expect(screen.getByText("Follow your club to see its next match here")).toBeInTheDocument();
   });
-  it("lists league tables with the leader", async () => {
+  it("links the latest round-up with its short headline", async () => {
     render(<HomeView {...base} />);
-    expect(await screen.findByText("Western Jaguars")).toBeInTheDocument();
+    const link = await screen.findByText("TUK Men 1–6 Ulinzi Patriots");
+    expect(link.closest("a")).toHaveAttribute("href", "/news/kenya-hockey-round-up-2026-12-13");
+  });
+  it("lists the top of the tables with the leader, all leagues a tap away", async () => {
+    render(<HomeView {...base} />);
+    expect(await screen.findByText("Western Jaguars", { selector: ".hm-leader-name" })).toBeInTheDocument();
     fireEvent.click(screen.getByText("Premier League Men", { selector: ".hm-league-name" }));
     expect(base.onSelectLeague).toHaveBeenCalledWith("premier_league_men");
   });
