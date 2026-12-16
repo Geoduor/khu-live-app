@@ -4079,6 +4079,8 @@ class ShopOrderIn(BaseModel):
     town: str = Field(max_length=60)
     address: str = Field(max_length=200)
     note: str = Field(default="", max_length=200)
+    # The phone app's name for this one checkout, sent again unchanged if Pay is tapped again after a lost answer.
+    attempt_id: str = Field(default="", max_length=64)
 
 
 class ShopStoreIn(BaseModel):
@@ -4196,9 +4198,14 @@ def shop_create_order(payload: ShopOrderIn, request: Request):
         raise HTTPException(status_code=429, detail="You already have payments waiting. Finish or wait for them to time out first.")
     try:
         order = _shop.create_order(_safe_id(payload.store_id), [i.model_dump() for i in payload.items], payload.customer_name,
-                                   payload.phone, payload.town, payload.address, payload.note)
+                                   payload.phone, payload.town, payload.address, payload.note, attempt_id=payload.attempt_id)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    if order.get("reused"):
+        # The same checkout again: its order already exists (and its M-Pesa request was already sent). Never send a second.
+        waiting = order["status"] == "pending_payment"
+        return {"order_id": order["order_id"], "total": order["total"], "status": order["status"],
+                "message": "Check your phone and enter your M-Pesa PIN to pay." if waiting else "This order is already paid."}
     try:
         res = _mpesa.stk_push(order["phone"], order["total"], order["order_id"], "Order")
         _shop.attach_checkout(order["order_id"], res["checkout_request_id"], res["merchant_request_id"])
@@ -4231,9 +4238,49 @@ def shop_order_status(order_id: str, request: Request, phone: str = ""):
     return order
 
 
+# Seconds to wait before each question to Safaricom about a reported payment. Right after a payment it can still
+# answer "being processed", so it is asked again a little later; after that the every-minute check takes over.
+_MPESA_CONFIRM_WAITS = (0, 4, 10)
+_mpesa_wait = time.sleep  # tests swap this for a no-op
+
+
+def _confirm_mpesa_report(parsed: dict) -> str:
+    """Act on a payment report only once Safaricom itself confirms it. Returns paid / failed / ignored /
+    amount_mismatch, or "unconfirmed" when Safaricom has not decided yet (the every-minute check settles those)."""
+    cid = parsed["checkout_request_id"]
+    for wait in _MPESA_CONFIRM_WAITS:
+        if wait:
+            _mpesa_wait(wait)
+        try:
+            q = _mpesa.stk_query(cid)
+        except Exception as e:  # noqa: BLE001 - Safaricom busy: ask again, or leave it to the minute check
+            logger.info("M-Pesa confirm for %s skipped: %s", cid[:12], type(e).__name__)
+            continue
+        state = q.get("state")
+        if state == "paid":
+            if parsed["ok"]:
+                # Confirmed: keep the report's receipt, and its amount must still match the order.
+                result = _shop.apply_payment_result(cid, True, "", parsed["receipt"], parsed["amount"], require_amount=True)
+            else:
+                result = _shop.apply_payment_result(cid, True, "", q.get("receipt", ""), None)
+        elif state == "failed":
+            if parsed["ok"]:
+                logger.warning("M-Pesa report for %s said paid but Safaricom says it was not", cid[:12])
+            result = _shop.apply_payment_result(cid, False, q.get("reason") or parsed["reason"], "", None)
+        else:
+            continue
+        logger.info("M-Pesa report %s confirmed by Safaricom -> %s", cid[:12], result)
+        return result
+    logger.info("M-Pesa report %s not confirmed yet; the every-minute check will settle it", cid[:12])
+    return "unconfirmed"
+
+
 @app.post("/api/shop/mpesa/callback/{secret}")
-async def shop_mpesa_callback(secret: str, request: Request):
-    """Safaricom reports the payment here. Only the secret URL we gave them is accepted."""
+async def shop_mpesa_callback(secret: str, request: Request, background: BackgroundTasks):
+    """Safaricom reports the payment here. Only the secret URL we gave them is accepted.
+    Safaricom does not sign these reports, so the secret address is all that shows where one came from. A report is
+    therefore never believed on its word: Safaricom is asked about that payment request after we answer (it expects
+    an answer within seconds), and only its own answer marks an order paid or failed."""
     if not _mpesa.callback_secret() or not hmac.compare_digest(secret, _mpesa.callback_secret()):
         raise HTTPException(status_code=404, detail="Not found.")
     try:
@@ -4243,9 +4290,8 @@ async def shop_mpesa_callback(secret: str, request: Request):
         parsed = _mpesa.parse_callback(json.loads(raw))
     except Exception:  # noqa: BLE001
         parsed = None
-    if parsed:
-        result = _shop.apply_payment_result(parsed["checkout_request_id"], parsed["ok"], parsed["reason"], parsed["receipt"], parsed["amount"], require_amount=True)
-        logger.info("M-Pesa callback %s -> %s", parsed["checkout_request_id"][:12], result)
+    if parsed and _mpesa.configured():
+        background.add_task(_confirm_mpesa_report, parsed)
     return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
 

@@ -1,6 +1,7 @@
 """
 generate_icons.py — Regenerate the favicon and the PWA / store app icons from
-khu-crest.png (the crest with a REAL transparent background) in this folder.
+khu-crest.png (the crest with a REAL transparent background) in ../public/.
+Kept outside public/ so the live site never serves this script.
 
     python generate_icons.py        (needs: pip install pillow)
 
@@ -20,7 +21,7 @@ Outputs
 from pathlib import Path
 from PIL import Image
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parent.parent / "public"
 CREST = Image.open(BASE / "khu-crest.png").convert("RGBA")
 TILE = (13, 17, 23, 255)
 

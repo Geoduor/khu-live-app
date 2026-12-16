@@ -7,7 +7,8 @@ services:
     plan: starter
     rootDir: backend
     buildCommand: "pip install -r requirements.txt"
-    startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT"
+    # --no-server-header: answers do not announce "server: uvicorn" (see docs/SECURITY_REVIEW_2026-12.md).
+    startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT --no-server-header"
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9

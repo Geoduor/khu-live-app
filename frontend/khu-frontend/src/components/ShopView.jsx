@@ -3,6 +3,7 @@ import { getShopStores, getShopStore, shopImageUrl, shopLogoUrl, createShopOrder
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import HumanCheck, { humanCheckOn } from "./HumanCheck";
+import { newAttemptId } from "../utils/checkoutAttempt";
 
 const kes = (n) => `KES ${Number(n || 0).toLocaleString("en-KE")}`;
 const CART_KEY = "khu_cart";
@@ -147,19 +148,23 @@ export default function ShopView({ onBack }) {
     if (!me.town.trim() || me.address.trim().length < 3) return setFormError("Enter the town and where to deliver.");
     if (humanCheckOn() && !humanToken) return setFormError("Please tick the box to show you are not a robot.");
     setPlacing(true);
+    const attempt = cart.attempt || newAttemptId();
+    if (!cart.attempt) { const kept = { ...cart, attempt }; setCart(kept); save(CART_KEY, kept); }
     try {
       const res = await createShopOrder({
         store_id: cart.storeId, customer_name: me.name, phone: me.phone, town: me.town, address: me.address, note,
-        items: Object.entries(cart.lines).map(([product_id, l]) => ({ product_id, qty: l.qty })),
+        items: Object.entries(cart.lines).map(([product_id, l]) => ({ product_id, qty: l.qty })), attempt_id: attempt,
       }, humanToken);
       save(ME_KEY, me);
       const entry = { order_id: res.order_id, phone: me.phone };
       const list = [entry, ...myOrders.filter((o) => o.order_id !== res.order_id)].slice(0, 20);
       setMyOrders(list); save(ORDERS_KEY, list);
       setCart({ storeId: "", lines: {} });
-      setOrder({ order_id: res.order_id, status: "pending_payment", total: res.total, items: [], phone: me.phone });
+      const status = res.status || "pending_payment";
+      setOrder({ order_id: res.order_id, status, total: res.total, items: [], phone: me.phone });
+      setOrderStates((s) => ({ ...s, [res.order_id]: status }));
       setScreen("pay");
-      startPolling(res, me.phone);
+      if (status === "pending_payment") startPolling(res, me.phone);
     } catch (e) {
       const d = e && e.response && e.response.data && e.response.data.detail;
       setFormError(typeof d === "string" ? d : "We could not place the order. Please try again.");

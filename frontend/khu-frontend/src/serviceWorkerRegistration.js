@@ -18,8 +18,6 @@ export function register() {
       navigator.serviceWorker
         .register("/service-worker.js")
         .then((registration) => {
-          console.log("KHU Service Worker registered:", registration.scope);
-
           // ── Detect a new service worker version waiting to activate ──
           registration.addEventListener("updatefound", () => {
             const newWorker = registration.installing;

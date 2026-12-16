@@ -32,7 +32,9 @@ SENT, QUERY = [], {"state": "pending"}
 def fake_push(phone, amount, ref, desc):
     SENT.append((phone, amount, ref)); return {"checkout_request_id": f"ws_CO_{len(SENT):04d}", "merchant_request_id": f"m{len(SENT)}"}
 mpesa.stk_push = fake_push
-mpesa.stk_query = lambda cid: dict(QUERY)
+TRUTH = {}  # what Safaricom knows about one payment request; anything else gets QUERY
+mpesa.stk_query = lambda cid: dict(TRUTH.get(cid, QUERY))
+main._mpesa_wait = lambda s: None
 
 
 import threading, json as _json
@@ -103,13 +105,23 @@ st = lambda: c.get(f"/api/shop/orders/{o['order_id']}", params={"phone": ph}).js
 for sec in ["", "cb-secret-xyz ", "CB-SECRET-XYZ", "cb-secret-xy", "cb-secret-xyz/extra", "..", "%00", "a" * 5000]:
     code = c.post("/api/shop/mpesa/callback/" + sec.replace("/", "%2F"), json=cbk(cid)).status_code
     check(f"callback with wrong secret {sec[:20]!r} is refused", code in (404, 405, 400, 414) and st() == "pending_payment", str(code))
+TRUTH[cid] = {"state": "pending"}
+for _ in range(3): c.post("/api/shop/mpesa/callback/cb-secret-xyz", json=cbk(cid))
+check("a perfect forgery (right amount, invented receipt) is not believed while Safaricom says unpaid", st() == "pending_payment")
+TRUTH[cid] = {"state": "failed", "reason": "Request cancelled by user"}
+r_ = c.post("/api/shop/mpesa/callback/cb-secret-xyz", json=cbk(cid)); TRUTH[cid] = {"state": "pending"}
+check("a 'paid' report for a payment Safaricom says failed never marks it paid", r_.status_code == 200 and st() in ("failed", "pending_payment"))
+reset(); r = order([{"product_id": pB, "qty": 1}]); o = r.json(); cid = f"ws_CO_{len(SENT):04d}"; ph = SENT[-1][0]
+def db_st():  # Safaricom says paid from here on, so read the order straight from the database
+    cn = db.get_connection(); s_ = cn.execute("SELECT status FROM shop_orders WHERE order_id = ?", (o["order_id"],)).fetchone()["status"]; cn.close(); return s_
+TRUTH[cid] = {"state": "paid"}
 for label, payload in [("amount as text", cbk(cid, amount="abc")), ("amount NaN", cbk(cid, amount="NaN")), ("amount infinity", cbk(cid, amount=1e999)),
                        ("amount list", cbk(cid, amount=[1])), ("amount null", cbk(cid, amount=None)), ("amount negative", cbk(cid, amount=-1100)),
                        ("amount too small", cbk(cid, amount=1)), ("amount too big", cbk(cid, amount=999999)),
                        ("body is a list", {"Body": [1, 2]}), ("body is text", "hello"), ("empty object", {}), ("nested nonsense", {"Body": {"stkCallback": {"CheckoutRequestID": {"a": 1}}}}),
                        ("checkout id too long", cbk("x" * 100000))]:
     resp = c.post("/api/shop/mpesa/callback/cb-secret-xyz", content=_json.dumps(payload))
-    check(f"report: {label} gets a normal answer and the order is NOT paid", resp.status_code == 200 and st() == "pending_payment", f"{resp.status_code}")
+    check(f"report: {label} gets a normal answer and the order is NOT paid", resp.status_code == 200 and db_st() == "pending_payment", f"{resp.status_code}")
 big = c.post("/api/shop/mpesa/callback/cb-secret-xyz", content=b"x" * 50_000)
 check("an oversized report is rejected quietly", big.status_code in (200, 413))
 check("the genuine report still marks it paid after all that abuse", c.post("/api/shop/mpesa/callback/cb-secret-xyz", json=cbk(cid)).status_code == 200 and st() == "paid")

@@ -302,5 +302,29 @@ check("IPv4 and IPv4-mapped IPv6 are keyed by the IPv4 address", ipKey("1.2.3.4"
   check("rotating IPv6 addresses cannot dodge the login limit", codes.slice(3).every((c) => c === 429), codes.join(","));
 }
 
+console.log("Software names stay hidden");
+{
+  // Render and the API server name themselves in every answer; none of that should reach a visitor.
+  const realFetch = globalThis.fetch; let status = 200;
+  const loud = { "Content-Type": "application/json", Server: "uvicorn", "X-Powered-By": "FastAPI", "x-render-origin-server": "uvicorn",
+    "rndr-id": "abc-123", Via: "1.1 render", "x-render-routing": "khu" };
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status, headers: loud });
+  const mem = new Map();
+  globalThis.caches = { default: { async match(req) { const v = mem.get(req.url); return v ? v.clone() : undefined; }, async put(req, res) { mem.set(req.url, res.clone()); } } };
+  const quiet = (r) => ["server", "x-powered-by", "x-render-origin-server", "rndr-id", "via", "x-render-routing"].every((h) => !r.headers.has(h));
+  const env = mkEnv({ RL_API: counter(1000) });
+  let r = await call(env, "/api/shop/stores");
+  check("a page that is never kept does not name the server software", r.status === 200 && quiet(r));
+  r = await call(env, "/api/admin/login", { method: "POST", body: "{}" });
+  check("a login answer does not name it either", quiet(r));
+  r = await worker.fetch(new Request("https://edge.test/api/leagues", { headers: { "CF-Connecting-IP": "8.8.8.8" } }), env, { waitUntil() {} });
+  check("a kept public page does not name it", r.headers.get("x-edge-cache") === "MISS" && quiet(r));
+  status = 500;
+  r = await worker.fetch(new Request("https://edge.test/api/fixtures", { headers: { "CF-Connecting-IP": "8.8.8.8" } }), env, { waitUntil() {} });
+  check("an error passed straight through does not name it", r.status === 500 && r.headers.get("x-edge-cache") === "BYPASS" && quiet(r));
+  check("ordinary headers survive", r.headers.get("content-type") === "application/json" && r.headers.get("x-content-type-options") === "nosniff");
+  globalThis.fetch = realFetch; delete globalThis.caches;
+}
+
 console.log("\nRESULT:", fails ? `${fails} FAILURE(S)` : "all checks passed");
 process.exit(fails ? 1 : 0);
