@@ -5,8 +5,8 @@ import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getH
 import { usePushNotifications } from "./hooks/usePushNotifications";
 import { useFavorites, useOnboarding } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
-import LeagueTable from "./components/LeagueTable";
-import MatchCard from "./components/MatchCard";
+import LeagueTable, { pillLabel } from "./components/LeagueTable";
+import MatchRows from "./components/MatchRows";
 import LoadingState from "./components/LoadingState";
 import ErrorState from "./components/ErrorState";
 import TeamProfile from "./components/TeamProfile";
@@ -33,6 +33,7 @@ import { VersusView } from "./components/HeadToHead";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
 import HomeView from "./components/HomeView";
+import { BagIcon, InstallIcon, MoonIcon, SunIcon, BellIcon } from "./components/HeaderIcons";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
 import { isFestive } from "./utils/festive";
 import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
@@ -391,33 +392,34 @@ function App() {
             </div>
           </div>
           <div className="header-right">
+            {/* Icon buttons, so the bar always fits on one line (with words it overflowed and covered the page). */}
             {shopOpen && (
-              <button className="theme-toggle-btn get-app-btn" onClick={() => setOverlay({ type: "shop" })} title="Shop hockey gear">
-                <span aria-hidden="true">🛍</span> Shop
+              <button className="theme-toggle-btn hdr-icon" onClick={() => setOverlay({ type: "shop" })} title="Shop hockey gear" aria-label="Shop hockey gear">
+                <BagIcon />
               </button>
             )}
             {!installState.alreadyInstalled && (
-              <a className="theme-toggle-btn get-app-btn" href="/install.html" title="Install the app on your phone">
-                <span aria-hidden="true">📲</span> Get app
+              <a className="theme-toggle-btn hdr-icon" href="/install.html" title="Get the app on your phone" aria-label="Get the app on your phone">
+                <InstallIcon />
               </a>
             )}
             <button
-              className="theme-toggle-btn"
+              className="theme-toggle-btn hdr-icon"
               onClick={toggleTheme}
               title={isDark ? "Switch to light mode" : "Switch to dark mode"}
               aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
             >
-              {isDark ? "☀️" : "🌙"}
+              {isDark ? <SunIcon /> : <MoonIcon />}
             </button>
             {pushSupported && (
               <button
-                className={`bell-btn ${isSubscribed ? "bell-active" : ""}`}
+                className={`bell-btn hdr-icon ${isSubscribed ? "bell-active" : ""}`}
                 onClick={handleBellClick}
                 disabled={pushLoading}
                 title={isSubscribed ? "Live match alerts ON" : "Get notified when matches go live"}
                 aria-label={isSubscribed ? "Live match alerts are on" : "Turn on live match alerts"}
               >
-                {isSubscribed ? "🔔" : "🔕"}
+                <BellIcon off={!isSubscribed} />
               </button>
             )}
           </div>
@@ -549,27 +551,30 @@ function App() {
 // ══════════════════════════════════════════════════
 // TABLE VIEW
 // ══════════════════════════════════════════════════
-function TableView({ leagues, selectedLeague, setSelectedLeague, standings, loading, onOpenTeam, onOpenPlayer, isFavorite, toggleFavorite }) {
+function TableView({ leagues, selectedLeague, setSelectedLeague, standings, loading, onOpenTeam, onOpenPlayer, isFavorite }) {
   const [view, setView] = useState("table"); // "table" | "scorers"
+  const [cols, setCols] = useState("short"); // "short" | "full" | "form"
   const currentLeague = leagues.find((l) => l.key === selectedLeague);
   return (
     <div className="section">
-      <div className="sec-head"><span className="sec-title">{view === "table" ? "League Table" : "Top Scorers"}</span></div>
+      <div className="sec-head"><span className="sec-title">{view === "table" ? "League table" : "Top scorers"}</span></div>
 
       <div className="tour-tabs" style={{ marginBottom: 10 }}>
         <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>Standings</button>
         <button className={view === "scorers" ? "on" : ""} onClick={() => setView("scorers")}>Top scorers</button>
       </div>
 
-      <div className="league-pill-row">
-        {leagues.map(l => (
+      <div className="lt-pills" role="tablist" aria-label="League">
+        {leagues.map((l) => (
           <button
             key={l.key}
-            className={`league-pill ${selectedLeague === l.key ? "active" : ""}`}
+            role="tab"
+            aria-selected={selectedLeague === l.key}
+            className={`lt-pill ${selectedLeague === l.key ? "on" : ""}`}
             onClick={() => setSelectedLeague(l.key)}
+            title={l.name}
           >
-            <span className="league-pill-icon">{l.short.replace("NLM-", "").slice(0, 3)}</span>
-            <span className="league-pill-label">{l.short}</span>
+            {pillLabel(l.name, l.short)}
           </button>
         ))}
       </div>
@@ -582,8 +587,19 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
         <ErrorState title="Could not load standings" message={standings.error} />
       ) : standings?.standings?.length > 0 ? (
         <>
-          <div style={{ marginBottom: 10, fontSize: "calc(12 * var(--u))", color: "var(--muted)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span>{standings.league} — {standings.total_teams} teams</span>
+          <div className="lt-bar">
+            <span className="lt-sub">{standings.league} · {standings.total_teams} teams</span>
+            <div className="lt-views" role="tablist" aria-label="Columns">
+              {[["short", "Short"], ["full", "Full"], ["form", "Form"]].map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={cols === k} className={cols === k ? "on" : ""} onClick={() => setCols(k)}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="lt-card">
+            <LeagueTable data={standings.standings} view={cols} leagueShort={currentLeague?.short || ""} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />
+          </div>
+          <div className="lt-foot">
+            <span>Source: kenyahockeyunion.org · Updated {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "recently"}</span>
             <ShareButton
               label="Share table"
               onShare={async () => {
@@ -596,13 +612,9 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
               }}
             />
           </div>
-          <LeagueTable data={standings.standings} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
-          <div style={{ marginTop: 10, fontSize: "calc(10 * var(--u))", color: "var(--muted)" }}>
-            Source: kenyahockeyunion.org · Last scraped: {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString() : "unknown"}
-          </div>
         </>
       ) : (
-        <ErrorState title="No standings data" message="This league returned no teams. Check the backend logs." />
+        <ErrorState title="No standings data" message="This league returned no teams yet." />
       )}
     </div>
   );
@@ -611,52 +623,11 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
 // ══════════════════════════════════════════════════
 // FIXTURES VIEW
 // ══════════════════════════════════════════════════
-// ── Date parsing/formatting shared by fixtures & results grouping ──
-// match.date arrives in one of two formats depending on where the match
-// came from: "DD-MM-YYYY HH:MM" (live JoomSport scrape — see
-// scraper._parse_match_date) or "YYYY-MM-DD HH:MM" (PDF-sourced — see
-// pdf_fixtures.py). Both are handled here so grouping/sorting works
-// correctly regardless of source.
-function parseMatchDateJS(dateStr) {
-  if (!dateStr) return null;
-  const s = dateStr.trim();
-
-  // YYYY-MM-DD HH:MM (PDF-sourced)
-  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?$/);
-  if (m) {
-    const [, y, mo, d, h, mi] = m;
-    return new Date(+y, +mo - 1, +d, +(h || 0), +(mi || 0));
-  }
-
-  // DD-MM-YYYY HH:MM (live-scraped)
-  m = s.match(/^(\d{2})-(\d{2})-(\d{4})(?:\s+(\d{2}):(\d{2}))?$/);
-  if (m) {
-    const [, d, mo, y, h, mi] = m;
-    return new Date(+y, +mo - 1, +d, +(h || 0), +(mi || 0));
-  }
-
-  return null;
-}
-
-function formatDateHeader(date) {
-  if (!date) return "Date TBC";
-  return date.toLocaleDateString("en-KE", {
-    weekday: "long", day: "numeric", month: "long", year: "numeric",
-  });
-}
-
-function sameCalendarDay(a, b) {
-  if (!a || !b) return false;
-  return a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate();
-}
 
 /**
  * LeagueFilterSelect — dropdown shown above Fixtures/Results lists.
  * "All Leagues" (value "") shows every league's matches, grouped by
- * date, with each MatchCard's own league tag identifying which league
- * that match belongs to. Selecting a specific league filters the list
+ * day and then by league (components/MatchRows.jsx). Selecting a specific league filters the list
  * down to just that league (still grouped by date).
  */
 function LeagueFilterSelect({ leagues, value, onChange }) {
@@ -671,51 +642,6 @@ function LeagueFilterSelect({ leagues, value, onChange }) {
         <option key={l.short || l.key} value={l.short}>{l.name}</option>
       ))}
     </select>
-  );
-}
-
-/**
- * DateGroupedMatchList — groups matches by calendar date (not league).
- * Matches are re-sorted here because the backend's pre-sort order is
- * league-first. Fixtures use soonest-first; Results pass newestFirst so
- * the latest day is at the top. Every card shows its own league name.
- */
-function DateGroupedMatchList({ matches, onOpenMatch, onOpenTeam, isFavorite, toggleFavorite, newestFirst = false }) {
-  const sorted = [...matches].sort((a, b) => {
-    const da = parseMatchDateJS(a.date);
-    const db = parseMatchDateJS(b.date);
-    if (!da && !db) return 0;
-    if (!da) return 1;   // undated matches sort last
-    if (!db) return -1;
-    if (da - db !== 0) return newestFirst ? db - da : da - db;
-    // Same kick-off time: keep a league's matches together.
-    return String(a.league || "").localeCompare(String(b.league || ""));
-  });
-
-  let lastDate = null;
-
-  return (
-    <div className="match-list">
-      {sorted.map((m, i) => {
-        const d = parseMatchDateJS(m.date);
-        const showHeader = !sameCalendarDay(d, lastDate);
-        lastDate = d;
-        return (
-          <div key={i}>
-            {showHeader && (
-              <div className="date-group-header">{formatDateHeader(d)}</div>
-            )}
-            <MatchCard
-              match={m}
-              onOpenMatch={onOpenMatch}
-              onOpenTeam={onOpenTeam}
-              isFavorite={isFavorite}
-              toggleFavorite={toggleFavorite}
-            />
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -751,13 +677,7 @@ function FixturesView({ fixtures, leagues, loading, onOpenMatch, onOpenTeam, isF
       ) : fixtures?.error ? (
         <ErrorState title="Could not load fixtures" message={fixtures.error} />
       ) : filtered.length > 0 ? (
-        <DateGroupedMatchList
-          matches={filtered}
-          onOpenMatch={onOpenMatch}
-          onOpenTeam={onOpenTeam}
-          isFavorite={isFavorite}
-          toggleFavorite={toggleFavorite}
-        />
+        <MatchRows matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="matches" />
       ) : allFixtures.length > 0 ? (
         <ErrorState
           title="No upcoming fixtures"
@@ -810,14 +730,7 @@ function ResultsView({ results, leagues, loading, onOpenMatch, onOpenTeam, isFav
       ) : results?.error ? (
         <ErrorState title="Could not load results" message={results.error} />
       ) : filtered.length > 0 ? (
-        <DateGroupedMatchList
-          newestFirst
-          matches={filtered}
-          onOpenMatch={onOpenMatch}
-          onOpenTeam={onOpenTeam}
-          isFavorite={isFavorite}
-          toggleFavorite={toggleFavorite}
-        />
+        <MatchRows newestFirst matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="results" />
       ) : allResults.length > 0 ? (
         <ErrorState
           title="No results yet"

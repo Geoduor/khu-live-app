@@ -1,0 +1,213 @@
+import { useContext } from "react";
+import { OpenVersusContext } from "../utils/navContext";
+import TeamLogo from "./TeamLogo";
+import { parseKhuDate, dayHeading, kickoff } from "../utils/khuDate";
+
+/**
+ * MatchRows: the Fixtures and Results lists (and the past-matches archive).
+ * One compact row per match, grouped by day and then by league, so a phone
+ * shows about nine matches at a time instead of three tall cards. Tapping a
+ * row opens the match page, or the two teams' head-to-head when KHU has no
+ * page for it. Sharing lives on the match page.
+ */
+
+const STATUS_SHORT = {
+  postponed: "PPD", rescheduled: "MOVED", suspended: "STOP", abandoned: "ABD", cancelled: "OFF", awarded: "AWD",
+};
+const STATUS_WORD = {
+  postponed: "postponed", rescheduled: "moved", suspended: "suspended", abandoned: "abandoned",
+  cancelled: "cancelled", awarded: "awarded",
+};
+
+/** One plain-English line telling fans what happened to the match. */
+export function statusLine(match) {
+  const i = match.status_info;
+  if (!i) return "";
+  const stop = i.minute != null ? `${i.minute}'` : "";
+  const sc = i.home_score != null && i.away_score != null ? `${i.home_score}–${i.away_score}` : "";
+  switch (i.status) {
+    case "postponed":
+      return "Postponed — new date to be announced.";
+    case "rescheduled":
+      return `Moved${match.original_date ? ` from ${match.original_date}` : ""} to ${i.new_date}.`;
+    case "suspended":
+      return `Play stopped${stop ? ` at ${stop}` : ""}${sc ? ` with the score ${sc}` : ""}. The match is to be resumed.`;
+    case "abandoned":
+      return `Stopped${stop ? ` at ${stop}` : " early"}${sc ? ` with the score ${sc}` : ""} and not completed.`;
+    case "cancelled":
+      return "This match will not be played.";
+    case "awarded":
+      return "The result was awarded by the organisers.";
+    default:
+      return "";
+  }
+}
+
+/** "James Otieno 12', 45' · Mary Achieng 30'" (a brace shows once, with both minutes). */
+export function formatScorers(scorers) {
+  if (!scorers || scorers.length === 0) return "";
+  const byPlayer = new Map();
+  scorers.forEach((s) => {
+    const key = `${s.team}|${s.player_name}`;
+    if (!byPlayer.has(key)) byPlayer.set(key, { name: s.player_name, minutes: [] });
+    if (s.minute != null) byPlayer.get(key).minutes.push(s.minute);
+  });
+  return Array.from(byPlayer.values())
+    .map((p) => (p.minutes.length ? `${p.name} ${p.minutes.sort((a, b) => a - b).map((m) => `${m}'`).join(", ")}` : p.name))
+    .join(" · ");
+}
+
+/** NS / LIVE / FT, the way the old cards worked it out: a notice (other than "awarded") means no live state or score. */
+function stateOf(m) {
+  const info = m.status_info;
+  if (info && info.status !== "awarded") return "NS";
+  return m.state || (m.home_score != null ? "FT" : "NS");
+}
+
+/** The score to show, if any: [home, away] or null. */
+function scoreOf(m, state) {
+  const info = m.status_info;
+  if (info && (info.status === "suspended" || info.status === "abandoned") && info.home_score != null && info.away_score != null) {
+    return [info.home_score, info.away_score];
+  }
+  if ((state === "FT" || state === "LIVE") && m.home_score != null && m.away_score != null) return [m.home_score, m.away_score];
+  return null;
+}
+
+function sortMatches(matches, newestFirst) {
+  return [...matches].sort((a, b) => {
+    const da = parseKhuDate(a.date);
+    const db = parseKhuDate(b.date);
+    if (!da && !db) return 0;
+    if (!da) return 1; // undated last
+    if (!db) return -1;
+    if (da - db !== 0) return newestFirst ? db - da : da - db;
+    return String(a.league || "").localeCompare(String(b.league || "")); // same time: keep a league together
+  });
+}
+
+/** [{ day, date, leagues: [{ code, name, matches }] }] in list order. */
+export function groupMatches(matches, newestFirst = false) {
+  const days = [];
+  for (const m of sortMatches(matches, newestFirst)) {
+    const d = parseKhuDate(m.date);
+    const key = d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : "tbc";
+    let day = days[days.length - 1];
+    if (!day || day.key !== key) {
+      day = { key, date: d, leagues: [] };
+      days.push(day);
+    }
+    const code = m.league_short || "";
+    let lg = day.leagues.find((l) => l.code === code && l.name === (m.league || ""));
+    if (!lg) {
+      lg = { code, name: m.league || "", matches: [] };
+      day.leagues.push(lg);
+    }
+    lg.matches.push(m);
+  }
+  return days;
+}
+
+function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
+  const info = m.status_info || null;
+  const state = stateOf(m);
+  const score = scoreOf(m, state);
+  const off = info && info.status !== "awarded";
+  const finished = state === "FT" && score && !off;
+  const hw = finished && score[0] > score[1];
+  const aw = finished && score[1] > score[0];
+
+  const canMatch = Boolean(m.match_url && onOpenMatch);
+  const canVersus = !canMatch && Boolean(openVersus && m.home_team && m.away_team);
+  const clickable = canMatch || canVersus;
+  const open = () => {
+    if (canMatch) onOpenMatch(m.match_url);
+    else if (canVersus) openVersus({ a: m.home_team, b: m.away_team, league: m.league_short || "" });
+  };
+
+  let label;
+  let kind;
+  if (off) { label = STATUS_SHORT[info.status] || info.status.toUpperCase().slice(0, 5); kind = "off"; }
+  else if (state === "LIVE") { label = <><span className="mr-dot" aria-hidden="true" />LIVE</>; kind = "live"; }
+  else if (state === "FT") { label = info && info.status === "awarded" ? "AWD" : "FT"; kind = "ft"; }
+  else { label = kickoff(m.date) || "TBC"; kind = "time"; }
+
+  const spoken = [
+    score ? `${m.home_team} ${score[0]}, ${m.away_team} ${score[1]}` : `${m.home_team || "TBD"} against ${m.away_team || "TBD"}`,
+    off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? "live now" : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
+  ].join(", ");
+  const scorers = formatScorers(m.scorers);
+  const fav = (url) => Boolean(url && isFavorite && isFavorite(url));
+
+  return (
+    <div
+      className={`mr-row mr-${kind}${clickable ? " mr-tap" : ""}`}
+      onClick={clickable ? open : undefined}
+      {...(clickable ? {
+        role: "button",
+        tabIndex: 0,
+        "aria-label": `${spoken}. ${canMatch ? "Open match details" : "Open head-to-head"}`,
+        onKeyDown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); open(); } },
+      } : {})}
+    >
+      <div className={`mr-st mr-st-${kind}`}>{label}</div>
+      <div className="mr-teams">
+        <div className={`mr-t${hw ? " w" : ""}${aw ? " l" : ""}`}>
+          <TeamLogo src={m.home_logo_url} name={m.home_team} className="mr-logo" />
+          <span className="mr-n">{m.home_team || "TBD"}</span>
+          {fav(m.home_team_url) && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
+          {score && <b className="mr-s">{score[0]}</b>}
+        </div>
+        <div className={`mr-t${aw ? " w" : ""}${hw ? " l" : ""}`}>
+          <TeamLogo src={m.away_logo_url} name={m.away_team} className="mr-logo" />
+          <span className="mr-n">{m.away_team || "TBD"}</span>
+          {fav(m.away_team_url) && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
+          {score && <b className="mr-s">{score[1]}</b>}
+        </div>
+        {info && (
+          <div className={`mr-note mr-note-${info.status}`}>
+            {statusLine(m)}{info.reason ? ` Reason: ${info.reason}` : ""}{info.note ? ` ${info.note}` : ""}
+          </div>
+        )}
+        {state === "NS" && !off && m.venue && <div className="mr-sub">{m.venue}</div>}
+        {scorers && <div className="mr-sub">Goals: {scorers}</div>}
+      </div>
+    </div>
+  );
+}
+
+const singular = (word) => (word.endsWith("ches") ? word.slice(0, -2) : word.slice(0, -1));
+
+export default function MatchRows({ matches, onOpenMatch, isFavorite, newestFirst = false, unit = "matches" }) {
+  const openVersus = useContext(OpenVersusContext);
+  const days = groupMatches(matches || [], newestFirst);
+  return (
+    <div className="mr">
+      {days.map((day) => {
+        const n = day.leagues.reduce((t, l) => t + l.matches.length, 0);
+        return (
+          <section key={day.key} className="mr-dayblock" aria-label={dayHeading(day.date)}>
+            <div className="mr-day">
+              <h3>{dayHeading(day.date)}</h3>
+              <small>{n} {n === 1 ? singular(unit) : unit}</small>
+            </div>
+            {day.leagues.map((lg) => (
+              <div key={`${lg.code}|${lg.name}`} className="mr-lg">
+                {(lg.code || lg.name) && (
+                  <div className="mr-lgh">
+                    {lg.code && <span className="mr-code">{lg.code}</span>}
+                    {lg.name && <span className="mr-lname">{lg.name}</span>}
+                  </div>
+                )}
+                {lg.matches.map((m, i) => (
+                  <MatchRow key={m.match_key || m.match_url || `${m.home_team}|${m.away_team}|${m.date}|${i}`} m={m}
+                    onOpenMatch={onOpenMatch} openVersus={openVersus} isFavorite={isFavorite} />
+                ))}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
