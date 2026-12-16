@@ -77,7 +77,7 @@ export default function OnboardingPicker({ onComplete }) {
                 );
               })}
               {filtered.length === 0 && (
-                <div style={{ textAlign: "center", padding: "20px", color: "var(--muted)", fontSize: 13 }}>
+                <div style={{ textAlign: "center", padding: "20px", color: "var(--muted)", fontSize: "calc(13 * var(--u))" }}>
                   No teams match "{search}"
                 </div>
               )}

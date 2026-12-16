@@ -110,8 +110,10 @@ function App() {
   useEffect(() => { writeHash({ tab, league: selectedLeague, cups, overlay }); }, [tab, selectedLeague, cups, overlay]);
   useEffect(() => {
     const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setCups(p.cups); setOverlay(p.overlay); };
+    // Back and Forward between screens: some browsers report these as popstate only.
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    window.addEventListener("popstate", onHash);
+    return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onHash); };
   }, []);
   // A league in the address that doesn't exist falls back to the default instead of showing an empty table.
   useEffect(() => {
@@ -340,8 +342,8 @@ function App() {
         </div>
         <div className="loading-wrap" style={{ padding: "64px 24px", textAlign: "center" }}>
           <div className="spinner" />
-          <div style={{ fontSize: 16, fontWeight: 800, marginTop: 6 }}>Getting the latest scores…</div>
-          <div style={{ fontSize: 13, color: "var(--muted)", maxWidth: 300, lineHeight: 1.5 }}>
+          <div style={{ fontSize: "calc(16 * var(--u))", fontWeight: 800, marginTop: 6 }}>Getting the latest scores…</div>
+          <div style={{ fontSize: "calc(13 * var(--u))", color: "var(--muted)", maxWidth: 300, lineHeight: 1.5 }}>
             KHU Live is waking up. The first visit can take up to a minute — it will load by itself.
           </div>
         </div>
@@ -446,7 +448,7 @@ function App() {
           </span>
           {standings?._is_stale && (
             <span style={{
-              marginLeft: "auto", fontSize: 10, fontWeight: 700, color: "var(--amber)",
+              marginLeft: "auto", fontSize: "calc(10 * var(--u))", fontWeight: 700, color: "var(--amber)",
               background: "rgba(240,165,0,0.12)", padding: "2px 8px", borderRadius: 10,
             }}>
               ⏱ STALE DATA
@@ -580,7 +582,7 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
         <ErrorState title="Could not load standings" message={standings.error} />
       ) : standings?.standings?.length > 0 ? (
         <>
-          <div style={{ marginBottom: 10, fontSize: 12, color: "var(--muted)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div style={{ marginBottom: 10, fontSize: "calc(12 * var(--u))", color: "var(--muted)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <span>{standings.league} — {standings.total_teams} teams</span>
             <ShareButton
               label="Share table"
@@ -595,7 +597,7 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
             />
           </div>
           <LeagueTable data={standings.standings} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
-          <div style={{ marginTop: 10, fontSize: 10, color: "var(--muted)" }}>
+          <div style={{ marginTop: 10, fontSize: "calc(10 * var(--u))", color: "var(--muted)" }}>
             Source: kenyahockeyunion.org · Last scraped: {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString() : "unknown"}
           </div>
         </>

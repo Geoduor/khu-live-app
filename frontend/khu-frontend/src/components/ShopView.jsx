@@ -90,6 +90,8 @@ export default function ShopView({ onBack }) {
   const timer = useRef(null);
 
   useEffect(() => { save(CART_KEY, cart); }, [cart]);
+  // Keep the delivery details as they are typed, so closing the page mid-checkout doesn't lose them.
+  useEffect(() => { save(ME_KEY, me); }, [me]);
 
   const loadStores = useCallback(() => {
     setError(false);

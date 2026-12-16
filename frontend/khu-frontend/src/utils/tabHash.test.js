@@ -58,13 +58,41 @@ describe("tabHash", () => {
     ];
     for (const p of places) expect(parseHash(buildHash(p))).toEqual(p);
   });
+  it("Back closes a screen instead of leaving the app, and closing in the app never leaves a stale entry", () => {
+    // A tiny browser history: entries of [state, hash]; back() moves one step and reports the new hash.
+    const stack = [[null, ""]]; let i = 0; const log = [];
+    const win = { location: { hash: "", pathname: "/", search: "" }, history: {
+      get state() { return stack[i][0]; },
+      pushState: (s, t, url) => { stack.splice(i + 1); stack.push([s, url.slice(url.indexOf("#") >= 0 ? url.indexOf("#") : url.length)]); i++; win.location.hash = stack[i][1]; log.push("push"); },
+      replaceState: (s, t, url) => { stack[i] = [s, url.slice(url.indexOf("#") >= 0 ? url.indexOf("#") : url.length)]; win.location.hash = stack[i][1]; log.push("replace"); },
+      back: () => { if (i > 0) i--; win.location.hash = stack[i][1]; log.push("back"); },
+    } };
+    const team = { type: "team", url: "https://kenyahockeyunion.org/teams/x?id=3", name: "Butali Warriors", league: "premier_league_men" };
+    writeHash(P("results"), win);                       // Home -> Results: Back returns Home
+    expect(log).toEqual(["push"]);
+    writeHash(P("fixtures"), win);                      // Results -> Fixtures: same level, no new entry
+    expect(log).toEqual(["push", "replace"]);
+    writeHash(P("fixtures", { overlay: team }), win);   // open a team page
+    expect(stack.length).toBe(3);
+    win.history.back();                                 // the phone's Back button closes it...
+    expect(parseHash(win.location.hash)).toEqual(P("fixtures"));
+    writeHash(P("fixtures"), win);                      // ...and the app following along writes nothing
+    expect(log.slice(-1)).toEqual(["back"]);
+    writeHash(P("fixtures", { overlay: team }), win);   // open it again, then close it with the app's own button
+    writeHash(P("fixtures"), win);
+    expect(log.slice(-1)).toEqual(["back"]);            // steps back rather than adding an entry
+    expect(i).toBe(1);
+    writeHash(P("home"), win);                          // tapping Home steps back to the first entry
+    expect(i).toBe(0);
+    expect(win.location.hash).toBe("");
+  });
   it("writeHash replaces (no history spam), keeps path and query, and skips no-op writes", () => {
     const calls = [];
-    const win = { location: { hash: "", pathname: "/", search: "?a=1" }, history: { state: null, replaceState: (s, t, url) => { calls.push(url); win.location.hash = url.slice(url.indexOf("#") >= 0 ? url.indexOf("#") : url.length); } } };
-    writeHash(P("results"), win);
-    writeHash(P("results"), win);
+    const win = { location: { hash: "#/results", pathname: "/", search: "?a=1" }, history: { state: null, replaceState: (s, t, url) => { calls.push(url); win.location.hash = url.slice(url.indexOf("#") >= 0 ? url.indexOf("#") : url.length); } } };
+    writeHash(P("fixtures"), win);
+    writeHash(P("fixtures"), win);
     writeHash(P("home"), win);
-    expect(calls).toEqual(["/?a=1#/results", "/?a=1"]);
+    expect(calls).toEqual(["/?a=1#/fixtures", "/?a=1"]);
   });
   it("never throws without a window", () => {
     expect(readInitial(null)).toEqual(P("home"));
