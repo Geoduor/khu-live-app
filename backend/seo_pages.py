@@ -26,6 +26,8 @@ import re
 from datetime import datetime, timedelta, timezone
 
 SITE = "https://khulive.co.ke"
+# Who writes these pages, for the byline and for search and AI tools (schema.org author/publisher).
+ORG = {"@type": "Organization", "name": "KHU Live", "url": SITE + "/about.html", "logo": SITE + "/icon-512.png"}
 EAT = timezone(timedelta(hours=3))
 
 _slug_re = re.compile(r"[^a-z0-9]+")
@@ -91,7 +93,7 @@ a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
 .brand img{width:32px;height:32px}.brand small{display:block;font-size:10px;font-weight:700;letter-spacing:.08em;opacity:.65;text-transform:uppercase}
 .bar-cta{background:var(--red);color:#fff;font-weight:800;font-size:13px;padding:8px 14px;border-radius:999px}
 .stripe{height:4px;background:linear-gradient(90deg,#111 0 25%,var(--red) 25% 50%,#fff 50% 75%,var(--green) 75%)}
-.hero{background:radial-gradient(120% 140% at 100% 0,#7a1016 0,#2a0f10 45%,#120b0a 100%);color:#fff;padding:22px 0 26px}
+.hero{background:#2E0F13;color:#fff;padding:22px 0 26px}
 .crumbs{font-size:12.5px;opacity:.7;margin-bottom:10px}.crumbs a{text-decoration:underline;text-underline-offset:2px}
 .kicker{display:inline-block;font-size:11.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);
   background:rgba(224,165,38,.12);border:1px solid rgba(224,165,38,.35);padding:4px 10px;border-radius:999px;margin:0 0 10px}
@@ -104,7 +106,8 @@ h1{font-size:clamp(26px,6.4vw,40px);line-height:1.08;letter-spacing:-.02em;font-
 main{padding:8px 0 10px}
 h2{font-size:22px;letter-spacing:-.01em;font-weight:900;margin:34px 0 12px}h3{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px;font-weight:800}
 p{margin:0 0 12px}.lead{color:var(--muted)}
-.hero .updated{color:rgba(255,255,255,.6);font-size:13px;margin:10px 0 0}
+.hero .updated{color:rgba(255,255,255,.6);font-size:13px;margin:10px 0 0}.hero .updated a{color:inherit}
+.answer{margin:-4px 0 14px;font-size:16px}
 .faq{margin:0 0 18px}.faq dt{font-weight:700;margin-top:10px}.faq dd{margin:2px 0 0;color:var(--muted)}
 .spot{margin:-14px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 16px 16px;box-shadow:0 10px 30px rgba(0,0,0,.08);position:relative;z-index:1}
 .spot-k{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--red);margin-bottom:10px}
@@ -132,7 +135,7 @@ img.lg-logo,.ini{width:22px;height:22px;border-radius:6px;object-fit:contain;bac
 table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14px}
 th,td{padding:9px 6px;text-align:center;border-bottom:1px solid var(--line)}th{font-size:11px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.06em;background:var(--soft)}
 tr:last-child td{border-bottom:0}td.t,th.t{text-align:left}td.t a{font-weight:700}.tn{display:flex;align-items:center;gap:9px}.tn img,.tn .ini{flex:0 0 22px}
-td.pts{font-weight:900}tr.lead1 td{background:linear-gradient(90deg,rgba(224,165,38,.16),transparent 70%)}tr.lead1 td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
+td.pts{font-weight:900}tr.lead1 td{background:rgba(224,165,38,.12)}tr.lead1 td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
 .pos{display:inline-block;min-width:22px;font-weight:800;color:var(--muted)}tr.lead1 .pos{color:var(--ink)}
 .rl{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .rl a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-weight:800;line-height:1.3}
@@ -155,15 +158,19 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
         {"@type": "ListItem", "position": i + 1, "name": name, "item": SITE + href}
         for i, (name, href) in enumerate(crumbs)]}
     graph = [crumb_ld] + (jsonld or [])
-    # AI answer tools quote pages that say plainly when their facts were true and answer questions directly.
+    # AI answer tools quote pages that say plainly who wrote them, when their facts were true, and answer questions directly.
     upd = _as_eat(updated)
-    if upd:
-        graph.append({"@type": "WebPage", "url": url, "name": title, "dateModified": upd.isoformat(timespec="minutes")})
+    if not noindex:
+        web = {"@type": "WebPage", "url": url, "name": title, "description": description, "inLanguage": "en-KE",
+               "isPartOf": {"@type": "WebSite", "name": "KHU Live", "url": SITE + "/"}, "author": ORG, "publisher": ORG}
+        if upd:
+            web["dateModified"] = upd.isoformat(timespec="minutes")
+        graph.append(web)
     if faq:
         graph.append(faq_ld(faq))
         body = body + faq_html(faq)
-    upd_html = (f'<p class="updated">Updated <time datetime="{upd.isoformat(timespec="minutes")}">{e(_nice_when(upd))}</time> (Kenya time)</p>'
-                if upd else "")
+    stamp = (f' · Updated <time datetime="{upd.isoformat(timespec="minutes")}">{e(_nice_when(upd))}</time> (Kenya time)' if upd else "")
+    upd_html = "" if noindex else f'<p class="updated">By <a href="/about.html">KHU Live</a>{stamp}</p>'
     crumb_html = " › ".join(
         (f'<a href="{e(href)}">{e(name)}</a>' if i < len(crumbs) - 1 else e(name))
         for i, (name, href) in enumerate(crumbs))
@@ -222,6 +229,11 @@ def _as_eat(dt):
 def _nice_when(dt) -> str:
     h = dt.hour % 12 or 12
     return f"{dt.day} {dt.strftime('%b %Y')}, {h}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+
+def qa(question: str, answer: str, inner: str = "") -> str:
+    """A section that opens with the question people ask (and type into AI tools), answered in one sentence, then the detail."""
+    return f'<h2>{e(question)}</h2><p class="answer">{e(answer)}</p>{inner}'
 
 
 def faq_html(qas: list) -> str:
