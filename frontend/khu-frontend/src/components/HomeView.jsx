@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { TrophyIcon } from "./Icons";
 import TeamLogo from "./TeamLogo";
 import SponsorSlot from "./SponsorSlot";
 import { shortHeadline } from "./RoundupLink";
@@ -348,7 +349,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
             })}
             {allLeagues && nationals.length > 0 && (
               <button className="hm-league" onClick={onOpenBracket}>
-                <span className="hm-badge hm-badge-gold">🏆</span>
+                <span className="hm-badge hm-badge-gold"><TrophyIcon size={13} /></span>
                 <span className="hm-league-txt"><span className="hm-league-name">National League playoff bracket</span></span>
               </button>
             )}

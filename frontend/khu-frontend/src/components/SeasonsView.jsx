@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { TrophyIcon } from "./Icons";
 import { getHonours, getSeason, getMatchHistory, peekHonours } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
@@ -56,7 +57,7 @@ export default function SeasonsView() {
               {s.champions.map((c) => (
                 <li key={c.short + c.league}>
                   <span className="champ-league">{c.league}</span>
-                  <span className="champ-team">🏆 {c.champion}</span>
+                  <span className="champ-team"><TrophyIcon size={14} className="champ-ic" />{c.champion}</span>
                 </li>
               ))}
             </ul>

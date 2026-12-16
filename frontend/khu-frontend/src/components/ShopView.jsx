@@ -4,6 +4,7 @@ import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import HumanCheck, { humanCheckOn } from "./HumanCheck";
 import { newAttemptId } from "../utils/checkoutAttempt";
+import { BagIcon } from "./HeaderIcons";
 
 const kes = (n) => `KES ${Number(n || 0).toLocaleString("en-KE")}`;
 const CART_KEY = "khu_cart";
@@ -36,7 +37,7 @@ function ProductCard({ p, qtyInCart, onAdd }) {
   return (
     <div className="shop-product">
       <button className="shop-product-main" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {images.length ? <img className="shop-product-img" src={shopImageUrl(images[0])} alt={p.name} loading="lazy" /> : <div className="shop-product-img shop-product-noimg" aria-hidden="true">🏑</div>}
+        {images.length ? <img className="shop-product-img" src={shopImageUrl(images[0])} alt={p.name} loading="lazy" /> : <div className="shop-product-img shop-product-noimg" aria-hidden="true"><BagIcon /></div>}
         <div className="shop-product-info">
           {p.brand && <div className="shop-brand">{p.brand}</div>}
           <div className="shop-product-name">{p.name}</div>
@@ -199,7 +200,7 @@ export default function ShopView({ onBack }) {
       <div className="shop-top-right">
         {myOrders.length > 0 && screen !== "orders" && <button className="shop-link" onClick={openOrders}>My orders</button>}
         {lineCount > 0 && screen !== "bag" && screen !== "checkout" && screen !== "pay" && (
-          <button className="shop-bag-btn" onClick={() => setScreen("bag")}>🛍 {lineCount} · {kes(subtotal)}</button>
+          <button className="shop-bag-btn" onClick={() => setScreen("bag")} aria-label={`Bag: ${lineCount} items, ${kes(subtotal)}`}><BagIcon /> {lineCount} · {kes(subtotal)}</button>
         )}
       </div>
     </div>

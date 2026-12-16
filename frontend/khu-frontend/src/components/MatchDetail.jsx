@@ -9,7 +9,7 @@ import ShareButton from "./ShareButton";
 import { teamLogoUrl } from "../api";
 import { renderMatchCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 
-const CARD_ICON = { green: "🟩", yellow: "🟨", red: "🟥" };
+const CARD_NAME = { green: "Green card", yellow: "Yellow card", red: "Red card" };
 
 const CalIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -51,7 +51,8 @@ function buildEvents(scorers, cards) {
 function EventRow({ e }) {
   const label = (
     <span className="md-ev-text">
-      <span className="md-ev-icon">{e.kind === "goal" ? "⚽" : CARD_ICON[e.kind] || "🟨"}</span>
+      <span className="md-ev-icon" aria-hidden="true"><i className={e.kind === "goal" ? "md-ball" : `md-cardmark md-cardmark-${CARD_NAME[e.kind] ? e.kind : "yellow"}`} /></span>
+      <span className="sr-only">{e.kind === "goal" ? "Goal" : CARD_NAME[e.kind] || "Card"}: </span>
       {e.player}
       {e.minute != null && <span className="md-ev-min"> {e.minute}'</span>}
     </span>

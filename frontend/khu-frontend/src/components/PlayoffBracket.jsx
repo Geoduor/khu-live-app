@@ -64,7 +64,7 @@ export default function PlayoffBracket({ onBack, onOpenTeam }) {
       <button className="back-btn" onClick={onBack}>← Back</button>
 
       <div className="sec-head">
-        <span className="sec-title">🏆 NLM Playoff Bracket</span>
+        <span className="sec-title">NLM Playoff Bracket</span>
       </div>
 
       {loading ? (
@@ -103,7 +103,7 @@ export default function PlayoffBracket({ onBack, onOpenTeam }) {
           </div>
 
           <div className="bracket-round bracket-round-final">
-            <div className="bracket-round-label">🏆 Final</div>
+            <div className="bracket-round-label">Final</div>
             <div className="bracket-round-matches">
               <BracketMatchup match={data.final} onOpenTeam={onOpenTeam} />
             </div>

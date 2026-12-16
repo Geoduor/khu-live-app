@@ -38,7 +38,7 @@
     e.preventDefault();
     deferred = e;
     $("installBtn").hidden = false;
-    $("installBtn").textContent = "📲 Install KHU Live";
+    $("installBtn").textContent = "Install KHU Live";
   });
   $("installBtn").addEventListener("click", function () {
     if (!deferred) return;

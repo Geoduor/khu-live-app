@@ -531,6 +531,57 @@
     $('cardsList').replaceChildren();
   }
 
+  // ───────── result draft ─────────
+  // A half-typed result survives this tab being reloaded (phones often do that when you switch apps) and a session
+  // that ends mid-entry. Kept for this tab only, like the login, and cleared once the result is added.
+  const DRAFT_KEY = 'khu_agent_result_draft';
+  function saveDraft() {
+    try {
+      const rows = (id, cls) => Array.from($(id).querySelectorAll('.dyn-row')).map((r) => cls.map((c) => (r.querySelector(c) || {}).value || ''));
+      const d = {
+        league: $('league').value, home: $('homeTeam').value, away: $('awayTeam').value, hs: $('homeScore').value, as: $('awayScore').value,
+        date: $('matchDate').value, time: $('matchTime').value, venue: $('venue').value,
+        scorers: rows('scorersList', ['.team-side-select', '.scorer-name', '.scorer-minute']),
+        cards: rows('cardsList', ['.team-side-select', '.card-name', '.card-type-select', '.card-minute']),
+      };
+      const empty = !d.home && !d.away && !d.hs && !d.as && !d.venue && !d.scorers.length && !d.cards.length;
+      if (empty) sessionStorage.removeItem(DRAFT_KEY); else sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+    } catch (e) { /* private mode: no draft */ }
+  }
+  function clearDraft() { try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ } }
+  // Fills the team lists, then puts back any draft. Every value goes back in as a plain form value, never as HTML.
+  async function loadResultForm() {
+    let d = null;
+    try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { d = null; }
+    if (!d || typeof d !== 'object' || Array.isArray(d)) d = null;
+    const str = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+    const has = (sel, v) => Array.from(sel.options).some((o) => o.value === v);
+    if (d && has($('league'), d.league)) $('league').value = d.league;
+    await populateTeamDropdowns();
+    if (!d) return;
+    if (has($('homeTeam'), str(d.home))) $('homeTeam').value = str(d.home);
+    if (has($('awayTeam'), str(d.away))) $('awayTeam').value = str(d.away);
+    $('homeScore').value = str(d.hs); $('awayScore').value = str(d.as);
+    $('matchDate').value = str(d.date); $('matchTime').value = str(d.time); $('venue').value = str(d.venue);
+    clearScorersAndCards();
+    (Array.isArray(d.scorers) ? d.scorers : []).slice(0, 30).forEach((r) => {
+      if (!Array.isArray(r)) return;
+      addScorerRow(); const row = $('scorersList').lastElementChild;
+      row.querySelector('.team-side-select').value = r[0] === 'away' ? 'away' : 'home';
+      row.querySelector('.scorer-name').value = str(r[1]); row.querySelector('.scorer-minute').value = str(r[2]);
+    });
+    (Array.isArray(d.cards) ? d.cards : []).slice(0, 30).forEach((r) => {
+      if (!Array.isArray(r)) return;
+      addCardRow(); const row = $('cardsList').lastElementChild;
+      row.querySelector('.team-side-select').value = r[0] === 'away' ? 'away' : 'home';
+      row.querySelector('.card-name').value = str(r[1]);
+      row.querySelector('.card-type-select').value = ['green', 'yellow', 'red'].includes(r[2]) ? r[2] : 'green';
+      row.querySelector('.card-minute').value = str(r[3]);
+    });
+    updateTeamLabels();
+    toast('Your unsaved result is back where you left it.');
+  }
+
   // ───────── login / session ─────────
   function showScreen() {
     if (agentToken()) {
@@ -544,7 +595,7 @@
       let tab = 'tour';
       try { tab = sessionStorage.getItem('khu_agent_tab') || 'tour'; } catch (e) { /* ignore */ }
       showTab(tab);
-      populateTeamDropdowns();
+      loadResultForm();
       loadTournamentList();
       loadResults();
     } else {
@@ -659,6 +710,7 @@
       msg.className = 'msg success';
       ['homeTeam', 'awayTeam', 'homeScore', 'awayScore', 'venue'].forEach((id) => $(id).value = '');
       clearScorersAndCards();
+      clearDraft();
       loadResults();
     } catch (e) {
       msg.textContent = e.message;
@@ -838,6 +890,8 @@
   $('homeTeam').addEventListener('change', updateTeamLabels);
   $('awayTeam').addEventListener('change', updateTeamLabels);
   $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+  ['input', 'change'].forEach((ev) => $('panel-league').addEventListener(ev, saveDraft));
+  $('panel-league').addEventListener('click', () => setTimeout(saveDraft, 0)); // adding or removing a scorer/card row
 
   showScreen();
   const MS_HEADERS = () => ({ 'Content-Type': 'application/json', 'x-agent-token': agentToken() });
