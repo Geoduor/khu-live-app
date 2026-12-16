@@ -1801,3 +1801,17 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 @media (prefers-reduced-motion: reduce){
   :where(button:active, [role="button"]:active){ transform:none; }
 }
+
+/* Top bar: one line, always (icon buttons; the wordmark never wraps) */
+.header-inner{ gap:8px; }
+.logo{ min-width:0; }
+.logo-khu,.logo-disclaimer{ white-space:nowrap; }
+.header-right{ flex:none; gap:6px; }
+.hdr-icon{ width:40px; min-width:40px; height:40px; padding:0; display:inline-flex; align-items:center; justify-content:center; color:var(--white); text-decoration:none; }
+.hdr-icon:hover{ transform:none; }
+.bell-btn.hdr-icon{ color:var(--red); }
+.bell-btn.hdr-icon.bell-active{ color:#b07800; }
+:root[data-theme="dark"] .bell-btn.hdr-icon.bell-active{ color:#f2b84b; }
+.hdr-icon:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+@media (max-width:374px){ .header-inner{ padding:10px 12px; } .header-right{ gap:4px; } .hdr-icon{ width:36px; min-width:36px; height:36px; } .logo{ gap:8px; } }
+@media (max-width:340px){ .logo-disclaimer{ display:none; } .logo-shield-img{ width:32px; height:32px; } }

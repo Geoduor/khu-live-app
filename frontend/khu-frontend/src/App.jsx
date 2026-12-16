@@ -33,6 +33,7 @@ import { VersusView } from "./components/HeadToHead";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
 import HomeView from "./components/HomeView";
+import { BagIcon, InstallIcon, MoonIcon, SunIcon, BellIcon } from "./components/HeaderIcons";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
 import { isFestive } from "./utils/festive";
 import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
@@ -391,33 +392,34 @@ function App() {
             </div>
           </div>
           <div className="header-right">
+            {/* Icon buttons, so the bar always fits on one line (with words it overflowed and covered the page). */}
             {shopOpen && (
-              <button className="theme-toggle-btn get-app-btn" onClick={() => setOverlay({ type: "shop" })} title="Shop hockey gear">
-                <span aria-hidden="true">🛍</span> Shop
+              <button className="theme-toggle-btn hdr-icon" onClick={() => setOverlay({ type: "shop" })} title="Shop hockey gear" aria-label="Shop hockey gear">
+                <BagIcon />
               </button>
             )}
             {!installState.alreadyInstalled && (
-              <a className="theme-toggle-btn get-app-btn" href="/install.html" title="Install the app on your phone">
-                <span aria-hidden="true">📲</span> Get app
+              <a className="theme-toggle-btn hdr-icon" href="/install.html" title="Get the app on your phone" aria-label="Get the app on your phone">
+                <InstallIcon />
               </a>
             )}
             <button
-              className="theme-toggle-btn"
+              className="theme-toggle-btn hdr-icon"
               onClick={toggleTheme}
               title={isDark ? "Switch to light mode" : "Switch to dark mode"}
               aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
             >
-              {isDark ? "☀️" : "🌙"}
+              {isDark ? <SunIcon /> : <MoonIcon />}
             </button>
             {pushSupported && (
               <button
-                className={`bell-btn ${isSubscribed ? "bell-active" : ""}`}
+                className={`bell-btn hdr-icon ${isSubscribed ? "bell-active" : ""}`}
                 onClick={handleBellClick}
                 disabled={pushLoading}
                 title={isSubscribed ? "Live match alerts ON" : "Get notified when matches go live"}
                 aria-label={isSubscribed ? "Live match alerts are on" : "Turn on live match alerts"}
               >
-                {isSubscribed ? "🔔" : "🔕"}
+                <BellIcon off={!isSubscribed} />
               </button>
             )}
           </div>
