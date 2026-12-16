@@ -111,12 +111,36 @@ export function readInitial(win = typeof window !== "undefined" ? window : null)
   try { return parseHash(win && win.location ? win.location.hash : ""); } catch (e) { return parseHash(""); }
 }
 
-/** Update the address bar without adding history entries or reloading. */
+// Does going from one address to the next open a new screen the phone's Back button should close?
+// Opening a team, match, player, shop, bracket or head-to-head does, and so does leaving Home for
+// another tab (so Back from any tab returns Home, like a native app). Moving between the other tabs,
+// or changing a league or a Cups view, just updates the address.
+function opensScreen(from, to) {
+  if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
+  return from.tab === "home" && !from.overlay && to.tab !== "home" && !to.overlay;
+}
+
+/**
+ * Update the address bar without reloading. A new screen gets its own history entry, so the
+ * phone's Back button closes it instead of leaving the app; closing that screen in the app steps
+ * back over the same entry, so Back never reopens what was just closed. Anything else replaces.
+ */
 export function writeHash(place, win = typeof window !== "undefined" ? window : null) {
   try {
     if (!win || !win.history || !win.location) return;
     const next = buildHash(place);
-    if ((win.location.hash || "") === next) return;
-    win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + next);
+    const cur = win.location.hash || "";
+    if (cur === next) return;
+    const st = win.history.state;
+    const url = win.location.pathname + win.location.search + next;
+    if (st && typeof st.khuFrom === "string" && st.khuFrom === next && typeof win.history.back === "function") {
+      win.history.back();
+      return;
+    }
+    if (typeof win.history.pushState === "function" && opensScreen(parseHash(cur), parseHash(next))) {
+      win.history.pushState({ khuFrom: cur }, "", url);
+    } else {
+      win.history.replaceState(st, "", url);
+    }
   } catch (e) { /* never let this break the app */ }
 }
