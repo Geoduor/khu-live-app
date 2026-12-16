@@ -1770,3 +1770,7 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 .th-row:focus-visible, .th-season-h:focus-visible, .h2h-more:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce){ .th-chev{ transition:none; } }
 .th-total .tp-stats{ grid-template-columns:repeat(6, minmax(0, 1fr)); }
+.hl-nav{ display:flex; align-items:center; justify-content:center; gap:14px; }
+.hl-count{ font-size:12.5px; font-weight:800; color:var(--muted); font-variant-numeric:tabular-nums; min-width:54px; text-align:center; }
+.hl-arrow{ width:36px; height:36px; border-radius:50%; border:1px solid var(--border); background:var(--surface); color:var(--white); font-size:20px; line-height:1; cursor:pointer; display:grid; place-items:center; padding:0 0 2px; }
+.hl-arrow:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }

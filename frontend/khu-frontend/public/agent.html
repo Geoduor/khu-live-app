@@ -409,8 +409,24 @@
     ? "http://localhost:8000"
     : ((window.KHU_EDGE && window.KHU_EDGE.apiBase) || "https://khu-backend.onrender.com");
   function apiBase() { return API_BASE; }
-  function agentToken() { return localStorage.getItem('khu_agent_token') || ''; }
-  function displayName() { return localStorage.getItem('khu_agent_display_name') || ''; }
+  // The login lives in THIS TAB only (sessionStorage) and ends when the tab is closed. It used to sit in the browser's
+  // permanent storage for 30 days, on the same site where Google's ad and analytics scripts run after a visitor
+  // accepts cookies: any script running on the site can read that storage.
+  const store = {
+    get(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* private mode: stays logged out */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+  (function forgetOldPermanentLogin() {
+    // A login saved the old way: end it on the server and wipe it from permanent storage (log in again once).
+    let old = '';
+    try { old = localStorage.getItem('khu_agent_token') || ''; localStorage.removeItem('khu_agent_token'); localStorage.removeItem('khu_agent_display_name'); } catch (e) { /* ignore */ }
+    if (old) {
+      try { fetch(`${API_BASE}/api/agent/logout`, { method: 'POST', headers: { 'x-agent-token': old }, keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
+    }
+  })();
+  function agentToken() { return store.get('khu_agent_token'); }
+  function displayName() { return store.get('khu_agent_display_name'); }
 
   // ───────── tabs ─────────
   function showTab(name) {
@@ -561,8 +577,8 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Login failed.');
-      localStorage.setItem('khu_agent_token', data.token);
-      localStorage.setItem('khu_agent_display_name', data.display_name);
+      store.set('khu_agent_token', data.token);
+      store.set('khu_agent_display_name', data.display_name);
       showScreen();
     } catch (e) {
       tsLogin.reset();
@@ -577,12 +593,12 @@
   function logout() {
     // Ask the server to end the session too, so a token copied from a shared phone stops working at once.
     // Best effort: logging out on this device never waits for (or fails because of) the network.
-    const oldToken = localStorage.getItem('khu_agent_token');
+    const oldToken = store.get('khu_agent_token');
     if (oldToken) {
       try { fetch(`${apiBase()}/api/agent/logout`, { method: 'POST', headers: { 'x-agent-token': oldToken }, keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
     }
-    localStorage.removeItem('khu_agent_token');
-    localStorage.removeItem('khu_agent_display_name');
+    store.del('khu_agent_token');
+    store.del('khu_agent_display_name');
     showScreen();
   }
 

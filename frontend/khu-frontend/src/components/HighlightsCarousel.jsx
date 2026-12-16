@@ -4,6 +4,7 @@ import { ytThumbUrl } from "../api";
 const VID = /^[A-Za-z0-9_-]{11}$/;
 const AUTO_MS = 6000;      // time on each video before moving on
 const RESUME_MS = 12000;   // after the viewer swipes or taps, wait this long before moving on again
+const MAX_DOTS = 8;        // more cards than this: a "3 / 24" counter with arrows instead of dots
 
 /** The YouTube player in a pop-up (privacy-enhanced youtube-nocookie, loads only when opened). */
 export function VideoModal({ video, onClose }) {
@@ -106,12 +107,19 @@ export default function HighlightsCarousel({ videos, lead = null }) {
           </div>
         ))}
       </div>
-      {count > 1 && (
+      {count > 1 && count <= MAX_DOTS && (
         <div className="hl-dots" role="tablist" aria-label="Choose a video">
           {Array.from({ length: count }, (_, i) => (
             <button key={i} role="tab" aria-selected={i === index} aria-label={`Show item ${i + 1}`}
               className={i === index ? "on" : ""} onClick={() => { hold(); go(i); }} />
           ))}
+        </div>
+      )}
+      {count > MAX_DOTS && (
+        <div className="hl-nav">
+          <button type="button" className="hl-arrow" aria-label="Previous video" onClick={() => { hold(); go(index - 1); }}>‹</button>
+          <span className="hl-count" aria-live="polite">{index + 1} / {count}</span>
+          <button type="button" className="hl-arrow" aria-label="Next video" onClick={() => { hold(); go(index + 1); }}>›</button>
         </div>
       )}
       {playing && <VideoModal video={playing} onClose={() => { setPlaying(null); hold(); }} />}

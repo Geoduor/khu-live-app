@@ -60,4 +60,14 @@ describe("HighlightsCarousel", () => {
     const { container } = render(<HighlightsCarousel videos={[]} />);
     expect(container.innerHTML).toBe("");
   });
+  it("with many videos, shows a counter and arrows instead of a long row of dots", () => {
+    const many = Array.from({ length: 24 }, (_, i) => ({ youtube_id: `vid${String(i).padStart(8, "0")}`, title: `Kenya game ${i}` }));
+    render(<HighlightsCarousel videos={many} />);
+    expect(screen.queryAllByRole("tab").length).toBe(0);
+    expect(screen.getByText("1 / 24")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Previous video"));
+    expect(screen.getByText("24 / 24")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Next video"));
+    expect(screen.getByText("1 / 24")).toBeTruthy();
+  });
 });

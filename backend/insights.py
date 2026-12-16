@@ -309,11 +309,17 @@ def import_all(data: dict) -> dict:
                     continue
                 if conn.execute("SELECT 1 FROM sponsors WHERE id = ?", (str(r["id"])[:20],)).fetchone():
                     continue
+                # The logo from a backup gets the same check as an upload (real PNG/JPEG/WebP bytes, size cap);
+                # anything else is dropped rather than served under a made-up type.
+                try:
+                    logo_mime, logo_b64 = decode_logo(f"data:image/x;base64,{r.get('logo_b64') or ''}") if r.get("logo_b64") else ("", "")
+                except ValueError:
+                    logo_mime, logo_b64 = "", ""
                 now = datetime.now().isoformat()
                 conn.execute("""INSERT INTO sponsors (id, name, tagline, link_url, logo_mime, logo_b64, active, start_date, end_date,
                                 created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                              (str(r["id"])[:20], str(r["name"])[:80], str(r.get("tagline", ""))[:120], r["link_url"],
-                              str(r.get("logo_mime", ""))[:30], str(r.get("logo_b64", "")), 1 if r.get("active") else 0,
+                              logo_mime, logo_b64, 1 if r.get("active") else 0,
                               str(r.get("start_date", ""))[:10], str(r.get("end_date", ""))[:10],
                               str(r.get("created_at") or now), now))
                 done["sponsors"] += 1
