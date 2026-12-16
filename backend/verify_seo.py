@@ -107,8 +107,15 @@ check("league page: quick answers in the page and as FAQPage", '<h2>Quick answer
 check("league page: latest result and next match answered in one sentence",
       "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026, 15:00 at City Park." in t
       and "Kenya Police v Butali Warriors on Sun 20 Dec 2099, 14:00 at City Park." in t)
-check("league page: says when the facts were read", 'class="updated">Updated <time datetime="2026-12-13T10:00+03:00">13 Dec 2026, 10:00 AM</time>' in t
-      and any(g["@type"] == "WebPage" and g.get("dateModified") == "2026-12-13T10:00+03:00" for g in ld["@graph"]))
+# The scrape stamp is server-local time (UTC on Render); the page must show it as Kenya time.
+from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+read_at = _dt.fromisoformat("2026-12-13T10:00:00").astimezone(_tz(_td(hours=3)))
+nice = f"{read_at.day} {read_at.strftime('%b %Y')}, {read_at.hour % 12 or 12}:{read_at.minute:02d} {'AM' if read_at.hour < 12 else 'PM'}"
+check("league page: says when the facts were read, in Kenya time", f'class="updated">Updated <time datetime="{read_at.isoformat(timespec="minutes")}">{nice}</time>' in t
+      and any(g["@type"] == "WebPage" and g.get("dateModified") == read_at.isoformat(timespec="minutes") for g in ld["@graph"]))
+check("a UTC server's 10:00 scrape reads as 1:00 PM Kenya time",
+      main._seo.page(path="/x", title="t", description="d", h1="h", crumbs=[("a", "/")], body="",
+                     updated=_dt(2026, 12, 13, 10, 0, tzinfo=_tz.utc)).count("13 Dec 2026, 1:00 PM") == 1)
 t = c.get("/api/seo/teams/butali-warriors").text
 check("team page: position, last result and next match as quick answers",
       "What position are Butali Warriors in the Premier League Men?" in t and "What was Butali Warriors&#x27;s last result?" in t
@@ -118,7 +125,7 @@ r = c.get("/api/seo/llms.txt")
 x = r.text
 check("llms.txt: plain text summary with leaders and links", r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
       and x.startswith("# KHU Live\n") and "- [Premier League Men](https://khulive.co.ke/leagues/premier-league-men): Butali Warriors lead with 22 points" in x
-      and "not affiliated with or endorsed by the Kenya Hockey Union" in x and "last read on 13 Dec 2026, 10:00 AM" in x)
+      and "not affiliated with or endorsed by the Kenya Hockey Union" in x and f"last read on {nice}" in x)
 check("404 page has no quick answers or update stamp", "Quick answers" not in c.get("/api/seo/teams/nobody").text)
 
 main.cache["standings"] = {}

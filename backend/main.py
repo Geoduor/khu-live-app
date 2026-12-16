@@ -5398,8 +5398,17 @@ def _seo_updated(*league_keys):
     keys = league_keys or tuple(cache["standings"].keys())
     stamps = [(cache["standings"].get(k) or {}).get("_cache_scraped_at") for k in keys]
     stamps.append((cache.get("fixtures_results") or {}).get("_cache_scraped_at"))
-    stamps = [x for x in stamps if isinstance(x, str) and x]
-    return max(stamps) if stamps else None
+    out = []
+    for x in stamps:
+        try:
+            dt = datetime.fromisoformat(x) if isinstance(x, str) and x else None
+        except ValueError:
+            dt = None
+        if dt:
+            # Scrape stamps are written with datetime.now(): the server's own clock, which is UTC on Render.
+            # astimezone() reads a naive value as server-local time, so the page shows real Kenya time.
+            out.append(dt.astimezone(timezone.utc))
+    return max(out) if out else None
 
 
 def _seo_said(m: dict, played: bool) -> str:
