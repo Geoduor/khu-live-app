@@ -4079,6 +4079,8 @@ class ShopOrderIn(BaseModel):
     town: str = Field(max_length=60)
     address: str = Field(max_length=200)
     note: str = Field(default="", max_length=200)
+    # The phone app's name for this one checkout, sent again unchanged if Pay is tapped again after a lost answer.
+    attempt_id: str = Field(default="", max_length=64)
 
 
 class ShopStoreIn(BaseModel):
@@ -4196,9 +4198,14 @@ def shop_create_order(payload: ShopOrderIn, request: Request):
         raise HTTPException(status_code=429, detail="You already have payments waiting. Finish or wait for them to time out first.")
     try:
         order = _shop.create_order(_safe_id(payload.store_id), [i.model_dump() for i in payload.items], payload.customer_name,
-                                   payload.phone, payload.town, payload.address, payload.note)
+                                   payload.phone, payload.town, payload.address, payload.note, attempt_id=payload.attempt_id)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    if order.get("reused"):
+        # The same checkout again: its order already exists (and its M-Pesa request was already sent). Never send a second.
+        waiting = order["status"] == "pending_payment"
+        return {"order_id": order["order_id"], "total": order["total"], "status": order["status"],
+                "message": "Check your phone and enter your M-Pesa PIN to pay." if waiting else "This order is already paid."}
     try:
         res = _mpesa.stk_push(order["phone"], order["total"], order["order_id"], "Order")
         _shop.attach_checkout(order["order_id"], res["checkout_request_id"], res["merchant_request_id"])
@@ -4231,9 +4238,49 @@ def shop_order_status(order_id: str, request: Request, phone: str = ""):
     return order
 
 
+# Seconds to wait before each question to Safaricom about a reported payment. Right after a payment it can still
+# answer "being processed", so it is asked again a little later; after that the every-minute check takes over.
+_MPESA_CONFIRM_WAITS = (0, 4, 10)
+_mpesa_wait = time.sleep  # tests swap this for a no-op
+
+
+def _confirm_mpesa_report(parsed: dict) -> str:
+    """Act on a payment report only once Safaricom itself confirms it. Returns paid / failed / ignored /
+    amount_mismatch, or "unconfirmed" when Safaricom has not decided yet (the every-minute check settles those)."""
+    cid = parsed["checkout_request_id"]
+    for wait in _MPESA_CONFIRM_WAITS:
+        if wait:
+            _mpesa_wait(wait)
+        try:
+            q = _mpesa.stk_query(cid)
+        except Exception as e:  # noqa: BLE001 - Safaricom busy: ask again, or leave it to the minute check
+            logger.info("M-Pesa confirm for %s skipped: %s", cid[:12], type(e).__name__)
+            continue
+        state = q.get("state")
+        if state == "paid":
+            if parsed["ok"]:
+                # Confirmed: keep the report's receipt, and its amount must still match the order.
+                result = _shop.apply_payment_result(cid, True, "", parsed["receipt"], parsed["amount"], require_amount=True)
+            else:
+                result = _shop.apply_payment_result(cid, True, "", q.get("receipt", ""), None)
+        elif state == "failed":
+            if parsed["ok"]:
+                logger.warning("M-Pesa report for %s said paid but Safaricom says it was not", cid[:12])
+            result = _shop.apply_payment_result(cid, False, q.get("reason") or parsed["reason"], "", None)
+        else:
+            continue
+        logger.info("M-Pesa report %s confirmed by Safaricom -> %s", cid[:12], result)
+        return result
+    logger.info("M-Pesa report %s not confirmed yet; the every-minute check will settle it", cid[:12])
+    return "unconfirmed"
+
+
 @app.post("/api/shop/mpesa/callback/{secret}")
-async def shop_mpesa_callback(secret: str, request: Request):
-    """Safaricom reports the payment here. Only the secret URL we gave them is accepted."""
+async def shop_mpesa_callback(secret: str, request: Request, background: BackgroundTasks):
+    """Safaricom reports the payment here. Only the secret URL we gave them is accepted.
+    Safaricom does not sign these reports, so the secret address is all that shows where one came from. A report is
+    therefore never believed on its word: Safaricom is asked about that payment request after we answer (it expects
+    an answer within seconds), and only its own answer marks an order paid or failed."""
     if not _mpesa.callback_secret() or not hmac.compare_digest(secret, _mpesa.callback_secret()):
         raise HTTPException(status_code=404, detail="Not found.")
     try:
@@ -4243,9 +4290,8 @@ async def shop_mpesa_callback(secret: str, request: Request):
         parsed = _mpesa.parse_callback(json.loads(raw))
     except Exception:  # noqa: BLE001
         parsed = None
-    if parsed:
-        result = _shop.apply_payment_result(parsed["checkout_request_id"], parsed["ok"], parsed["reason"], parsed["receipt"], parsed["amount"], require_amount=True)
-        logger.info("M-Pesa callback %s -> %s", parsed["checkout_request_id"][:12], result)
+    if parsed and _mpesa.configured():
+        background.add_task(_confirm_mpesa_report, parsed)
     return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
 
@@ -5411,6 +5457,17 @@ def _seo_updated(*league_keys):
     return max(out) if out else None
 
 
+_SEO_NOT_OFFICIAL = ("No. KHU Live is an unofficial fan app, not affiliated with or endorsed by the Kenya Hockey Union; "
+                     "its results and tables come from the public kenyahockeyunion.org website.")
+
+
+def _seo_refresh_answer(updated) -> str:
+    """How fresh the page is, in one sentence an answer engine can quote."""
+    when = _seo._as_eat(updated)
+    base = f"KHU Live reads results and tables from kenyahockeyunion.org every {REFRESH_INTERVAL_MINUTES} minutes"
+    return f"{base}; this page was last updated {_seo._nice_when(when)} (Kenya time)." if when else base + "."
+
+
 def _seo_said(m: dict, played: bool) -> str:
     """One match as a plain sentence fragment: "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026"."""
     when = _seo._nice_date(_parse_match_date(m.get("date", ""))) or m.get("date", "")
@@ -5444,10 +5501,12 @@ def seo_league(league_slug: str):
         lead += f", ahead of {second.get('team')} on {second.get('points')}."
     else:
         lead += "."
-    body = (f'<h2>Table</h2>{_seo.table_html(rows, team_slugs, SEO_API_BASE)}'
-            f'<h2>Latest results</h2>{_seo_mh(res, team_slugs, True)}'
-            f'<h2>Upcoming fixtures</h2>{_seo_mh(fix, team_slugs, False)}'
-            f'<h2>Other leagues</h2><ul class="links">'
+    latest = f"The latest was {_seo_said(res[0], True)}." if res else f"No {name} results have been recorded yet this season."
+    upcoming = f"Next up: {_seo_said(fix[0], False)}." if fix else f"No {name} matches are scheduled right now."
+    body = (_seo.qa(f"Who is top of the {name} table?", lead, _seo.table_html(rows, team_slugs, SEO_API_BASE))
+            + _seo.qa(f"What are the latest {name} results?", latest, _seo_mh(res, team_slugs, True) if res else "")
+            + _seo.qa(f"When is the next {name} match?", upcoming, _seo_mh(fix, team_slugs, False) if fix else "")
+            + '<h2>Other Kenya hockey leagues</h2><ul class="links">'
             + "".join(f'<li><a href="/leagues/{_seo.league_slug(k)}">{_seo.e(b.get("league") or LEAGUES[k]["name"])}</a></li>'
                       for k, b in _seo_leagues() if k != key) + "</ul>")
     ld = [{"@type": "SportsOrganization", "name": f"{name} {year}", "sport": "Field hockey",
@@ -5465,11 +5524,11 @@ def seo_league(league_slug: str):
         lead=f"{lead} Live standings, latest results and upcoming fixtures.",
         chips=[(len(rows), "teams"), (top.get("points", "–"), f"pts for {top.get('team', 'the leader')}")],
         updated=_seo_updated(key), faq=[
-            (f"Who is top of the {name}?", lead),
-            (f"What was the latest {name} result?",
-             f"{_seo_said(res[0], True)}." if res else f"No {name} results have been recorded yet this season."),
-            (f"When is the next {name} match?",
-             f"{_seo_said(fix[0], False)}." if fix else f"No {name} matches are scheduled right now."),
+            (f"How many teams are in the {name}?",
+             f"{len(rows)} teams this season: " + ", ".join(str(r.get("team", "")) for r in rows[:4] if r.get("team"))
+             + (" and others." if len(rows) > 4 else ".")),
+            (f"How often is the {name} table updated?", _seo_refresh_answer(_seo_updated(key))),
+            ("Is KHU Live the official Kenya Hockey Union website?", _SEO_NOT_OFFICIAL),
         ]))
 
 
@@ -5520,27 +5579,40 @@ def seo_team(team_slug: str):
     from urllib.parse import quote
     app_link = (f"/#/table/{t['key']}?o=team&n={quote(name)}&l={t['key']}"
                 + (f"&u={quote(t['url'], safe='')}" if t["url"] else ""))
-    body = (f'<h2>Latest results</h2>{_seo_mh(res, team_slugs, True)}'
-            f'<h2>Upcoming fixtures</h2>{_seo_mh(fix, team_slugs, False)}'
-            f'<h2>{_seo.e(t["league"])} table</h2>{_seo.table_html(blk.get("standings", []), team_slugs, SEO_API_BASE)}')
+    table = blk.get("standings", []) or []
+    at = next((i for i, row in enumerate(table) if team_loose_key(row.get("team", "")) == me), None)
+    near = [table[i] for i in (at - 1 if at is not None else -1, at + 1 if at is not None else -1) if 0 <= i < len(table)]
+    related = [(f"/leagues/{_seo.league_slug(t['key'])}", f"{t['league']} table, results and fixtures")] + [
+        (f"/teams/{team_slugs[row['team']]}", f"{row['team']} ({_seo.ordinal(row.get('position'))})") for row in near if row.get("team") in team_slugs]
+    body = (_seo.qa(f"How did {name} do in their last match?",
+                    f"{_seo_said(res[0], True)}." if res else f"{name} have no recorded results yet this season.",
+                    _seo_mh(res, team_slugs, True) if res else "")
+            + _seo.qa(f"When do {name} play next?",
+                      f"{_seo_said(nxt, False)}." if nxt else f"{name} have no matches scheduled right now.",
+                      _seo_mh(fix, team_slugs, False) if fix else "")
+            + _seo.qa(f"Where are {name} in the {t['league']} table?",
+                      f"{name} are {pos} with {r.get('points')} points from {r.get('played')} games.",
+                      _seo.table_html(table, team_slugs, SEO_API_BASE))
+            + f'<h2>More from the {_seo.e(t["league"])}</h2><ul class="links">'
+            + "".join(f'<li><a href="{_seo.e(href)}">{_seo.e(text)}</a></li>' for href, text in related) + "</ul>")
     ld = [{"@type": "SportsTeam", "name": name, "sport": "Field hockey",
            "url": f"{_seo.SITE}/teams/{team_slug}",
            "memberOf": {"@type": "SportsOrganization", "name": t["league"]},
            "location": {"@type": "Place", "address": {"@type": "PostalAddress", "addressCountry": "KE"}}}]
     ld += [_seo.event_ld(m, _parse_match_date, t["league"]) for m in fix[:5]]
     return _seo_html(_seo.page(
-        path=f"/teams/{team_slug}", title=f"{name} — fixtures, results & {t['league']} position | KHU Live",
+        path=f"/teams/{team_slug}",
+        title=(f"{name}: {pos} in the {t['league']} {_seo.current_year(LEAGUES)}, results & fixtures | KHU Live" if pos
+               else f"{name} — fixtures, results & {t['league']} position | KHU Live"),
         description=lead, h1=f"{name}: fixtures, results and table",
         crumbs=[("KHU Live", "/"), ("Teams", "/teams/"), (name, f"/teams/{team_slug}")],
         body=body, jsonld=ld, app_link=app_link, kicker=t["league"], lead=lead,
         chips=[(pos or "–", "position"), (r.get("points", "–"), "points"), (r.get("played", "–"), "played")],
         updated=_seo_updated(t["key"]), faq=[
-            (f"What position are {name} in the {t['league']}?",
-             f"{name} are {pos} in the {t['league']} with {r.get('points')} points from {r.get('played')} games."),
-            (f"What was {name}'s last result?",
-             f"{_seo_said(res[0], True)}." if res else f"{name} have no recorded results yet this season."),
-            (f"When do {name} play next?",
-             f"{_seo_said(nxt, False)}." if nxt else f"{name} have no matches scheduled right now."),
+            (f"Which league do {name} play in?",
+             f"{name} play in the {t['league']}, where they have won {r.get('won')}, drawn {r.get('drawn')} and lost {r.get('lost')} this season."),
+            (f"How often are {name}'s results updated?", _seo_refresh_answer(_seo_updated(t["key"]))),
+            ("Is KHU Live the official Kenya Hockey Union website?", _SEO_NOT_OFFICIAL),
         ]))
 
 
@@ -5581,7 +5653,13 @@ def seo_season(label: str):
         groups = lg.get("groups") or ([{"name": "", "standings": lg.get("standings") or []}] if lg.get("standings") else [])
         if not groups:
             continue
-        body.append(f"<h2>{_seo.e(lg.get('league'))}</h2>")
+        top = next((r for r in lg.get("standings") or [] if str(r.get("position")) == "1"), None)
+        if top and top.get("team"):
+            body.append(_seo.qa(f"Who won the {lg.get('league')} in the {title}?",
+                                f"{top.get('team')} won the {lg.get('league')}"
+                                + (f" with {top.get('points')} points." if top.get("points") not in (None, "") else ".")))
+        else:
+            body.append(f"<h2>{_seo.e(lg.get('league'))}</h2>")
         for g in groups:
             if g.get("name") and len(groups) > 1:
                 body.append(f'<p class="lead">{_seo.e(g["name"])}</p>')
@@ -5590,6 +5668,10 @@ def seo_season(label: str):
         if top:
             champs.append(f"{top.get('team')} won the {lg.get('league')}")
     lead = ("; ".join(champs[:3]) + ".") if champs else f"Final tables from the Kenya hockey {label} season."
+    others = [m for m in db.list_season_snapshots() if m.get("label") != label][:3]
+    if others:
+        body.append('<h2>Other seasons</h2><ul class="links">' + "".join(
+            f'<li><a href="/seasons/{_seo.e(m["label"])}">{_seo.e(m.get("title") or m["label"])}</a></li>' for m in others) + "</ul>")
     return _seo_html(_seo.page(
         path=f"/seasons/{label}", title=f"Kenya hockey {title} — final tables & champions | KHU Live",
         description=f"{lead} Final standings for every league in the {title}.",

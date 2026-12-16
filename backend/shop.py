@@ -51,8 +51,13 @@ def _ensure(conn):
             subtotal INTEGER NOT NULL, delivery_fee INTEGER NOT NULL, total INTEGER NOT NULL, status TEXT NOT NULL,
             checkout_request_id TEXT DEFAULT '', merchant_request_id TEXT DEFAULT '', mpesa_receipt TEXT DEFAULT '',
             failure_reason TEXT DEFAULT '', admin_note TEXT DEFAULT '', stock_held INTEGER DEFAULT 1,
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, attempt_id TEXT DEFAULT '')""")
         conn.commit()
+        try:  # orders saved before checkout attempts were remembered
+            conn.execute("ALTER TABLE shop_orders ADD COLUMN attempt_id TEXT DEFAULT ''")
+            conn.commit()
+        except Exception:  # noqa: BLE001 - the column is already there
+            _rollback(conn)
         _ready = True
 
 
@@ -328,8 +333,18 @@ def expire_stale(conn=None):
             conn.close()
 
 
-def create_order(store_id, items, customer_name, phone, town, address, note) -> dict:
-    """Validate, price from saved prices, reserve stock. Returns the order (status pending_payment)."""
+def _same_items(row, merged) -> bool:
+    try:
+        return {str(l["product_id"]): int(l["qty"]) for l in json.loads(row["items_json"])} == merged
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def create_order(store_id, items, customer_name, phone, town, address, note, attempt_id="") -> dict:
+    """Validate, price from saved prices, reserve stock. Returns the order (status pending_payment).
+    attempt_id is the phone app's name for one checkout. If the same checkout arrives again (the first answer was lost
+    on a bad connection and Pay was tapped again), the order already made for it is handed back with reused=True,
+    so no second order and no second M-Pesa request is made."""
     import mpesa
     phone = mpesa.normalize_phone(phone)
     if not phone:
@@ -347,10 +362,18 @@ def create_order(store_id, items, customer_name, phone, town, address, note) -> 
         merged[pid] = merged.get(pid, 0) + qty
     if not merged or len(merged) > MAX_LINES:
         raise ValueError(f"Add between 1 and {MAX_LINES} different items.")
+    attempt_id = attempt_id if re.fullmatch(r"[A-Za-z0-9_-]{16,64}", str(attempt_id or "")) else ""
     conn = db.get_connection()
     try:
         _ensure(conn)
         expire_stale(conn)
+        if attempt_id:
+            since = (datetime.now() - timedelta(hours=2)).isoformat()
+            prev = conn.execute("""SELECT * FROM shop_orders WHERE attempt_id = ? AND phone = ? AND store_id = ? AND created_at > ?
+                                   ORDER BY created_at DESC LIMIT 1""", (attempt_id, phone, store_id, since)).fetchone()
+            if prev and prev["status"] in ("pending_payment", "paid") and _same_items(prev, merged):
+                return {"order_id": prev["order_id"], "phone": phone, "total": prev["total"], "subtotal": prev["subtotal"],
+                        "delivery_fee": prev["delivery_fee"], "store_name": prev["store_name"], "status": prev["status"], "reused": True}
         store = conn.execute("SELECT * FROM shop_stores WHERE store_id = ? AND active = 1", (store_id,)).fetchone()
         if not store:
             raise ValueError("That store is not available.")
@@ -375,12 +398,13 @@ def create_order(store_id, items, customer_name, phone, town, address, note) -> 
         fee = store["delivery_fee"] or 0
         oid, now = _new_order_id(conn), _now()
         conn.execute("""INSERT INTO shop_orders (order_id, store_id, store_name, customer_name, phone, town, address, note, items_json,
-                        subtotal, delivery_fee, total, status, stock_held, created_at, updated_at)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        subtotal, delivery_fee, total, status, stock_held, created_at, updated_at, attempt_id)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (oid, store_id, store["name"], customer_name, phone, town, address, note, json.dumps(lines),
-                      subtotal, fee, subtotal + fee, "pending_payment", 1, now, now))
+                      subtotal, fee, subtotal + fee, "pending_payment", 1, now, now, attempt_id))
         conn.commit()
-        return {"order_id": oid, "phone": phone, "total": subtotal + fee, "subtotal": subtotal, "delivery_fee": fee, "store_name": store["name"]}
+        return {"order_id": oid, "phone": phone, "total": subtotal + fee, "subtotal": subtotal, "delivery_fee": fee, "store_name": store["name"],
+                "status": "pending_payment", "reused": False}
     except Exception:
         _rollback(conn)
         raise

@@ -31,6 +31,15 @@ function corsHeaders(request, env) {
   return ok ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {};
 }
 
+// Headers that name the software behind the API (Render adds its own, the API server adds "server: uvicorn").
+// They help someone pick an attack and help no fan, so they are dropped on the way out. Hiding them is not the
+// real protection (keeping that software up to date is), but there is no reason to announce it.
+const REVEALING = /^(server|x-powered-by|x-aspnet-version|x-aspnetmvc-version|x-render-.*|rndr-id|via|x-runtime|x-generator|x-served-by)$/;
+function scrub(headers) {
+  for (const k of [...headers.keys()]) if (REVEALING.test(k)) headers.delete(k);
+  return headers;
+}
+
 function reply(request, env, status, detail, extra = {}) {
   return new Response(JSON.stringify({ detail }), {
     status,
@@ -288,6 +297,7 @@ async function cachedGet(request, env, ctx, url, ip, ttl, store, known) {
       return withCors(request, env, hit, "STALE-ERROR", url);
     }
     const out = new Response(upstream.body, upstream);
+    scrub(out.headers);
     out.headers.set("X-Content-Type-Options", "nosniff");
     out.headers.set("X-Edge-Cache", "BYPASS");
     return out;
@@ -340,6 +350,7 @@ export default {
       await noteWrite(store); // so an admin's own change is not hidden behind a copy made a moment ago
     }
     const out = new Response(upstream.body, upstream);
+    scrub(out.headers);
     out.headers.set("X-Content-Type-Options", "nosniff");
     return out;
   },
@@ -349,4 +360,4 @@ export default {
   },
 };
 
-export { retryPending, handleCallback, freshSeconds, ipKey, PENDING_KEY };
+export { retryPending, handleCallback, freshSeconds, ipKey, scrub, PENDING_KEY };

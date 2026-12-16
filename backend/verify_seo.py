@@ -101,9 +101,15 @@ check("sitemap: escaped and well formed", __import__("xml.dom.minidom").dom.mini
 t = c.get("/api/seo/leagues/premier-league-men").text
 ld = ld_of(t)
 faq = next((g for g in ld["@graph"] if g["@type"] == "FAQPage"), None)
-check("league page: quick answers in the page and as FAQPage", '<h2>Quick answers</h2>' in t and faq is not None
-      and faq["mainEntity"][0]["name"] == "Who is top of the Premier League Men?"
-      and "Butali Warriors top the Premier League Men table with 22 points" in faq["mainEntity"][0]["acceptedAnswer"]["text"])
+check("league page: each section opens with the question and a one-sentence answer",
+      '<h2>Who is top of the Premier League Men table?</h2><p class="answer">Butali Warriors top the Premier League Men table with 22 points' in t
+      and '<h2>What are the latest Premier League Men results?</h2><p class="answer">The latest was Butali Warriors 3–1 Kenya Police' in t
+      and '<h2>When is the next Premier League Men match?</h2><p class="answer">Next up: Kenya Police v Butali Warriors' in t)
+check("league page: quick answers in the page and as FAQPage, asking other things", '<h2>Quick answers</h2>' in t and faq is not None
+      and faq["mainEntity"][0]["name"] == "How many teams are in the Premier League Men?"
+      and faq["mainEntity"][0]["acceptedAnswer"]["text"].startswith("3 teams this season: Butali Warriors, Kenya Police")
+      and "every 15 minutes" in faq["mainEntity"][1]["acceptedAnswer"]["text"]
+      and faq["mainEntity"][2]["acceptedAnswer"]["text"].startswith("No. KHU Live is an unofficial fan app"))
 check("league page: latest result and next match answered in one sentence",
       "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026, 15:00 at City Park." in t
       and "Kenya Police v Butali Warriors on Sun 20 Dec 2099, 14:00 at City Park." in t)
@@ -111,22 +117,34 @@ check("league page: latest result and next match answered in one sentence",
 from datetime import datetime as _dt, timezone as _tz, timedelta as _td
 read_at = _dt.fromisoformat("2026-12-13T10:00:00").astimezone(_tz(_td(hours=3)))
 nice = f"{read_at.day} {read_at.strftime('%b %Y')}, {read_at.hour % 12 or 12}:{read_at.minute:02d} {'AM' if read_at.hour < 12 else 'PM'}"
-check("league page: says when the facts were read, in Kenya time", f'class="updated">Updated <time datetime="{read_at.isoformat(timespec="minutes")}">{nice}</time>' in t
-      and any(g["@type"] == "WebPage" and g.get("dateModified") == read_at.isoformat(timespec="minutes") for g in ld["@graph"]))
+check("league page: says who wrote it and when the facts were read, in Kenya time",
+      f'class="updated">By <a href="/about.html">KHU Live</a> · Updated <time datetime="{read_at.isoformat(timespec="minutes")}">{nice}</time>' in t
+      and any(g["@type"] == "WebPage" and g.get("dateModified") == read_at.isoformat(timespec="minutes")
+              and g["author"]["name"] == "KHU Live" and g["publisher"]["url"] == "https://khulive.co.ke/about.html" for g in ld["@graph"]))
 check("a UTC server's 10:00 scrape reads as 1:00 PM Kenya time",
       main._seo.page(path="/x", title="t", description="d", h1="h", crumbs=[("a", "/")], body="",
                      updated=_dt(2026, 12, 13, 10, 0, tzinfo=_tz.utc)).count("13 Dec 2026, 1:00 PM") == 1)
 t = c.get("/api/seo/teams/butali-warriors").text
-check("team page: position, last result and next match as quick answers",
-      "What position are Butali Warriors in the Premier League Men?" in t and "What was Butali Warriors&#x27;s last result?" in t
-      and "When do Butali Warriors play next?" in t)
+check("team page: last result, next match and position as questions with answers",
+      '<h2>How did Butali Warriors do in their last match?</h2><p class="answer">Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026' in t
+      and '<h2>When do Butali Warriors play next?</h2><p class="answer">Kenya Police v Butali Warriors' in t
+      and '<h2>Where are Butali Warriors in the Premier League Men table?</h2><p class="answer">Butali Warriors are 1st with 22 points' in t)
+check("team page: its own quick answers", "Which league do Butali Warriors play in?" in t and "How often are Butali Warriors&#x27;s results updated?" in t)
+check("team page: title leads with the position and the year", re.search(r"<title>Butali Warriors: 1st in the Premier League Men 20\d\d, results &amp; fixtures", t) is not None)
+check("team page: links to its league and the teams next to it in the table",
+      '<a href="/leagues/premier-league-men">Premier League Men table, results and fixtures</a>' in t and '<a href="/teams/kenya-police">Kenya Police (2nd)</a>' in t)
+t3 = c.get("/api/seo/teams/sailors-b-xi-b").text
+check("a team in the middle links to both neighbours", 'href="/teams/kenya-police"' in t3 and "More from the Premier League Men" in t3)
+t4 = c.get("/api/seo/seasons/2023").text
+check("season page: who won, answered over the final table", '<h2>Who won the Premier League Men in the 2023 season?</h2><p class="answer">Butali Warriors won the Premier League Men with 43 points.' in t4)
 check("quick answers are escaped", "<b>XI</b>" not in t)
 r = c.get("/api/seo/llms.txt")
 x = r.text
 check("llms.txt: plain text summary with leaders and links", r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
       and x.startswith("# KHU Live\n") and "- [Premier League Men](https://khulive.co.ke/leagues/premier-league-men): Butali Warriors lead with 22 points" in x
       and "not affiliated with or endorsed by the Kenya Hockey Union" in x and f"last read on {nice}" in x)
-check("404 page has no quick answers or update stamp", "Quick answers" not in c.get("/api/seo/teams/nobody").text)
+check("404 page has no quick answers, byline or update stamp", "Quick answers" not in c.get("/api/seo/teams/nobody").text
+      and 'class="updated"' not in c.get("/api/seo/teams/nobody").text)
 
 main.cache["standings"] = {}
 main.cache["fixtures_results"] = None

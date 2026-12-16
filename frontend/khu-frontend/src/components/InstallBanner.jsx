@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ShareIosIcon } from "./Icons";
 import { useInstallPrompt } from "../hooks/useInstallPrompt";
 
 const APP_URL = (process.env.REACT_APP_PUBLIC_URL || "https://khulive.co.ke").replace(/\/+$/, "");
@@ -24,13 +25,13 @@ export default function InstallBanner() {
 
   let text;
   if (canPromptInstall) {
-    text = <>📲 Install KHU Live on your phone — free, no app store needed.</>;
+    text = <>Install KHU Live on your phone — free, no app store needed.</>;
   } else if (showIOSInstructions) {
-    text = <>📲 Install: tap <strong>Share</strong> <span aria-hidden="true">⬆️</span> then <strong>Add to Home Screen</strong></>;
+    text = <>Install: tap <strong>Share</strong> <ShareIosIcon size={15} className="ib-share" /> then <strong>Add to Home Screen</strong></>;
   } else if (showIOSOpenInSafari) {
-    text = <>📲 To install on iPhone, open this page in <strong>Safari</strong>, then tap Share → Add to Home Screen.</>;
+    text = <>To install on iPhone, open this page in <strong>Safari</strong>, then tap Share → Add to Home Screen.</>;
   } else {
-    text = <>📲 To install, open this link in <strong>{isIOS ? "Safari" : "Chrome"}</strong> (tap the ⋮ or share menu → "Open in browser").</>;
+    text = <>To install, open this link in <strong>{isIOS ? "Safari" : "Chrome"}</strong> (tap the ⋮ or share menu → "Open in browser").</>;
   }
 
   return (

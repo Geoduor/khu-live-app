@@ -97,7 +97,7 @@ export default function HighlightsCarousel({ videos, lead = null }) {
             <button type="button" className="hl-card" onClick={() => { hold(); setPlaying(v); }} aria-label={`Play highlights: ${v.title}`}>
               <img className="hl-thumb" src={ytThumbUrl(v.youtube_id)} alt="" loading={i < 2 ? "eager" : "lazy"} />
               <span className="hl-shade" aria-hidden="true" />
-              <span className="hl-tag">▶ Highlights</span>
+              <span className="hl-tag"><i className="hl-tag-play" aria-hidden="true" />Highlights</span>
               <span className="hl-play" aria-hidden="true"><span /></span>
               <span className="hl-text">
                 <span className="hl-sub">{v.subtitle}</span>

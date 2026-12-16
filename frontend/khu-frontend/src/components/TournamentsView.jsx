@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { PinIcon, TrophyIcon } from "./Icons";
 import { getTournaments, getTournament, getTournamentMatch, peekTournaments } from "../api";
 import ShareButton from "./ShareButton";
 import Flag from "./Flag";
@@ -127,7 +128,7 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
                     <span className="cx-tdates">{dateRange(t)}</span>
                   </span>
                   <span className="cx-tname">{t.name}</span>
-                  {t.venue && <span className="cx-tvenue">📍 {t.venue}</span>}
+                  {t.venue && <span className="cx-tvenue"><PinIcon size={12} />{t.venue}</span>}
                 </span>
                 <span className="cx-tprog" aria-label={`${t.matches_played} of ${t.matches_total} matches played`}>
                   <ProgressRing played={t.matches_played} total={t.matches_total} />
@@ -472,7 +473,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
               <span className="cx-hero-dates">{dateRange(t)}</span>
             </div>
             <h2 className="cx-hero-name">{t.name}</h2>
-            {t.venue && <div className="cx-hero-venue">📍 {t.venue}</div>}
+            {t.venue && <div className="cx-hero-venue"><PinIcon size={14} />{t.venue}</div>}
             <div className="cx-stats">
               <div><b>{played}</b><span>Played</span></div>
               <div><b>{Math.max(0, total - played)}</b><span>To play</span></div>
@@ -491,7 +492,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
             <div className="tv-champs">
               {champions.map((c) => (
                 <div key={c.cat} className="tv-champ">
-                  <div className="tv-trophy">🏆</div>
+                  <div className="tv-trophy"><TrophyIcon size={24} /></div>
                   <div>
                     <div className="tv-champ-k">{c.cat ? `${c.cat} champions` : "Champions"}</div>
                     <div className="tv-champ-n">{c.team}</div>

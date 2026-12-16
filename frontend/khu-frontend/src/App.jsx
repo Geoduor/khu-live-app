@@ -453,7 +453,7 @@ function App() {
               marginLeft: "auto", fontSize: "calc(10 * var(--u))", fontWeight: 700, color: "var(--amber)",
               background: "rgba(240,165,0,0.12)", padding: "2px 8px", borderRadius: 10,
             }}>
-              ⏱ STALE DATA
+              Old data
             </span>
           )}
         </div>}

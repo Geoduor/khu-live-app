@@ -1,17 +1,17 @@
 fastapi==0.162.0
 starlette==1.3.1
 uvicorn==0.39.0
-requests==2.33.0
+requests==2.34.2
 beautifulsoup4==4.12.3
-lxml==6.1.0
+lxml==6.2.1
 httpx==0.28.1
-python-dotenv==1.2.2
+python-dotenv==1.2.4
 apscheduler==3.10.4
 pywebpush==2.0.1
-py-vapid==1.9.0
+py-vapid==1.9.6
 pydantic==2.12.5
-pdfplumber==0.11.10
-python-multipart==0.0.32
+pdfplumber==0.11.11
+python-multipart==0.0.34
 # NOTE: the newest cloudscraper the package index offers is 1.2.71 — no
 # 2.x is available. A "cloudscraper==2.1.0.post1" pin lived here briefly
 # (commit 5300093) and broke `pip install -r requirements.txt` with

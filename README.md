@@ -129,9 +129,10 @@ khu-app/
         │   ├── admin.html         Admin portal (tabs: results, matches, cups, stats, people, sponsors, backups)
         │   ├── agent.html         Agent portal (results, notices, player profiles)
         │   ├── khu-crest.png       KHU crest (transparent background; icons are generated from it)
-        │   ├── generate_icons.py  Regenerates PWA icons from the real logo
         │   ├── manifest.json
         │   └── service-worker.js
+        ├── scripts/
+        │   └── generate_icons.py  Regenerates PWA icons from the real logo (kept out of public/ so it is never served)
         └── src/
             ├── App.js
             ├── api.js
@@ -184,9 +185,9 @@ Open `http://localhost:3000`. Make sure the backend is already running, or you'l
 1. Use a crest PNG with a **real transparent background** as `khu-crest.png` in `frontend/khu-frontend/public/` (a screenshot of a transparent image bakes the grey checkerboard into the pixels — that's what the old `khu-logo.png` was)
 2. Regenerate the installable app icons from it:
    ```bash
-   cd frontend/khu-frontend/public
+   cd frontend/khu-frontend
    pip install pillow
-   python generate_icons.py
+   python scripts/generate_icons.py
    ```
 
 ### Tests

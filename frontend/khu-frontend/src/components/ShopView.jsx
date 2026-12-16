@@ -3,6 +3,8 @@ import { getShopStores, getShopStore, shopImageUrl, shopLogoUrl, createShopOrder
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import HumanCheck, { humanCheckOn } from "./HumanCheck";
+import { newAttemptId } from "../utils/checkoutAttempt";
+import { BagIcon } from "./HeaderIcons";
 
 const kes = (n) => `KES ${Number(n || 0).toLocaleString("en-KE")}`;
 const CART_KEY = "khu_cart";
@@ -35,7 +37,7 @@ function ProductCard({ p, qtyInCart, onAdd }) {
   return (
     <div className="shop-product">
       <button className="shop-product-main" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {images.length ? <img className="shop-product-img" src={shopImageUrl(images[0])} alt={p.name} loading="lazy" /> : <div className="shop-product-img shop-product-noimg" aria-hidden="true">🏑</div>}
+        {images.length ? <img className="shop-product-img" src={shopImageUrl(images[0])} alt={p.name} loading="lazy" /> : <div className="shop-product-img shop-product-noimg" aria-hidden="true"><BagIcon /></div>}
         <div className="shop-product-info">
           {p.brand && <div className="shop-brand">{p.brand}</div>}
           <div className="shop-product-name">{p.name}</div>
@@ -147,19 +149,23 @@ export default function ShopView({ onBack }) {
     if (!me.town.trim() || me.address.trim().length < 3) return setFormError("Enter the town and where to deliver.");
     if (humanCheckOn() && !humanToken) return setFormError("Please tick the box to show you are not a robot.");
     setPlacing(true);
+    const attempt = cart.attempt || newAttemptId();
+    if (!cart.attempt) { const kept = { ...cart, attempt }; setCart(kept); save(CART_KEY, kept); }
     try {
       const res = await createShopOrder({
         store_id: cart.storeId, customer_name: me.name, phone: me.phone, town: me.town, address: me.address, note,
-        items: Object.entries(cart.lines).map(([product_id, l]) => ({ product_id, qty: l.qty })),
+        items: Object.entries(cart.lines).map(([product_id, l]) => ({ product_id, qty: l.qty })), attempt_id: attempt,
       }, humanToken);
       save(ME_KEY, me);
       const entry = { order_id: res.order_id, phone: me.phone };
       const list = [entry, ...myOrders.filter((o) => o.order_id !== res.order_id)].slice(0, 20);
       setMyOrders(list); save(ORDERS_KEY, list);
       setCart({ storeId: "", lines: {} });
-      setOrder({ order_id: res.order_id, status: "pending_payment", total: res.total, items: [], phone: me.phone });
+      const status = res.status || "pending_payment";
+      setOrder({ order_id: res.order_id, status, total: res.total, items: [], phone: me.phone });
+      setOrderStates((s) => ({ ...s, [res.order_id]: status }));
       setScreen("pay");
-      startPolling(res, me.phone);
+      if (status === "pending_payment") startPolling(res, me.phone);
     } catch (e) {
       const d = e && e.response && e.response.data && e.response.data.detail;
       setFormError(typeof d === "string" ? d : "We could not place the order. Please try again.");
@@ -194,7 +200,7 @@ export default function ShopView({ onBack }) {
       <div className="shop-top-right">
         {myOrders.length > 0 && screen !== "orders" && <button className="shop-link" onClick={openOrders}>My orders</button>}
         {lineCount > 0 && screen !== "bag" && screen !== "checkout" && screen !== "pay" && (
-          <button className="shop-bag-btn" onClick={() => setScreen("bag")}>🛍 {lineCount} · {kes(subtotal)}</button>
+          <button className="shop-bag-btn" onClick={() => setScreen("bag")} aria-label={`Bag: ${lineCount} items, ${kes(subtotal)}`}><BagIcon /> {lineCount} · {kes(subtotal)}</button>
         )}
       </div>
     </div>

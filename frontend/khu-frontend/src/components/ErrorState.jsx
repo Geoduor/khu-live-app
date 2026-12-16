@@ -1,9 +1,10 @@
 import React from "react";
+import { WarningIcon } from "./Icons";
 
 export default function ErrorState({ title, message, detail, compact }) {
   return (
     <div className="error-wrap" style={compact ? { padding: "24px 16px" } : {}}>
-      <div className="error-icon">⚠️</div>
+      <div className="error-icon"><WarningIcon size={34} /></div>
       <div className="error-title">{title}</div>
       <div className="error-sub">{message}</div>
       {detail && (

@@ -1,0 +1,20 @@
+/** Small line icons used instead of emoji. Emoji are drawn differently on every phone and read as clip-art;
+ *  these follow the text colour and size like the rest of the app. Decorative: the words beside them carry the meaning. */
+const Svg = ({ size = 16, className = "", children }) => (
+  <svg className={`ic ${className}`.trim()} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{children}</svg>
+);
+
+export const TrophyIcon = (p) => (
+  <Svg {...p}><path d="M8 4h8v5a4 4 0 0 1-8 0V4z" /><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 4M16 6h2.5a2.5 2.5 0 0 1-2.6 4" /><path d="M12 13v4M9 20h6M10 17h4" /></Svg>
+);
+export const PinIcon = (p) => (
+  <Svg {...p}><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.3" /></Svg>
+);
+export const WarningIcon = (p) => (
+  <Svg {...p}><path d="M12 4 2.8 19.5h18.4L12 4z" /><path d="M12 10v4.2M12 17.1v.1" /></Svg>
+);
+/** The iPhone Share button (a box with an arrow out of the top), for "tap Share" instructions. */
+export const ShareIosIcon = (p) => (
+  <Svg {...p}><path d="M12 3.5v10.5M8.5 7 12 3.5 15.5 7" /><path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v7.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5H16" /></Svg>
+);
