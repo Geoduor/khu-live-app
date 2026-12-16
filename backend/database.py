@@ -832,9 +832,13 @@ def set_agent_active(username: str, active: bool) -> bool:
     return updated
 
 
+AGENT_SESSION_DAYS = 3
+
+
 def create_agent_session(username: str) -> str:
     """Issue a new opaque session token for an already-authenticated
-    agent, valid 30 days."""
+    agent, valid AGENT_SESSION_DAYS (a weekend tournament). It used to be 30 days, kept in the browser's
+    permanent storage on the same site as Google's ad scripts; now it lives in one tab and expires sooner."""
     conn = get_connection()
     cur = conn.cursor()
     token = secrets.token_hex(32)
@@ -842,7 +846,7 @@ def create_agent_session(username: str) -> str:
     cur.execute("""
         INSERT INTO agent_sessions (token, username, created_at, expires_at)
         VALUES (?, ?, ?, ?)
-    """, (_session_key(token), username, now.isoformat(), (now + timedelta(days=30)).isoformat()))
+    """, (_session_key(token), username, now.isoformat(), (now + timedelta(days=AGENT_SESSION_DAYS)).isoformat()))
     conn.commit()
     conn.close()
     return token
@@ -1255,6 +1259,58 @@ def _ensure_home_video_table(conn):
             created_at TEXT NOT NULL
         )
     """)
+
+
+def _ensure_channel_video_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS home_channel_videos (
+            youtube_id TEXT PRIMARY KEY,
+            title      TEXT DEFAULT '',
+            subtitle   TEXT DEFAULT '',
+            credit     TEXT DEFAULT '',
+            published  TEXT DEFAULT '',
+            saved_at   TEXT NOT NULL
+        )
+    """)
+
+
+def save_channel_videos(videos: list) -> int:
+    """Keep Kenyan games' videos found on a permitted channel, so they still show after they drop off
+    its feed. Re-saving refreshes the title. Returns how many were new."""
+    conn = get_connection()
+    try:
+        _ensure_channel_video_table(conn)
+        now = datetime.now().isoformat(timespec="seconds")
+        new = 0
+        for v in videos:
+            vid = str(v.get("youtube_id") or "")
+            if len(vid) != 11:
+                continue
+            row = conn.execute("SELECT youtube_id FROM home_channel_videos WHERE youtube_id = ?", (vid,)).fetchone()
+            vals = (str(v.get("title") or "")[:200], str(v.get("subtitle") or "")[:120], str(v.get("credit") or "")[:120],
+                    str(v.get("published") or "")[:40])
+            if row is None:
+                conn.execute("INSERT INTO home_channel_videos (youtube_id, title, subtitle, credit, published, saved_at) VALUES (?,?,?,?,?,?)",
+                             (vid, *vals, now))
+                new += 1
+            else:
+                conn.execute("UPDATE home_channel_videos SET title = ?, subtitle = ?, credit = ?, published = ? WHERE youtube_id = ?",
+                             (*vals, vid))
+        conn.commit()
+        return new
+    finally:
+        conn.close()
+
+
+def list_channel_videos() -> list:
+    conn = get_connection()
+    try:
+        _ensure_channel_video_table(conn)
+        rows = conn.execute("SELECT * FROM home_channel_videos ORDER BY published DESC LIMIT 500").fetchall()
+        return [{"youtube_id": r["youtube_id"], "title": r["title"], "subtitle": r["subtitle"] or "YouTube",
+                 "credit": r["credit"] or "", "published": r["published"], "source": "channel"} for r in rows]
+    finally:
+        conn.close()
 
 
 def list_home_videos() -> list:

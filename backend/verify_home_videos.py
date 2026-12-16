@@ -29,29 +29,36 @@ check("shorts link", hv.youtube_id_from("https://youtube.com/shorts/abcdefghijk"
 check("bare id", hv.youtube_id_from("abcdefghijk") == "abcdefghijk")
 check("not YouTube", hv.youtube_id_from("https://evil.example/watch?v=abcdefghijk") == "")
 
-print("Channel feed: only recent hockey")
+print("Channel feed: only Kenyan games")
 now = datetime.now(timezone.utc)
 iso = lambda d: (now - timedelta(days=d)).isoformat().replace("+00:00", "Z")
 feed = [
     {"video_id": "chanHOCKEY1", "title": "Hockey5s World Cup: Kenya v Egypt", "published": iso(2), "author": "FIH"},
     {"video_id": "chanTEAM001", "title": "Butali Warriors training day", "published": iso(3), "author": "FIH"},
     {"video_id": "chanFOOTBAL", "title": "Football weekly", "published": iso(1), "author": "FIH"},
-    {"video_id": "chanOLDHOCK", "title": "Hockey classic", "published": iso(90), "author": "FIH"},
+    {"video_id": "chanOLDHOCK", "title": "Kenya v Chile classic", "published": iso(400), "author": "FIH"},
+    {"video_id": "chanARGESP1", "title": "Hockey5s World Cup: Argentina v Spain", "published": iso(1), "author": "FIH"},
+    {"video_id": "chanKENCODE", "title": "KEN v EGY | Women's Pool A", "published": iso(4), "author": "FIH"},
+    {"video_id": "chanKENNAME", "title": "Interview with coach Ken Otieno", "published": iso(4), "author": "FIH"},
 ]
 orig_fetch, orig_parse, orig_ch = yth.fetch, yth.parse_feed, yth.channels
 yth.channels = lambda: {"x": ["UC1"]}
 yth.fetch = lambda ch: "xml"
 yth.parse_feed = lambda xml: feed
-hv.refresh_channels(["Butali Warriors", "Kenya Police"])
+hv.refresh_channels(["Butali Warriors", "Kenya Police"], db)
 ids = [v["youtube_id"] for v in hv.CHANNEL["videos"]]
-check("hockey title kept", "chanHOCKEY1" in ids)
-check("title naming a team kept", "chanTEAM001" in ids)
+check("a Kenya game kept", "chanHOCKEY1" in ids)
+check("title naming a Kenyan club kept", "chanTEAM001" in ids)
+check("FIH code KEN counts as Kenya", "chanKENCODE" in ids)
+check("another country's game is left out", "chanARGESP1" not in ids)
+check("'Ken' the name does not count", "chanKENNAME" not in ids)
 check("non-hockey dropped", "chanFOOTBAL" not in ids)
-check("older than 60 days dropped", "chanOLDHOCK" not in ids)
+check("older than a year dropped", "chanOLDHOCK" not in ids)
+check("Kenyan videos found are saved, to outlive the 15-video feed", {v["youtube_id"] for v in db.list_channel_videos()} == {"chanHOCKEY1", "chanTEAM001", "chanKENCODE"})
 def boom(ch): raise RuntimeError("down")
 yth.fetch = boom
-hv.refresh_channels(["Butali Warriors"])
-check("a failed fetch keeps the last good list", len(hv.CHANNEL["videos"]) == 2 and hv.CHANNEL["error"])
+hv.refresh_channels(["Butali Warriors"], db)
+check("a failed fetch keeps the last good list", len(hv.CHANNEL["videos"]) == 3 and hv.CHANNEL["error"])
 yth.fetch, yth.parse_feed, yth.channels = orig_fetch, orig_parse, orig_ch
 
 print("Order and hiding")
@@ -62,6 +69,14 @@ except Exception as e:
 db.save_tournament_match({"match_id": "m1", "tournament_id": "cup1", "home_team": "Kenya", "away_team": "Egypt", "home_score": 3, "away_score": 1,
                           "date": (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")})
 db.save_highlight({"match_id": "m1", "tournament_id": "cup1", "youtube_id": "tournHIGH01", "credit": "KHU Media"})
+# an international cup: only Kenya's games; a Kenyan cup: every game
+db.save_tournament_match({"match_id": "m2", "tournament_id": "cup1", "home_team": "Egypt", "away_team": "Austria", "home_score": 2, "away_score": 2,
+                          "date": (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")})
+db.save_highlight({"match_id": "m2", "tournament_id": "cup1", "youtube_id": "tournEGYAUT", "credit": "FIH"})
+db.save_tournament({"id": "nyota", "name": "Nyota Hockey Fest"})
+db.save_tournament_match({"match_id": "n1", "tournament_id": "nyota", "home_team": "Strathmore A", "away_team": "Parklands", "home_score": 1, "away_score": 0,
+                          "date": (datetime.now() - timedelta(days=2)).isoformat(timespec="seconds")})
+db.save_highlight({"match_id": "n1", "tournament_id": "nyota", "youtube_id": "tournNYOTA1", "credit": "KHU Media"})
 r = c.post("/api/admin/home-videos", json={"url": "https://youtu.be/adminPICK01", "title": "All the goals", "subtitle": "PLM"}, headers=A)
 check("admin can add by link", r.status_code == 200 and r.json()["youtube_id"] == "adminPICK01")
 check("bad link refused", c.post("/api/admin/home-videos", json={"url": "https://example.com/abcdefghijk", "title": "x"}, headers=A).status_code == 400)
@@ -72,6 +87,8 @@ ids = [x["youtube_id"] for x in v]
 check("admin pick first", ids[:1] == ["adminPICK01"])
 check("cup highlight included, titled with the score", any(x["youtube_id"] == "tournHIGH01" and x["title"] == "Kenya 3–1 Egypt" for x in v))
 check("channel videos included", "chanHOCKEY1" in ids)
+check("international cup: another country's game left out", "tournEGYAUT" not in ids)
+check("Kenyan cup: every game in (no country plays)", "tournNYOTA1" in ids)
 check("every video has our own thumbnail address", all(x["thumb"] == f"/api/yt-thumb/{x['youtube_id']}.jpg" for x in v))
 check("no YouTube image host in the list", "ytimg" not in str(v))
 c.post("/api/admin/home-videos/hide", json={"youtube_id": "chanHOCKEY1"}, headers=A)
@@ -86,16 +103,28 @@ check("'show again' brings it back", r.status_code == 200 and "chanHOCKEY1" in i
 c.post("/api/admin/home-videos", json={"url": "adminPICK01", "title": "All the goals again"}, headers=A)
 ids = [x["youtube_id"] for x in c.get("/api/highlights/latest").json()["videos"]]
 check("re-adding a hidden pick shows it again", ids[:1] == ["adminPICK01"])
-for i in range(12):
+for i in range(25):
     db.save_home_video(f"bulkVIDEO{i:02d}", f"Video {i}")
-check("at most 8 videos", len(c.get("/api/highlights/latest").json()["videos"]) == 8)
+_n = len(c.get("/api/highlights/latest").json()["videos"]); print("   shown:", _n)
+check("all of them show, not just 8", _n == 25 + 6)
+hv.CHANNEL["videos"] = []
+ids = [x["youtube_id"] for x in c.get("/api/highlights/latest").json()["videos"]]
+check("a saved Kenyan channel video still shows after it drops off the feed", "chanKENCODE" in ids)
+for i in range(60):
+    db.save_home_video(f"moreVIDEO{i:02d}", f"Video {i}")
+check("a safety cap still applies (60)", len(c.get("/api/highlights/latest").json()["videos"]) == 60)
 
 print("Thumbnails through our server")
+# The rule "only videos on the home screen get a thumbnail" is proven in verify_security_dec2026.py;
+# here these test ids count as shown, so the fetching itself can be checked.
+import time as _t
+hv._KNOWN.update(at=_t.time() + 3600, ids={"chanHOCKEY1", "onlyMQ00001", "badTYPE0001", "hugeIMAGE01"})
 class FakeRaw:
     def __init__(s, b): s.b = b
     def read(s, n, decode_content=True): return s.b[:n]
 class FakeResp:
     def __init__(s, status, ctype, body): s.status_code, s.headers, s.raw = status, {"Content-Type": ctype}, FakeRaw(body)
+    def close(s): pass
 calls = []
 def fake_get(url, **kw):
     calls.append(url)

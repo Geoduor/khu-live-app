@@ -2984,15 +2984,21 @@ def get_standings(league_key: str):
 
 
 @app.post("/api/refresh")
-def manual_refresh():
+def manual_refresh(x_admin_token: str = Header(default="")):
     """
-    User-triggered refresh — always attempts a real scrape (bypasses the
-    circuit breaker), because a user action is a stronger, more valuable
-    signal than a scheduled guess. Same pattern as Gmail/Twitter/FotMob
+    User-triggered refresh — attempts a real scrape even when the last
+    scheduled one failed, because a user action is a stronger signal than a
+    scheduled guess. But while the circuit breaker is OPEN (KHU is blocking
+    us) only the admin can force one: a visitor's tap must not prolong a block. Same pattern as Gmail/Twitter/FotMob
     pull-to-refresh.
 
     Rate-limited to 1 per 5 minutes (and one scrape at a time) so nobody can hammer KHU.
     """
+    # When KHU is blocking us (circuit breaker open), a visitor's tap must not force another scrape: that can
+    # keep the block going. Only the admin may override it.
+    if db.get_circuit_state().get("state") == "OPEN" and not _is_admin(x_admin_token):
+        raise HTTPException(status_code=503, detail="KHU's site is limiting us right now, so we are waiting before trying again. "
+                                                    "The scores refresh by themselves as soon as it allows.")
     if not db.can_manual_refresh(min_interval_seconds=300):
         raise HTTPException(
             status_code=429,
@@ -4471,6 +4477,18 @@ def admin_login(payload: AgentLoginInput, request: Request):
     return {"admin_token": _make_admin_session(), "expires_in": ADMIN_SESSION_TTL_SECONDS}
 
 
+@app.post("/api/admin/session")
+def admin_session_from_token(request: Request, x_admin_token: str = Header(default="")):
+    """Emergency way in: swap the master ADMIN_TOKEN for an 8-hour browser session. The username/password login has a
+    site-wide lockout (30 wrong tries in 15 minutes from anywhere) so nobody can guess the password from many
+    addresses, but that also let anyone lock YOU out on purpose. The master token is a long random secret that cannot
+    be guessed, so this route is not part of that lockout (it is still limited per address)."""
+    _rate_limit(request, "admin-session", 10, 900)
+    if not ADMIN_TOKEN or not secrets.compare_digest((x_admin_token or "").encode("utf-8"), ADMIN_TOKEN.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="That is not the admin token.")
+    return {"admin_token": _make_admin_session(), "expires_in": ADMIN_SESSION_TTL_SECONDS}
+
+
 # ══════════════════════════════════════════════════════
 # TOURNAMENTS — separate from league data
 # ══════════════════════════════════════════════════════
@@ -5592,7 +5610,7 @@ def _hv_team_names() -> list:
 
 def _hv_refresh_job():
     try:
-        _hv.refresh_channels(_hv_team_names())
+        _hv.refresh_channels(_hv_team_names(), db)
     except Exception as e:  # noqa: BLE001 - the home screen must never depend on YouTube
         logger.warning("Home videos refresh failed: %s", type(e).__name__)
 
@@ -5623,7 +5641,7 @@ def yt_thumbnail(video_id: str, request: Request):
     """A video's thumbnail, fetched by the server so the viewer's phone never contacts YouTube before play."""
     _rate_limit(request, "yt-thumb", 240, 60)
     try:
-        body, ctype = _hv.thumbnail(video_id)
+        body, ctype = _hv.thumbnail(video_id, db)
     except ValueError:
         raise HTTPException(status_code=404, detail="No such video.")
     except LookupError:
@@ -6097,7 +6115,10 @@ def get_vapid_public_key():
     return {"publicKey": push.VAPID_PUBLIC_KEY_B64URL}
 
 
-_PUSH_HOST_SUFFIXES = ("googleapis.com", "push.services.mozilla.com", "notify.windows.com", "push.apple.com")
+# Exactly the browsers' push services. "googleapis.com" used to be accepted as a suffix, which also let anyone register
+# e.g. a Google Cloud Storage upload link and have this server POST to it on every alert.
+_PUSH_EXACT_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
+_PUSH_HOST_SUFFIXES = ("push.services.mozilla.com", "notify.windows.com", "push.apple.com")
 
 
 def _valid_push_endpoint(endpoint: str) -> bool:
@@ -6107,7 +6128,8 @@ def _valid_push_endpoint(endpoint: str) -> bool:
         from urllib.parse import urlparse
         u = urlparse(endpoint or "")
         host = (u.hostname or "").lower()
-        return u.scheme == "https" and any(host == suf or host.endswith("." + suf) for suf in _PUSH_HOST_SUFFIXES)
+        return u.scheme == "https" and not u.username and not u.password and (u.port in (None, 443)) and (
+            host in _PUSH_EXACT_HOSTS or any(host.endswith("." + suf) for suf in _PUSH_HOST_SUFFIXES))
     except Exception:
         return False
 

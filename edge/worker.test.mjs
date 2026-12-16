@@ -258,6 +258,16 @@ console.log("Pages, pictures and the shared-address allowance");
   await Promise.all(pending.splice(0));
   check("pictures are still kept a day later", (clock += 23 * 3600_000, state(await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png"))) === "HIT");
 
+  // A burst of requests for one old copy starts only one refresh of the API.
+  await get("/api/standings/all?burst=1"); await Promise.all(pending.splice(0));
+  clock += 10 * 60_000;
+  const before = hits["/api/standings/all"] || 0;
+  const burst = await Promise.all(Array.from({ length: 25 }, () => get("/api/standings/all?burst=1")));
+  await Promise.all(pending.splice(0));
+  check("25 requests for one old copy start just one refresh of the API", burst.every((r) => state(r) === "STALE") && hits["/api/standings/all"] === before + 1, String(hits["/api/standings/all"] - before));
+  check("...and the next refresh can start once that one is done", (clock += 10 * 60_000, state(await get("/api/standings/all?burst=1"))) === "STALE"
+    && (await Promise.all(pending.splice(0)), hits["/api/standings/all"] === before + 2));
+
   // Many phones behind one mobile-network address: reading kept copies must not use up the allowance.
   const shared = mkEnv({ RL_API: counter(3) });
   const callS = (path) => worker.fetch(new Request("https://edge.test" + path, { headers: { "CF-Connecting-IP": "41.90.1.1" } }), shared, ctx);

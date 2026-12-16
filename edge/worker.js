@@ -250,6 +250,11 @@ async function fetchAndStore(request, env, url, ip, store, key, ttl = 0) {
 // scenes). These cost the API nothing, so they are answered before the flood limit is counted:
 // many phones in Kenya share one address through the mobile network, and they must not use up
 // each other's allowance just by reading the same tables.
+// At most one background refresh per page every REFRESH_GAP_MS: kept copies skip the flood limit, so without this
+// every request for an old copy (say a burst of 500 for the same table) would each start its own refresh of the API.
+const REFRESH_GAP_MS = 10_000;
+const lastRefresh = new Map();
+
 async function keptCopy(request, env, ctx, url, ip, ttl, store) {
   const key = cacheKey(url);
   const hit = await store.match(key).catch(() => null);
@@ -259,7 +264,12 @@ async function keptCopy(request, env, ctx, url, ip, ttl, store) {
   const edited = at < (await lastWriteTime(store));
   if (!edited && age < ttl) return { hit, answer: withCors(request, env, hit, "HIT", url) };
   if (!edited && age < ttl + STALE_OK_S && !isLive(url)) {
-    if (ctx && ctx.waitUntil) ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key, ttl).catch(() => {}));
+    const now = Date.now();
+    if (ctx && ctx.waitUntil && !(now - (lastRefresh.get(key.url) || 0) < REFRESH_GAP_MS)) {
+      lastRefresh.set(key.url, now);
+      if (lastRefresh.size > 2000) lastRefresh.delete(lastRefresh.keys().next().value);
+      ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key, ttl).catch(() => {}));
+    }
     return { hit, answer: withCors(request, env, hit, "STALE", url) };
   }
   return { hit, answer: null };

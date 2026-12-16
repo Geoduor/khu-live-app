@@ -185,6 +185,12 @@
     <div id="tsBox" style="margin:10px 0;"></div>
     <button id="loginBtn" onclick="login()">Log In</button>
     <div id="loginMsg" class="msg"></div>
+    <details style="margin-top:14px;">
+      <summary style="cursor:pointer;font-size:13px;">Locked out? Sign in with your admin token</summary>
+      <p class="subtitle" style="margin:8px 0;">If someone keeps trying wrong passwords, the password login locks for everyone for 15 minutes. Your ADMIN_TOKEN (from Render's settings) still gets you in. It is used once to start an 8-hour session and is not kept in this browser.</p>
+      <input id="adminMasterToken" type="password" autocomplete="off" placeholder="Paste ADMIN_TOKEN" />
+      <button class="past-ghost" onclick="loginWithToken()">Sign in with token</button>
+    </details>
   </div>
  </div>
 </div>
@@ -780,7 +786,7 @@
   <div class="admin-panel" id="apanel-growth">
 <div class="card" id="hvCard">
   <div class="section-title">Home screen videos</div>
-  <div class="subtitle">The top of the app's home screen shows highlight videos that move on by themselves; tap one to play it. Videos come from here first, then the highlight links on cup matches, then the YouTube channels we have permission for (hockey videos from the last 60 days). Paste a YouTube link to add one, or hide any that shouldn't be there. Without any videos the home screen shows the top match instead.</div>
+  <div class="subtitle">The top of the app's home screen shows highlight videos that move on by themselves; tap one to play it. Only Kenyan games, and every one of them: videos added here first, then the highlight links on cup matches (every game of a Kenyan cup; in an international one only Kenya's games), then videos from the YouTube channels we have permission for whose title names Kenya or one of our clubs (kept for a year, even after they drop off the channel's feed). Paste a YouTube link to add one, or hide any that shouldn't be there. Without any videos the home screen shows the top match instead.</div>
   <label for="hvUrl">YouTube link</label>
   <input id="hvUrl" type="url" placeholder="https://youtu.be/…" maxlength="300" />
   <label for="hvTitle">Title (what fans see)</label>
@@ -1126,6 +1132,23 @@
     } finally {
       btn.disabled = false;
       btn.textContent = 'Log In';
+    }
+  }
+
+  async function loginWithToken() {
+    const msg = $('loginMsg');
+    const master = $('adminMasterToken').value.trim();
+    $('adminMasterToken').value = '';
+    if (!master) { msg.textContent = 'Paste the admin token first.'; msg.className = 'msg error'; return; }
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/session`, { method: 'POST', headers: { 'x-admin-token': master } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not sign in.');
+      sessionStorage.setItem('khu_admin_token', data.admin_token); // the 8-hour session, never the master token
+      showScreen();
+    } catch (e) {
+      msg.textContent = e.message;
+      msg.className = 'msg error';
     }
   }
 
