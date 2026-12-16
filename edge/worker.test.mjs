@@ -193,7 +193,7 @@ clock += 30_000;
 check("match centre: no stale serving either", state(await get("/api/tournaments/fih-youth/match/m1")) === "MISS" && (clock += 30_000, state(await get("/api/tournaments/fih-youth/match/m1"))) === "MISS");
 clock = t0; // put the test clock back for the checks below
 await Promise.all(pending.splice(0));
-clock += 3000_000 / 10; // 5 minutes later: too old to show before refreshing
+clock += 35 * 60_000; // 35 minutes later: past the serve-and-refresh window, too old to show before refreshing
 apiDown = true;
 let e1 = await get("/api/standings/all");
 check("API down: a recent copy is shown instead of an error", e1.status === 200 && state(e1) === "STALE-ERROR");
@@ -223,6 +223,52 @@ nextStatus = 403;
 await worker.fetch(new Request("https://edge.test/api/admin/results/set", { method: "POST", headers: { "CF-Connecting-IP": "2.2.2.2" }, body: "{}" }), cenv, ctx);
 nextStatus = 200; clock += 1000;
 check("a refused admin attempt does not throw the cache away", state(await get("/api/fixtures")) === "HIT");
+
+console.log("Pages, pictures and the shared-address allowance");
+{
+  // The fake API so far only spoke JSON; the real search-engine pages are HTML, the sitemap XML, crests PNG.
+  const bodies = { "/api/seo/teams/butali": ["<!doctype html><h1>Butali</h1>", "text/html; charset=utf-8"],
+    "/api/seo/sitemap.xml": ["<?xml version='1.0'?><urlset/>", "application/xml"],
+    "/api/logo": ["PNGDATA", "image/png"], "/api/yt-thumb/abcdefghijk.jpg": ["JPEGDATA", "image/jpeg"],
+    "/api/yt-thumb/svgsvgsvgsv.jpg": ["<svg onload=alert(1)>", "image/svg+xml"] };
+  const realFetch = globalThis.fetch; const seen = {};
+  globalThis.fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    const u = new URL(req.url); seen[u.pathname] = (seen[u.pathname] || 0) + 1;
+    const b = bodies[u.pathname];
+    if (b) return new Response(b[0], { status: 200, headers: { "Content-Type": b[1], "Cache-Control": "public, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+    return realFetch(input, init);
+  };
+  await get("/api/seo/teams/butali"); const h2 = await get("/api/seo/teams/butali");
+  check("a real HTML search-engine page is kept at the edge", state(h2) === "HIT" && seen["/api/seo/teams/butali"] === 1 && (await h2.text()).includes("<h1>Butali</h1>"));
+  check("...served as HTML, and the browser may reuse it briefly", h2.headers.get("content-type").startsWith("text/html") && h2.headers.get("cache-control") === "public, max-age=300");
+  await get("/api/seo/sitemap.xml?v=x"); const x2 = await get("/api/seo/sitemap.xml?v=x");
+  check("the real XML sitemap is kept at the edge", state(x2) === "HIT" && x2.headers.get("content-type") === "application/xml");
+  await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png"); const l2 = await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png");
+  check("team crests are kept at the edge", state(l2) === "HIT" && seen["/api/logo"] === 1 && (await l2.text()) === "PNGDATA");
+  check("...and the phone keeps them a day, unable to run as a page",
+    l2.headers.get("cache-control") === "public, max-age=86400" && l2.headers.get("content-security-policy").includes("sandbox") && l2.headers.get("x-content-type-options") === "nosniff");
+  await get("/api/yt-thumb/abcdefghijk.jpg"); const y2 = await get("/api/yt-thumb/abcdefghijk.jpg");
+  check("video thumbnails are kept at the edge", state(y2) === "HIT" && seen["/api/yt-thumb/abcdefghijk.jpg"] === 1);
+  await get("/api/yt-thumb/svgsvgsvgsv.jpg"); await get("/api/yt-thumb/svgsvgsvgsv.jpg");
+  check("an SVG (which can carry script) is never kept", seen["/api/yt-thumb/svgsvgsvgsv.jpg"] === 2);
+  await get("/api/standings/all?fresh=1"); clock += 25 * 60_000; version = 77;
+  const st = await get("/api/standings/all?fresh=1");
+  check("table data 25 minutes old is shown at once while a fresh copy is fetched", state(st) === "STALE");
+  await Promise.all(pending.splice(0));
+  check("pictures are still kept a day later", (clock += 23 * 3600_000, state(await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png"))) === "HIT");
+
+  // Many phones behind one mobile-network address: reading kept copies must not use up the allowance.
+  const shared = mkEnv({ RL_API: counter(3) });
+  const callS = (path) => worker.fetch(new Request("https://edge.test" + path, { headers: { "CF-Connecting-IP": "41.90.1.1" } }), shared, ctx);
+  const codes = [];
+  for (let i = 0; i < 12; i += 1) codes.push((await callS("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png")).status);
+  check("kept copies are answered without counting against a shared address", codes.every((c) => c === 200), codes.join(","));
+  const codes2 = [];
+  for (let i = 0; i < 5; i += 1) codes2.push((await callS("/api/team?name=fresh" + i)).status);
+  check("...but requests that reach the API still count", codes2.includes(429), codes2.join(","));
+  globalThis.fetch = realFetch;
+}
 
 delete globalThis.caches; Date.now = realNow;
 const { freshSeconds } = await import("./worker.js");

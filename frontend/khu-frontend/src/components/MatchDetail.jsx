@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { getMatchDetail } from "../api";
+import { getMatchDetail, peekMatchDetail } from "../api";
+import HeadToHead from "./HeadToHead";
+import { isoDay } from "../utils/khuDate";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
@@ -36,17 +38,19 @@ function EventRow({ e }) {
   );
 }
 
-export default function MatchDetail({ matchUrl, onBack, onOpenTeam }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus }) {
+  // A finished match this phone has opened before shows at once (see api.js "last good answer").
+  const [data, setData] = useState(() => peekMatchDetail(matchUrl));
+  const [loading, setLoading] = useState(() => !peekMatchDetail(matchUrl));
 
   useEffect(() => {
-    setLoading(true);
-    setData(null);
+    const kept = peekMatchDetail(matchUrl);
+    setData(kept);
+    setLoading(!kept);
     let alive = true;
     getMatchDetail(matchUrl)
       .then((d) => alive && setData(d))
-      .catch(() => alive && setData({ error: "Could not load match detail" }))
+      .catch(() => alive && setData((prev) => (prev && !prev.error ? prev : { error: "Could not load match detail" })))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [matchUrl]);
@@ -104,6 +108,19 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam }) {
               <div className="md-events-title">Match events</div>
               {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} />)}
             </div>
+          )}
+
+          {data.home_team && data.away_team && (
+            <HeadToHead
+              a={data.home_team}
+              b={data.away_team}
+              league={data.league_short || ""}
+              before={isoDay(data.date)}
+              aLogo={data.home_logo_url}
+              bLogo={data.away_logo_url}
+              limit={5}
+              onOpenVersus={onOpenVersus}
+            />
           )}
 
           {data.home_score != null && data.away_score != null && (

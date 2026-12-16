@@ -152,16 +152,19 @@ const LIVE = true;
 const CACHE_RULES = [
   [/^\/api\/live$/, 10, LIVE],
   [/^\/api\/match$/, 15, LIVE],
-  [/^\/api\/(fixtures|results|match-notices|team|matches\/history|teams\/all|standings\/all|leagues|playoffs\/nlm)$/, 60],
+  [/^\/api\/(fixtures|results|match-notices|team|matches\/history|matches\/h2h|teams\/history|teams\/all|standings\/all|leagues|playoffs\/nlm)$/, 60],
   [/^\/api\/standings\/[A-Za-z0-9_-]+$/, 60],
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|players\/top-scorers)$/, 120],
   [/^\/api\/seo\/(leagues|teams|seasons|news)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
   [/^\/api\/roundups\/latest$/, 300],
+  [/^\/api\/highlights\/latest$/, 300],
   [/^\/api\/seo\/sitemap\.xml$/, 900],
+  [/^\/api\/logo$/, 86400],                                  // team crests (fetched from KHU by the API)
+  [/^\/api\/yt-thumb\/[A-Za-z0-9_-]{11}\.jpg$/, 86400],     // video thumbnails for the home screen
 ];
-const STALE_OK_S = 300;       // serve-and-refresh window beyond "fresh"
+const STALE_OK_S = 1800;      // serve-and-refresh window beyond "fresh" (never for LIVE rules)
 const ERROR_OK_S = 3600;      // serve an old copy if the API is failing
 const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 const EPOCH_KEY = "https://edge.internal/epoch";
@@ -173,6 +176,17 @@ function freshSeconds(request, url) {
   for (const h of SECRET_HEADERS) if (request.headers.has(h)) return 0;
   for (const [re, ttl] of CACHE_RULES) if (re.test(url.pathname)) return ttl;
   return 0;
+}
+
+// What may be kept: the API's JSON everywhere; the search-engine pages' HTML and the sitemap's XML
+// under /api/seo/; plain pictures (no SVG, which can carry script) for crests and video thumbnails.
+const IMAGE_PATH = /^\/api\/(logo$|yt-thumb\/)/;
+function storable(url, type) {
+  const t = type.toLowerCase();
+  if (t.includes("application/json")) return true;
+  if (url.pathname.startsWith("/api/seo/")) return t.startsWith("text/html") || t.startsWith("application/xml") || t.startsWith("text/xml");
+  if (IMAGE_PATH.test(url.pathname)) return /^image\/(png|jpeg|webp|gif)$/.test(t.split(";")[0].trim());
+  return false;
 }
 
 function isLive(url) {
@@ -198,56 +212,75 @@ async function noteWrite(store) {
   try { await store.put(EPOCH_KEY, new Response(String(Date.now()), { headers: { "Cache-Control": "max-age=86400" } })); } catch (e) { /* best effort */ }
 }
 
-function withCors(request, env, copy, state) {
+function withCors(request, env, copy, state, url) {
   const h = new Headers(copy.headers);
   for (const k of [...h.keys()]) if (k.startsWith("access-control-") || k === "vary" || k === "x-edge-cached-at" || k === "set-cookie") h.delete(k);
   for (const [k, v] of Object.entries(corsHeaders(request, env))) h.set(k, v);
-  h.set("Cache-Control", "no-cache");
+  if (url && IMAGE_PATH.test(url.pathname)) {
+    // Pictures never change at an address: let the phone keep them a day, and they can never run as a page.
+    h.set("Cache-Control", "public, max-age=86400");
+    h.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  } else if (url && url.pathname.startsWith("/api/seo/")) {
+    h.set("Cache-Control", "public, max-age=300");
+  } else {
+    h.set("Cache-Control", "no-cache");
+  }
   h.set("X-Edge-Cache", state);
   h.set("X-Content-Type-Options", "nosniff");
   return new Response(copy.body, { status: copy.status, headers: h });
 }
 
-async function fetchAndStore(request, env, url, ip, store, key) {
+async function fetchAndStore(request, env, url, ip, store, key, ttl = 0) {
   const upstream = await fetch(toBackend(request, env, url, ip, undefined));
   const type = upstream.headers.get("content-type") || "";
   const cc = (upstream.headers.get("cache-control") || "").toLowerCase();
-  const cacheable = upstream.status === 200 && type.includes("application/json") && !upstream.headers.has("set-cookie")
+  const cacheable = upstream.status === 200 && storable(url, type) && !upstream.headers.has("set-cookie")
     && !cc.includes("no-store") && !cc.includes("private");
   if (!cacheable) return { upstream, stored: null };
   const bytes = await upstream.arrayBuffer();
   if (bytes.byteLength > MAX_CACHED_BYTES) return { upstream: new Response(bytes, upstream), stored: null };
-  const headers = new Headers({ "Content-Type": type, "x-edge-cached-at": String(Date.now()), "Cache-Control": `max-age=${ERROR_OK_S}` });
+  const keep = Math.max(ERROR_OK_S, ttl + STALE_OK_S);
+  const headers = new Headers({ "Content-Type": type, "x-edge-cached-at": String(Date.now()), "Cache-Control": `max-age=${keep}` });
   const copy = new Response(bytes, { status: 200, headers });
   try { await store.put(key, copy.clone()); } catch (e) { /* a failed save must never break the page */ }
   return { upstream: null, stored: copy };
 }
 
-async function cachedGet(request, env, ctx, url, ip, ttl, store) {
+// A kept copy that may be shown now (fresh, or old-but-recent while a new one is fetched behind the
+// scenes). These cost the API nothing, so they are answered before the flood limit is counted:
+// many phones in Kenya share one address through the mobile network, and they must not use up
+// each other's allowance just by reading the same tables.
+async function keptCopy(request, env, ctx, url, ip, ttl, store) {
   const key = cacheKey(url);
   const hit = await store.match(key).catch(() => null);
-  if (hit) {
-    const at = Number(hit.headers.get("x-edge-cached-at") || 0);
-    const age = (Date.now() - at) / 1000;
-    const edited = at < (await lastWriteTime(store));
-    if (!edited && age < ttl) return withCors(request, env, hit, "HIT");
-    if (!edited && age < ttl + STALE_OK_S && !isLive(url)) {
-      if (ctx && ctx.waitUntil) ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key).catch(() => {}));
-      return withCors(request, env, hit, "STALE");
-    }
+  if (!hit) return { hit: null, answer: null };
+  const at = Number(hit.headers.get("x-edge-cached-at") || 0);
+  const age = (Date.now() - at) / 1000;
+  const edited = at < (await lastWriteTime(store));
+  if (!edited && age < ttl) return { hit, answer: withCors(request, env, hit, "HIT", url) };
+  if (!edited && age < ttl + STALE_OK_S && !isLive(url)) {
+    if (ctx && ctx.waitUntil) ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key, ttl).catch(() => {}));
+    return { hit, answer: withCors(request, env, hit, "STALE", url) };
   }
+  return { hit, answer: null };
+}
+
+async function cachedGet(request, env, ctx, url, ip, ttl, store, known) {
+  const key = cacheKey(url);
+  const { hit, answer } = known || (await keptCopy(request, env, ctx, url, ip, ttl, store));
+  if (answer) return answer;
   try {
-    const { upstream, stored } = await fetchAndStore(request, env, url, ip, store, key);
-    if (stored) return withCors(request, env, stored, "MISS");
+    const { upstream, stored } = await fetchAndStore(request, env, url, ip, store, key, ttl);
+    if (stored) return withCors(request, env, stored, "MISS", url);
     if (upstream.status >= 500 && hit && (Date.now() - Number(hit.headers.get("x-edge-cached-at") || 0)) / 1000 < ERROR_OK_S) {
-      return withCors(request, env, hit, "STALE-ERROR");
+      return withCors(request, env, hit, "STALE-ERROR", url);
     }
     const out = new Response(upstream.body, upstream);
     out.headers.set("X-Content-Type-Options", "nosniff");
     out.headers.set("X-Edge-Cache", "BYPASS");
     return out;
   } catch (e) {
-    if (hit && (Date.now() - Number(hit.headers.get("x-edge-cached-at") || 0)) / 1000 < ERROR_OK_S) return withCors(request, env, hit, "STALE-ERROR");
+    if (hit && (Date.now() - Number(hit.headers.get("x-edge-cached-at") || 0)) / 1000 < ERROR_OK_S) return withCors(request, env, hit, "STALE-ERROR", url);
     throw e;
   }
 }
@@ -271,6 +304,12 @@ export default {
       if (await limited(env.RL_ORDER, ipKey(ip))) return reply(request, env, 429, "Too many orders from this connection. Wait a minute and try again.", { "Retry-After": "60" });
       if (!(await turnstileOk(request, env, ip))) return reply(request, env, 403, "Please complete the human check and try again.");
     }
+    // A copy kept here is answered first: it costs the API nothing, so it is not counted below.
+    const store = globalThis.caches && globalThis.caches.default;
+    const ttl = store ? freshSeconds(request, url) : 0;
+    const known = ttl ? await keptCopy(request, env, ctx, url, ip, ttl, store) : null;
+    if (known && known.answer) return known.answer;
+
     // Search-engine pages arrive through Vercel (one shared address for every crawler) and are cached
     // here, so they skip the per-address flood limit; the backend renders them from memory.
     const seoPage = request.method === "GET" && url.pathname.startsWith("/api/seo/");
@@ -278,9 +317,7 @@ export default {
       return reply(request, env, 429, "Too many requests. Slow down and try again shortly.", { "Retry-After": "60" });
     }
 
-    const store = globalThis.caches && globalThis.caches.default;
-    const ttl = store ? freshSeconds(request, url) : 0;
-    if (ttl) return cachedGet(request, env, ctx, url, ip, ttl, store);
+    if (ttl) return cachedGet(request, env, ctx, url, ip, ttl, store, known);
 
     const hasBody = request.method === "POST" || request.method === "DELETE";
     const body = hasBody ? await request.arrayBuffer() : undefined;

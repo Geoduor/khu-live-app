@@ -4956,6 +4956,70 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
     return r
 
 
+# ── Team history (every season) and head-to-head (team_history.py) ───────────
+import team_history as _th
+
+
+def _th_same_team(a: str, b: str) -> bool:
+    na, nb = _normalize_team_name(a), _normalize_team_name(b)
+    return na == nb or nb in _alias_group_for(na) or _same_team_other_spelling(a, b)
+
+
+def _th_live_rows() -> list:
+    """This season's played matches from the cache (the archive copy can be a few minutes behind)."""
+    out = []
+    for m in (cache.get("fixtures_results") or {}).get("results", []) or []:
+        k = _match_key(m)
+        r = _th._row(k, k.rsplit("|", 1)[1][:4], m.get("league_short", ""), k.rsplit("|", 1)[1], m)
+        if r:
+            out.append(r)
+    return out
+
+
+def _th_gender(league: str) -> str:
+    """League short code or key -> 'men' / 'women' / '' (unknown)."""
+    lg = (league or "").strip()
+    blk = cache["standings"].get(lg) or next((b for b in cache["standings"].values()
+                                              if (b.get("short") or "").upper() == lg.upper()), None)
+    if blk and blk.get("gender") in ("men", "women"):
+        return blk["gender"]
+    return _th.league_gender(lg)
+
+
+def _th_refresh_job():
+    _th.refresh(db.load_played_archive)
+
+
+scheduler.add_job(_th_refresh_job, "interval", minutes=10, id="team_history", replace_existing=True,
+                  max_instances=1, coalesce=True, next_run_time=datetime.now() + timedelta(seconds=30))
+
+
+@app.get("/api/teams/history")
+def team_history(request: Request, name: str = "", league: str = ""):
+    """Every played match of a team in every season we hold, newest season first, with the record per season."""
+    _rate_limit(request, "history", 60, 60)
+    name = re.sub(r"[\x00-\x1f]", "", name or "").strip()[:80]
+    if len(name) < 2:
+        raise HTTPException(status_code=422, detail="Give a team name.")
+    return _th.team_history(db.load_played_archive, name, _th_gender(league[:20]), _th_same_team, extra=_th_live_rows(),
+                            aliases=_alias_group_for(_normalize_team_name(name)))
+
+
+@app.get("/api/matches/h2h")
+def head_to_head(request: Request, a: str = "", b: str = "", league: str = "", before: str = ""):
+    """Past meetings of two teams (newest first), with wins, draws and goals counted from team a's side.
+    before=YYYY-MM-DD keeps only meetings before that day (e.g. before the match being looked at)."""
+    _rate_limit(request, "history", 60, 60)
+    a = re.sub(r"[\x00-\x1f]", "", a or "").strip()[:80]
+    b = re.sub(r"[\x00-\x1f]", "", b or "").strip()[:80]
+    if len(a) < 2 or len(b) < 2:
+        raise HTTPException(status_code=422, detail="Give both team names.")
+    if before and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", before):
+        raise HTTPException(status_code=422, detail="before must be a date like 2026-12-19.")
+    return _th.head_to_head(db.load_played_archive, a, b, _th_gender(league[:20]), _th_same_team,
+                            before=before, extra=_th_live_rows(), aliases=_alias_group_for(_normalize_team_name(a)))
+
+
 # ══════════════════════════════════════════════════════
 # ANALYTICS, SPONSOR SLOT, SEASON HISTORY
 # ══════════════════════════════════════════════════════
@@ -5516,6 +5580,96 @@ def seo_sitemap():
     urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),
              ("/terms.html", "yearly", "0.2"), ("/refunds.html", "yearly", "0.2")]
     return Response(_seo.sitemap(urls), media_type="application/xml", headers=_SEO_HEADERS)
+
+
+# ── Highlight videos for the home screen (home_videos.py) ────────────────────
+import home_videos as _hv
+
+
+def _hv_team_names() -> list:
+    return [r.get("team") for blk in cache["standings"].values() for r in blk.get("standings", []) or [] if r.get("team")]
+
+
+def _hv_refresh_job():
+    try:
+        _hv.refresh_channels(_hv_team_names())
+    except Exception as e:  # noqa: BLE001 - the home screen must never depend on YouTube
+        logger.warning("Home videos refresh failed: %s", type(e).__name__)
+
+
+scheduler.add_job(_hv_refresh_job, "interval", minutes=20, id="home_videos", replace_existing=True,
+                  max_instances=1, coalesce=True, next_run_time=datetime.now() + timedelta(seconds=45))
+
+
+class HomeVideoIn(BaseModel):
+    url: str = Field(min_length=11, max_length=300)
+    title: str = Field(default="", max_length=120)
+    subtitle: str = Field(default="", max_length=80)
+    credit: str = Field(default="", max_length=80)
+
+
+class HomeVideoHide(BaseModel):
+    youtube_id: str = Field(min_length=11, max_length=11)
+
+
+@app.get("/api/highlights/latest")
+def highlights_latest():
+    """Highlight videos for the top of the home screen (newest first, at most 8)."""
+    return {"videos": _hv.latest(db)}
+
+
+@app.get("/api/yt-thumb/{video_id}.jpg")
+def yt_thumbnail(video_id: str, request: Request):
+    """A video's thumbnail, fetched by the server so the viewer's phone never contacts YouTube before play."""
+    _rate_limit(request, "yt-thumb", 240, 60)
+    try:
+        body, ctype = _hv.thumbnail(video_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="No such video.")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="No thumbnail.")
+    return Response(content=body, media_type=ctype, headers={
+        "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+@app.get("/api/admin/home-videos")
+def admin_home_videos(x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {"showing": _hv.latest(db), "saved": db.list_home_videos(),
+            "channel": {k: v for k, v in _hv.CHANNEL.items() if k != "videos"}}
+
+
+@app.post("/api/admin/home-videos")
+def admin_home_video_add(payload: HomeVideoIn, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    vid = _hv.youtube_id_from(payload.url)
+    if not vid:
+        raise HTTPException(status_code=400, detail="That is not a YouTube link.")
+    clean = lambda t, n: re.sub(r"[\x00-\x1f\x7f]", "", t or "").strip()[:n]
+    db.save_home_video(vid, clean(payload.title, 120), clean(payload.subtitle, 80), clean(payload.credit, 80))
+    return {"message": "Added to the home screen.", "youtube_id": vid}
+
+
+@app.post("/api/admin/home-videos/hide")
+def admin_home_video_hide(payload: HomeVideoHide, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if not _hv.VID_RE.match(payload.youtube_id):
+        raise HTTPException(status_code=400, detail="Bad video id.")
+    db.save_home_video(payload.youtube_id, hidden=True)
+    return {"message": "Hidden from the home screen."}
+
+
+@app.post("/api/admin/home-videos/remove")
+def admin_home_video_delete(payload: HomeVideoHide, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if not db.delete_home_video(payload.youtube_id):
+        raise HTTPException(status_code=404, detail="Not in the list.")
+    return {"message": "Removed. (An automatic video that was hidden shows again.)"}
 
 
 # ── Weekly round-up articles (roundups.py) ───────────────────────────────────
@@ -6127,6 +6281,7 @@ def _enrich_match_detail(data: dict, url: str) -> dict:
     if found:
         key, m = found
         out["league"] = m.get("league", "")
+        out["league_short"] = m.get("league_short", "")
         out["scorers"] = m.get("scorers", []) or []
         out["cards"] = m.get("cards", []) or []
         out["home_logo_url"] = m.get("home_logo_url", "")
@@ -6161,10 +6316,55 @@ def get_match_detail(url: str, request: Request):
 
     cached = _match_cache.get(url)
     # Live matches should never be served from cache — always fetch fresh
-    if cached and (time.time() - cached[1]) < TEAM_CACHE_TTL and not cached[0].get("is_live"):
+    if cached and (time.time() - cached[1]) < _match_cache_ttl(cached[0]) and not cached[0].get("is_live"):
         return _enrich_match_detail(cached[0], url)
 
     data = scrape_match_detail(url)
     if not data.get("error"):
         _cache_put(_match_cache, url, (data, time.time()))
     return _enrich_match_detail(data, url)
+
+
+FINISHED_MATCH_TTL = 6 * 3600   # a finished match's page never changes; keep it far longer than an upcoming one
+MATCH_WARM_RESULTS = 16         # newest results whose pages are fetched ahead of time
+MATCH_WARM_FIXTURES = 8         # and the next fixtures
+MATCH_WARM_GAP_S = 1.5          # pause between pages, to be gentle on KHU's site
+
+
+def _match_cache_ttl(d: dict) -> int:
+    finished = d.get("home_score") is not None and d.get("away_score") is not None and not d.get("is_live")
+    return FINISHED_MATCH_TTL if finished else TEAM_CACHE_TTL
+
+
+def _warm_match_pages():
+    """Fetch the pages of the newest results and next fixtures before anyone taps them, so a match
+    opens at once instead of waiting on KHU's (slow) site. Skips pages already kept and live games."""
+    fr = cache.get("fixtures_results") or {}
+    newest = sorted((m for m in fr.get("results", []) or [] if m.get("match_url")),
+                    key=lambda m: _parse_match_date(m.get("date", "")), reverse=True)[:MATCH_WARM_RESULTS]
+    soonest = sorted((m for m in fr.get("fixtures", []) or [] if m.get("match_url")),
+                     key=lambda m: _parse_match_date(m.get("date", "")))[:MATCH_WARM_FIXTURES]
+    fetched = 0
+    for m in newest + soonest:
+        url = m["match_url"]
+        if not _is_khu_image_url(url) or len(url) > 500:
+            continue
+        hit = _match_cache.get(url)
+        if hit and time.time() - hit[1] < _match_cache_ttl(hit[0]) * 0.8:
+            continue
+        try:
+            data = scrape_match_detail(url)
+        except Exception as e:  # noqa: BLE001 - warming is a nicety; never let it break anything
+            logger.warning("Match page warm-up failed: %s", type(e).__name__)
+            continue
+        if not data.get("error") and not data.get("is_live"):
+            _cache_put(_match_cache, url, (data, time.time()))
+            fetched += 1
+        time.sleep(MATCH_WARM_GAP_S)
+    if fetched:
+        logger.info("Match pages fetched ahead of time: %d", fetched)
+    return fetched
+
+
+scheduler.add_job(_warm_match_pages, "interval", minutes=30, id="match_warm", replace_existing=True,
+                  max_instances=1, coalesce=True, next_run_time=datetime.now() + timedelta(minutes=2))

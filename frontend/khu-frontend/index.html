@@ -63,6 +63,9 @@
         ]
       }
     </script>
+    <!-- Open the connection to the API early (data calls use CORS; crests and thumbnails don't). -->
+    <link rel="preconnect" href="https://khu-edge.geoduor.workers.dev" crossorigin />
+    <link rel="preconnect" href="https://khu-edge.geoduor.workers.dev" />
     <script src="/edge-config.js"></script>
   </head>
   <body>

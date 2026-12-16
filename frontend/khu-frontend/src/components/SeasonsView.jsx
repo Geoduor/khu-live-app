@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { getHonours, getSeason, getMatchHistory } from "../api";
+import { getHonours, getSeason, getMatchHistory, peekHonours } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
 
 /** Past seasons: roll of honour, then the final tables of a chosen season. */
 export default function SeasonsView() {
-  const [honours, setHonours] = useState(null);
+  const [honours, setHonours] = useState(() => peekHonours()?.seasons || null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState("");
   const [detail, setDetail] = useState(null);
@@ -16,7 +16,7 @@ export default function SeasonsView() {
     let alive = true;
     getHonours()
       .then((d) => alive && setHonours(d.seasons || []))
-      .catch(() => alive && setError("Could not load past seasons. Please try again."));
+      .catch(() => alive && !peekHonours() && setError("Could not load past seasons. Please try again."));
     return () => { alive = false; };
   }, []);
 

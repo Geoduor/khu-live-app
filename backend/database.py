@@ -1243,6 +1243,64 @@ def import_tournaments_seed(tournaments: list, matches: list, retired_ids: list 
 # the app: saving a label that already exists is refused. Deleting needs a
 # deliberate direct database action, not an API call.
 
+def _ensure_home_video_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS home_videos (
+            youtube_id TEXT PRIMARY KEY,
+            title      TEXT DEFAULT '',
+            subtitle   TEXT DEFAULT '',
+            credit     TEXT DEFAULT '',
+            hidden     INTEGER DEFAULT 0,
+            added_by   TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+
+def list_home_videos() -> list:
+    """Videos the admin added for the home screen, and ones they hid (hidden=1)."""
+    conn = get_connection()
+    try:
+        _ensure_home_video_table(conn)
+        rows = conn.execute("SELECT * FROM home_videos ORDER BY created_at DESC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def save_home_video(youtube_id: str, title: str = "", subtitle: str = "", credit: str = "", hidden: bool = False,
+                    added_by: str = "admin") -> None:
+    """Add a video for the home screen (or mark one hidden). Re-adding a hidden video shows it again."""
+    conn = get_connection()
+    try:
+        _ensure_home_video_table(conn)
+        row = conn.execute("SELECT youtube_id FROM home_videos WHERE youtube_id = ?", (youtube_id,)).fetchone()
+        now = datetime.now().isoformat(timespec="seconds")
+        if row is None:
+            conn.execute("INSERT INTO home_videos (youtube_id, title, subtitle, credit, hidden, added_by, created_at) VALUES (?,?,?,?,?,?,?)",
+                         (youtube_id, title, subtitle, credit, 1 if hidden else 0, added_by, now))
+        elif hidden:
+            conn.execute("UPDATE home_videos SET hidden = 1 WHERE youtube_id = ?", (youtube_id,))
+        else:
+            conn.execute("UPDATE home_videos SET hidden = 0, title = ?, subtitle = ?, credit = ?, created_at = ? WHERE youtube_id = ?",
+                         (title, subtitle, credit, now, youtube_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_home_video(youtube_id: str) -> bool:
+    """Forget an added or hidden video (a hidden automatic video shows again)."""
+    conn = get_connection()
+    try:
+        _ensure_home_video_table(conn)
+        cur = conn.execute("DELETE FROM home_videos WHERE youtube_id = ?", (youtube_id,))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
 def _ensure_roundup_table(conn):
     conn.execute("""
         CREATE TABLE IF NOT EXISTS roundups (
@@ -1604,6 +1662,18 @@ def query_match_archive(league="", team="", date_from="", date_to="", season="",
             "SELECT match_key, data_json FROM match_archive" + w + " ORDER BY match_date DESC, match_key LIMIT ? OFFSET ?",
             tuple(args) + (int(limit), int(offset))).fetchall()
         return {"total": total, "matches": [{**json.loads(r["data_json"]), "match_key": r["match_key"]} for r in rows]}
+    finally:
+        conn.close()
+
+
+def load_played_archive() -> list:
+    """Every archived match that has a score: [(match_key, season, league_short, match_date, data)].
+    Read into memory by team_history.py for team pages and head-to-head."""
+    conn = get_connection()
+    try:
+        _ensure_archive_tables(conn)
+        rows = conn.execute("SELECT match_key, season, league_short, match_date, data_json FROM match_archive WHERE played = 1").fetchall()
+        return [(r["match_key"], r["season"], r["league_short"], r["match_date"], json.loads(r["data_json"])) for r in rows]
     finally:
         conn.close()
 

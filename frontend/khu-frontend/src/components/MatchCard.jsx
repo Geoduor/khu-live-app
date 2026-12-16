@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useContext } from "react";
+import { OpenVersusContext } from "../utils/navContext";
 import TeamLogo from "./TeamLogo";
 import ShareButton from "./ShareButton";
 import { teamLogoUrl } from "../api";
@@ -69,21 +70,30 @@ export function statusLine(match) {
  * Star icons let users favorite either team directly from the match card.
  */
 export default function MatchCard({ match, onOpenMatch, onOpenTeam, isFavorite, toggleFavorite }) {
+  const openVersus = useContext(OpenVersusContext);
   const info = match.status_info || null;
   // A match with a status notice is never shown as "live" or with a final score
   // unless it was awarded: the notice explains what really happened.
   const state = info && info.status !== "awarded" ? "NS" : (match.state || (match.home_score != null ? "FT" : "NS"));
-  const clickable = Boolean(match.match_url && onOpenMatch);
+  // With a KHU match page: open it (it shows the head-to-head too). Without one (fixtures from KHU's
+  // PDF calendar): open the two teams' head-to-head instead.
+  const canMatch = Boolean(match.match_url && onOpenMatch);
+  const canVersus = !canMatch && Boolean(openVersus && match.home_team && match.away_team);
+  const clickable = canMatch || canVersus;
+  const open = () => {
+    if (canMatch) onOpenMatch(match.match_url);
+    else if (canVersus) openVersus({ a: match.home_team, b: match.away_team, league: match.league_short || "" });
+  };
 
   return (
     <div
       className={`match-card ${state === "LIVE" ? "match-card-live" : ""} ${clickable ? "match-card-clickable" : ""}`}
-      onClick={() => clickable && onOpenMatch(match.match_url)}
+      onClick={() => clickable && open()}
       {...(clickable ? {
         role: "button",
         tabIndex: 0,
-        "aria-label": `${match.home_team} versus ${match.away_team} — open match details`,
-        onKeyDown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpenMatch(match.match_url); } },
+        "aria-label": `${match.home_team} versus ${match.away_team} — ${canMatch ? "open match details" : "open head-to-head"}`,
+        onKeyDown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); open(); } },
       } : {})}
     >
       <div className="match-meta">

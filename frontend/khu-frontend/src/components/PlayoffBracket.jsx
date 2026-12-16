@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { getPlayoffBracket } from "../api";
+import { getPlayoffBracket, peekPlayoffBracket } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
@@ -49,13 +49,13 @@ function BracketMatchup({ match, onOpenTeam }) {
 }
 
 export default function PlayoffBracket({ onBack, onOpenTeam }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => peekPlayoffBracket());
+  const [loading, setLoading] = useState(() => !peekPlayoffBracket());
 
   useEffect(() => {
     getPlayoffBracket()
       .then(setData)
-      .catch(() => setData({ error: "Could not load playoff bracket" }))
+      .catch(() => setData((prev) => (prev && !prev.error ? prev : { error: "Could not load playoff bracket" })))
       .finally(() => setLoading(false));
   }, []);
 

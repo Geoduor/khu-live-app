@@ -6,6 +6,7 @@
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket
+//   ...?o=vs&a=<team>&b=<team>&l=<league code>     two teams' head-to-head
 // Home with nothing open keeps the clean address. Every part is checked against a
 // strict pattern (and team/match links must point at kenyahockeyunion.org), so a
 // hand-edited or hostile address can never do anything but open Home.
@@ -15,6 +16,7 @@ const TID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const CAT_RE = /^[a-z]{1,20}$/;
 const VIEWS = ["matches", "tables"];
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
+const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
 const HOME = { tab: "home", league: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
 
 function khuUrl(u) {
@@ -34,6 +36,11 @@ function parseOverlay(q) {
   if (o === "shop" || o === "bracket") return { type: o };
   if (o === "player") { const id = p.get("id"); return id && ID_RE.test(id) ? { type: "player", id } : null; }
   if (o === "match") { const u = khuUrl(p.get("u")); return u ? { type: "match", url: u } : null; }
+  if (o === "vs") {
+    const a = clean(p.get("a"), 80).trim(), b = clean(p.get("b"), 80).trim();
+    const l = p.get("l") && SHORT_RE.test(p.get("l")) ? p.get("l") : "";
+    return a.length >= 2 && b.length >= 2 ? { type: "versus", a, b, league: l } : null;
+  }
   if (o === "team") {
     const u = p.get("u") ? khuUrl(p.get("u")) : "";
     const name = clean(p.get("n"), 80), league = p.get("l") && KEY_RE.test(p.get("l")) ? p.get("l") : "";
@@ -86,6 +93,10 @@ export function buildHash(place) {
   else if (o && o.type === "bracket") q = new URLSearchParams({ o: "bracket" });
   else if (o && o.type === "player" && ID_RE.test(String(o.id || ""))) q = new URLSearchParams({ o: "player", id: String(o.id) });
   else if (o && o.type === "match" && khuUrl(o.url)) q = new URLSearchParams({ o: "match", u: o.url });
+  else if (o && o.type === "versus" && clean(o.a, 80).trim().length >= 2 && clean(o.b, 80).trim().length >= 2) {
+    q = new URLSearchParams({ o: "vs", a: clean(o.a, 80), b: clean(o.b, 80) });
+    if (o.league && SHORT_RE.test(o.league)) q.set("l", o.league);
+  }
   else if (o && o.type === "team" && (khuUrl(o.url) || (!o.url && o.name))) {
     q = new URLSearchParams({ o: "team" });
     if (o.url) q.set("u", o.url);

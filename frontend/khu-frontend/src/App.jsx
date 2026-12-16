@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import "./App.css";
-import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, teamLogoUrl, getShopStores } from "./api";
+import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, teamLogoUrl, getShopStores,
+  peekLeagues, peekFixtures, peekResults } from "./api";
 import { usePushNotifications } from "./hooks/usePushNotifications";
 import { useFavorites, useOnboarding } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
@@ -12,7 +13,6 @@ import TeamProfile from "./components/TeamProfile";
 import PastMatches from "./components/PastMatches";
 import PlayerProfile from "./components/PlayerProfile";
 import SponsorSlot from "./components/SponsorSlot";
-import CupsTab from "./components/CupsTab";
 import ScoreTicker from "./components/ScoreTicker";
 import { trackView } from "./utils/track";
 import MatchDetail from "./components/MatchDetail";
@@ -21,9 +21,15 @@ import OnboardingPicker from "./components/OnboardingPicker";
 import TeamLogo from "./components/TeamLogo";
 import InstallBanner from "./components/InstallBanner";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
-import ShopView from "./components/ShopView";
 import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
+import { OpenVersusContext } from "./utils/navContext";
+import { lazyPage, preloadWhenIdle } from "./utils/lazyPage";
+
+// The two biggest, least-visited pages load on their own, fetched quietly once the app is open.
+const CupsTab = lazyPage(() => import("./components/CupsTab"));
+const ShopView = lazyPage(() => import("./components/ShopView"));
+import { VersusView } from "./components/HeadToHead";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
 import HomeView from "./components/HomeView";
@@ -48,18 +54,20 @@ const POLL_INTERVAL_MS = 45000; // 45s — matches FotMob/SofaScore live polling
 function App() {
   const [initialPlace] = useState(() => readInitial()); // tab (and league) remembered in the address
   const [tab, setTab] = useState(initialPlace.tab);
-  const [leagues, setLeagues] = useState([]);
+  // Each list opens with what this phone saw last (see api.js "last good answer"), then refreshes.
+  const [firstLook] = useState(() => ({ leagues: peekLeagues(), fixtures: peekFixtures(), results: peekResults() }));
+  const [leagues, setLeagues] = useState(() => firstLook.leagues?.leagues || []);
   const [selectedLeague, setSelectedLeague] = useState(initialPlace.league || "premier_league_men");
   const [standings, setStandings] = useState(null);
-  const [fixtures, setFixtures] = useState(null);
-  const [results, setResults] = useState(null);
+  const [fixtures, setFixtures] = useState(() => firstLook.fixtures);
+  const [results, setResults] = useState(() => firstLook.results);
   const [live, setLive] = useState(null);
   const [health, setHealth] = useState(null);
 
-  const [loadingLeagues, setLoadingLeagues] = useState(true);
+  const [loadingLeagues, setLoadingLeagues] = useState(() => !(firstLook.leagues?.leagues || []).length);
   const [loadingStandings, setLoadingStandings] = useState(true);
-  const [loadingFixtures, setLoadingFixtures] = useState(true);
-  const [loadingResults, setLoadingResults] = useState(true);
+  const [loadingFixtures, setLoadingFixtures] = useState(() => !firstLook.fixtures);
+  const [loadingResults, setLoadingResults] = useState(() => !firstLook.results);
   const [isTabVisible, setIsTabVisible] = useState(!document.hidden);
 
   const [backendError, setBackendError] = useState(null);
@@ -76,6 +84,13 @@ function App() {
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
+  useEffect(() => preloadWhenIdle([CupsTab, ShopView]), []);
+  // Head-to-head page for two teams; Back returns to whatever was open before it.
+  const openVersus = useCallback(({ a, b, league = "" }) => {
+    if (!a || !b) return;
+    setOverlay((prev) => ({ type: "versus", a, b, league, from: prev && prev.type !== "versus" ? prev : null }));
+    window.scrollTo(0, 0);
+  }, []);
   // Score ticker taps: open a league match, or jump to a tournament's page (Men/Women kept).
   const tickerOpenMatch = useCallback((url) => setOverlay({ type: "match", url }), []);
   const tickerOpenTournament = useCallback((tid, cat) => {
@@ -170,6 +185,12 @@ function App() {
         .catch(err => {
           if (cancelled) return;
           console.error("Failed to load leagues:", err);
+          // With a saved copy on screen, never cover it with the full-screen wait: retry quietly.
+          const haveCopy = (firstLook.leagues?.leagues || []).length > 0;
+          if (haveCopy) {
+            if (n < MAX_ATTEMPTS) setTimeout(() => attempt(n + 1), Math.min(4000 * n, 12000));
+            return;
+          }
           if (n < MAX_ATTEMPTS) {
             setWakeAttempt(n);
             setTimeout(() => attempt(n + 1), Math.min(4000 * n, 12000));
@@ -182,7 +203,7 @@ function App() {
     };
     attempt(1);
     return () => { cancelled = true; };
-  }, []);
+  }, [firstLook]);
 
   // ── Load health status ──
   const checkHealth = useCallback(() => {
@@ -243,7 +264,7 @@ function App() {
       })
       .catch(err => {
         console.error("Failed to load fixtures:", err);
-        setFixtures({ error: "Could not load fixtures", fixtures: [] });
+        setFixtures((prev) => (prev && !prev.error ? prev : { error: "Could not load fixtures", fixtures: [] })); // keep the last copy if we have one
         setLoadingFixtures(false);
       });
   }, []);
@@ -257,7 +278,7 @@ function App() {
       })
       .catch(err => {
         console.error("Failed to load results:", err);
-        setResults({ error: "Could not load results", results: [] });
+        setResults((prev) => (prev && !prev.error ? prev : { error: "Could not load results", results: [] }));
         setLoadingResults(false);
       });
   }, []);
@@ -345,6 +366,7 @@ function App() {
     || ["partial", "cached", "error", "unreachable"].includes(health?.status);
 
   return (
+    <OpenVersusContext.Provider value={openVersus}>
     <div className="App">
       {showOnboarding && <OnboardingPicker onComplete={handleOnboardingComplete} />}
 
@@ -439,15 +461,18 @@ function App() {
             .main sat BEHIND the header and was invisible and untappable. */}
         {!overlay && <InstallBanner />}
         {overlay?.type === "team" && (
-          <TeamProfile teamUrl={overlay.url} teamName={overlay.name} league={overlay.league} onBack={closeOverlay} onOpenTeam={openTeam} onOpenPlayer={openPlayer} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
+          <TeamProfile teamUrl={overlay.url} teamName={overlay.name} league={overlay.league} onBack={closeOverlay} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenVersus={openVersus} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
         )}
         {overlay?.type === "player" && (
           <PlayerProfile playerId={overlay.id} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} />
         )}
         {overlay?.type === "match" && (
-          <MatchDetail matchUrl={overlay.url} onBack={closeOverlay} onOpenTeam={openTeam} />
+          <MatchDetail matchUrl={overlay.url} onBack={closeOverlay} onOpenTeam={openTeam} onOpenVersus={openVersus} />
         )}
-        {overlay?.type === "shop" && <ShopView onBack={closeOverlay} />}
+        {overlay?.type === "versus" && (
+          <VersusView a={overlay.a} b={overlay.b} league={overlay.league} onBack={() => setOverlay(overlay.from || null)} />
+        )}
+        {overlay?.type === "shop" && <Suspense fallback={<LoadingState message="Opening the shop..." />}><ShopView onBack={closeOverlay} /></Suspense>}
         {overlay?.type === "bracket" && (
           <PlayoffBracket onBack={closeOverlay} onOpenTeam={openTeam} />
         )}
@@ -493,7 +518,7 @@ function App() {
           <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} onOpenTeam={openTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
         )}
 
-        {!overlay && tab === "tournaments" && <CupsTab place={cups} onPlace={setCups} />}
+        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} /></Suspense>}
 
         {!overlay && tab === "results" && (
           <ResultsView results={results} leagues={leagues} loading={loadingResults} onOpenMatch={openMatch} onOpenTeam={openTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
@@ -515,6 +540,7 @@ function App() {
         ))}
       </div>
     </div>
+    </OpenVersusContext.Provider>
   );
 }
 

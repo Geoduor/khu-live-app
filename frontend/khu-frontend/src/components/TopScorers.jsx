@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { getTopScorers } from "../api";
+import { getTopScorers, peekTopScorers } from "../api";
 import LoadingState from "./LoadingState";
 import ShareButton from "./ShareButton";
 import { renderScorersCard, shareCanvas, slug, shareText } from "../utils/shareCard";
@@ -10,20 +10,21 @@ import { renderScorersCard, shareCanvas, slug, shareText } from "../utils/shareC
  * list is only as complete as the scorers KHU Live has been given.
  */
 export default function TopScorers({ leagueShort, leagueName, onOpenTeam, onOpenPlayer }) {
-  const [players, setPlayers] = useState(null);
+  const kept = (s) => peekTopScorers(s)?.players || null;
+  const [players, setPlayers] = useState(() => kept(leagueShort));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    setPlayers(null);
+    setPlayers(kept(leagueShort));
     setFailed(false);
     getTopScorers(leagueShort)
       .then((d) => alive && setPlayers(d.players || []))
       .catch(() => alive && setFailed(true));
     return () => { alive = false; };
-  }, [leagueShort]);
+  }, [leagueShort]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (failed) return <div className="empty-note">Could not load top scorers right now.</div>;
+  if (failed && !players) return <div className="empty-note">Could not load top scorers right now.</div>;
   if (!players) return <LoadingState message="Loading top scorers..." />;
   if (players.length === 0) {
     return (

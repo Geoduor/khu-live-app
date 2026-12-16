@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import TeamLogo from "./TeamLogo";
 import SponsorSlot from "./SponsorSlot";
 import { shortHeadline } from "./RoundupLink";
-import { getAllStandings, getLatestRoundup } from "../api";
+import HighlightsCarousel from "./HighlightsCarousel";
+import { parseKhuDate } from "../utils/khuDate";
+import { getAllStandings, getLatestRoundup, getHighlights, peekAllStandings, peekLatestRoundup, peekHighlights } from "../api";
 
 /*
  * Home screen: calm, few words, nothing in long lists.
  *
- *   1. One featured match (live first, otherwise the top-flight match of the
- *      matchday), large.
+ *   1. Highlight videos that move on by themselves (tap to play), with a live
+ *      match as the first card; without videos, one featured match instead.
  *   2. Four tiles: last matchday, next matchday, the weekend round-up and your
  *      team. Each opens the full page for it.
  *   3. Results and fixtures as small side-scrolling cards, so a busy weekend
@@ -23,15 +25,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const DAY_MS = 86400000;
 
 /** KHU dates ("13-12-2026 11:00", "2026-12-13", …) as a Date, or null. */
-export function parseKhuDate(text) {
-  const t = String(text || "").trim();
-  let m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,]+(\d{1,2}):(\d{2}))?/.exec(t);
-  if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
-  m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(t);
-  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
-  const d = new Date(t);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
+export { parseKhuDate };
 
 const hasTime = (d) => d && (d.getHours() || d.getMinutes());
 const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -201,27 +195,34 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
   const lastGoals = lastDay.reduce((n, x) => n + (Number(x.m.home_score) || 0) + (Number(x.m.away_score) || 0), 0);
   const firstNext = nextDay.length ? nextDay.reduce((a, x) => (x.d < a.d ? x : a), nextDay[0]) : null;
 
-  // League leaders and the latest round-up (one cached request each; the page works without them).
-  const [leaders, setLeaders] = useState({});
-  const [roundup, setRoundup] = useState(null);
+  // League leaders, the latest round-up and the videos (one cached request each; the page works
+  // without them). Each opens with this phone's last copy, then refreshes.
+  const leadersOf = (d) => {
+    const out = {};
+    Object.entries(d?.standings || {}).forEach(([k, v]) => {
+      const top = (v?.standings || [])[0];
+      if (top) out[k] = top;
+    });
+    return out;
+  };
+  const roundupOk = (d) => (d && /^\/news\/[a-z0-9-]{1,90}$/.test(d.url || "") ? d : null);
+  const videosOf = (d) => (Array.isArray(d?.videos) ? d.videos : []);
+  const [leaders, setLeaders] = useState(() => leadersOf(peekAllStandings()));
+  const [roundup, setRoundup] = useState(() => roundupOk(peekLatestRoundup()));
+  const [videos, setVideos] = useState(() => videosOf(peekHighlights()));
   useEffect(() => {
     let alive = true;
     getAllStandings()
-      .then((d) => {
-        if (!alive) return;
-        const out = {};
-        Object.entries(d?.standings || {}).forEach(([k, v]) => {
-          const top = (v?.standings || [])[0];
-          if (top) out[k] = top;
-        });
-        setLeaders(out);
-      })
+      .then((d) => { if (alive) setLeaders(leadersOf(d)); })
       .catch(() => {});
     getLatestRoundup()
-      .then((d) => { if (alive && d && /^\/news\/[a-z0-9-]{1,90}$/.test(d.url || "")) setRoundup(d); })
+      .then((d) => { if (alive && roundupOk(d)) setRoundup(d); })
+      .catch(() => {});
+    getHighlights()
+      .then((d) => { if (alive) setVideos(videosOf(d)); })
       .catch(() => {});
     return () => { alive = false; };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Your team tile: the first followed team, with its next match (or last result).
   const favs = favoriteList || [];
@@ -251,7 +252,12 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
 
   return (
     <div className="hm">
-      {featured && <Featured m={featured.m} mode={featured.mode} onOpenMatch={onOpenMatch} />}
+      {/* Top of the screen: highlight videos when there are any (a live match leads the
+          carousel); otherwise the featured match card as before. */}
+      {videos.length > 0 ? (
+        <HighlightsCarousel videos={videos}
+          lead={featured?.mode === "live" ? <Featured m={featured.m} mode="live" onOpenMatch={onOpenMatch} /> : null} />
+      ) : featured && <Featured m={featured.m} mode={featured.mode} onOpenMatch={onOpenMatch} />}
 
       <div className="hm-tiles">
         <button className="hm-tile" onClick={onGoToResults}>

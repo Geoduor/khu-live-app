@@ -778,6 +778,21 @@
 </div>
   </div>
   <div class="admin-panel" id="apanel-growth">
+<div class="card" id="hvCard">
+  <div class="section-title">Home screen videos</div>
+  <div class="subtitle">The top of the app's home screen shows highlight videos that move on by themselves; tap one to play it. Videos come from here first, then the highlight links on cup matches, then the YouTube channels we have permission for (hockey videos from the last 60 days). Paste a YouTube link to add one, or hide any that shouldn't be there. Without any videos the home screen shows the top match instead.</div>
+  <label for="hvUrl">YouTube link</label>
+  <input id="hvUrl" type="url" placeholder="https://youtu.be/…" maxlength="300" />
+  <label for="hvTitle">Title (what fans see)</label>
+  <input id="hvTitle" type="text" maxlength="120" placeholder="e.g. Butali 3–1 Kabras: all the goals" />
+  <label for="hvSub">Small line above the title (optional)</label>
+  <input id="hvSub" type="text" maxlength="80" placeholder="e.g. Premier League Men" />
+  <label for="hvCredit">Video by (optional)</label>
+  <input id="hvCredit" type="text" maxlength="80" placeholder="e.g. KHU Media" />
+  <div class="past-actions"><button onclick="hvAdd()">Add to the home screen</button></div>
+  <div id="hvMsg" class="msg"></div>
+  <div id="hvList" style="margin-top:12px;"><div class="empty-note">Loading…</div></div>
+</div>
 <div class="card" id="rupCard">
   <div class="section-title">Weekly round-up</div>
   <div class="subtitle">Every Monday morning a round-up of the past week is written from the real results and tables. Add your own words if you like, then publish. If you do nothing, it publishes itself a few hours later (<span id="rupHours">8</span> h) unless you tick <b>Hold</b>. Published round-ups live at khulive.co.ke/news/ and are linked from the app's home screen.</div>
@@ -1961,6 +1976,65 @@
     catch (e) { say($('rupMsg'), 'Could not write it: ' + e.message); }
   }
 
+  // ── Home screen videos (all text via textContent / DOM nodes) ──
+  function hvFetch(path, opts) {
+    return fetch(`${apiBase()}/api/admin/home-videos${path}`, Object.assign({ headers: adminHeaders() }, opts || {}))
+      .then(async (res) => { const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Something went wrong (' + res.status + ').'); return d; });
+  }
+  const HV_FROM = { admin: 'Added here', tournament: 'Cup match highlight', channel: 'From the channel' };
+  async function hvLoad() {
+    let d;
+    try { d = await hvFetch(''); } catch (e) { say($('hvMsg'), 'Could not load videos: ' + e.message); return; }
+    const box = $('hvList');
+    box.replaceChildren();
+    box.appendChild(rupEl('div', 'result-meta', 'Showing now, in order:'));
+    if (!d.showing.length) box.appendChild(rupEl('div', 'empty-note', 'No videos yet, so the home screen shows the top match.'));
+    d.showing.forEach((v) => {
+      const line = rupEl('div', 'past-line');
+      line.appendChild(rupEl('strong', '', v.title));
+      line.appendChild(rupEl('div', 'result-meta', [HV_FROM[v.source] || v.source, v.subtitle, v.published ? String(v.published).slice(0, 10) : ''].filter(Boolean).join(' · ')));
+      const acts = rupEl('div', 'past-actions');
+      const a = document.createElement('a'); a.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(v.youtube_id); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Watch';
+      acts.appendChild(a);
+      const hide = rupEl('button', 'past-ghost', 'Hide');
+      hide.onclick = async () => {
+        if (!confirm('Hide this video from the home screen?')) return;
+        try { const r = await hvFetch('/hide', { method: 'POST', body: JSON.stringify({ youtube_id: v.youtube_id }) }); say($('hvMsg'), r.message); hvLoad(); }
+        catch (e) { say($('hvMsg'), 'Could not hide it: ' + e.message); }
+      };
+      acts.appendChild(hide);
+      line.appendChild(acts);
+      box.appendChild(line);
+    });
+    const hidden = d.saved.filter((v) => v.hidden);
+    if (hidden.length) {
+      box.appendChild(rupEl('div', 'result-meta', 'Hidden:'));
+      hidden.forEach((v) => {
+        const line = rupEl('div', 'past-line');
+        line.appendChild(rupEl('span', '', v.title || v.youtube_id));
+        const un = rupEl('button', 'past-ghost', 'Show again');
+        un.onclick = async () => {
+          try { const r = await hvFetch('/remove', { method: 'POST', body: JSON.stringify({ youtube_id: v.youtube_id }) }); say($('hvMsg'), r.message); hvLoad(); }
+          catch (e) { say($('hvMsg'), 'Could not do that: ' + e.message); }
+        };
+        line.appendChild(un);
+        box.appendChild(line);
+      });
+    }
+  }
+  async function hvAdd() {
+    const url = $('hvUrl').value.trim();
+    const title = $('hvTitle').value.trim();
+    if (!url) { say($('hvMsg'), 'Paste a YouTube link first.'); return; }
+    if (!title) { say($('hvMsg'), 'Give it a title fans will see.'); return; }
+    try {
+      const r = await hvFetch('', { method: 'POST', body: JSON.stringify({ url, title, subtitle: $('hvSub').value.trim(), credit: $('hvCredit').value.trim() }) });
+      say($('hvMsg'), r.message);
+      ['hvUrl', 'hvTitle', 'hvSub', 'hvCredit'].forEach((id) => { $(id).value = ''; });
+      hvLoad();
+    } catch (e) { say($('hvMsg'), 'Could not add it: ' + e.message); }
+  }
+
   // ── Admin sections (tabs keep the page short) ──
 
   // ── Shop (all dynamic text through textContent / text nodes) ──
@@ -2152,7 +2226,7 @@
     document.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     try { sessionStorage.setItem('khu_admin_tab', name); } catch (e) { /* storage may be blocked */ }
     window.scrollTo({ top: 0 });
-    if (name === 'growth') { loadAnalytics(); loadSponsors(); rupLoad(); }
+    if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); rupLoad(); }
     if (name === 'shop') { loadShop(); }
     if (name === 'data') { pastLoad(); }
   }
