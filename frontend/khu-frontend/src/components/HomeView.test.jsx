@@ -1,0 +1,108 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+
+vi.mock("../api", () => ({
+  getAllStandings: () => Promise.resolve({ standings: { premier_league_men: { standings: [{ team: "Western Jaguars", points: "38", team_logo_url: "" }] } } }),
+  getLatestRoundup: () => Promise.resolve({ title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 1–6 Ulinzi Patriots", url: "/news/kenya-hockey-round-up-2026-12-13" }),
+  getSponsors: () => Promise.resolve({ sponsors: [] }),
+  sponsorLogoUrl: (id) => id,
+  teamLogoUrl: (u) => u,
+}));
+vi.mock("../utils/track", () => ({ trackSponsor: () => {} }));
+
+import HomeView, { parseKhuDate, spanLabel, dayLabel } from "./HomeView";
+import { shortHeadline } from "./RoundupLink";
+
+const leagues = [
+  { key: "premier_league_men", name: "Premier League Men", short: "PLM" },
+  { key: "national_league_men_ez", name: "National League Men — Eastern Zone", short: "NLM-EZ" },
+];
+const m = (date, h, hs, a, as_, short, extra = {}) => ({ date, home_team: h, away_team: a, home_score: hs, away_score: as_, league_short: short,
+  league: short === "PLM" ? "Premier League Men" : "National League Men — Eastern Zone", match_url: `https://x/${h}-${a}`, ...extra });
+const results = { most_recent: [
+  m("13-12-2026 11:00", "TUK Men", 1, "Ulinzi Patriots", 6, "NLM-EZ"),
+  m("13-12-2026 09:00", "Black Tigers", 2, "Mombasa SC", 0, "NLM-EZ"),
+  m("12-12-2026 15:00", "Butali Warriors", 2, "Western Jaguars", 2, "PLM"),
+  m("29-11-2026 15:00", "Old", 1, "Match", 0, "PLM"),
+] };
+const fixtures = { fixtures: [m("19-12-2026 13:00", "Kenya Police", null, "Sikh Union", null, "PLM"), m("20-12-2026 11:00", "Gorillas", null, "TUK Men", null, "NLM-EZ")] };
+const base = { leagues, loadingLeagues: false, onSelectLeague: vi.fn(), fixtures, results, live: { live: [] }, loadingFixtures: false,
+  loadingResults: false, onOpenMatch: vi.fn(), onOpenTeam: vi.fn(), favoriteList: [], onOpenBracket: vi.fn(), onGoToResults: vi.fn(), onGoToFixtures: vi.fn() };
+
+describe("dates", () => {
+  it("reads KHU dates", () => {
+    expect(parseKhuDate("13-12-2026 11:00").getHours()).toBe(11);
+    expect(dayLabel(parseKhuDate("2026-12-13"))).toBe("Sun 13 Dec");
+    expect(parseKhuDate("TBC")).toBe(null);
+  });
+  it("labels a weekend", () => {
+    expect(spanLabel([parseKhuDate("12-12-2026"), parseKhuDate("13-12-2026 11:00")])).toBe("Sat 12 – Sun 13 Dec");
+  });
+  it("drops the repeated part of a round-up title", () => {
+    expect(shortHeadline("Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 0–5 Parklands")).toBe("TUK Men 0–5 Parklands");
+    expect(shortHeadline("Butali stay top")).toBe("Butali stay top");
+  });
+});
+
+const at = (y, mo, d) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(y, mo, d, 9, 0)); };
+
+describe("HomeView", () => {
+  it("features the top-flight match of the last matchday", () => {
+    at(2026, 11, 14);
+    render(<HomeView {...base} />);
+    vi.useRealTimers();
+    const hero = screen.getByText("Result of the weekend").closest("button");
+    expect(within(hero).getByText("Butali Warriors")).toBeInTheDocument();
+  });
+  it("sums up the last and next matchdays in tiles", () => {
+    at(2026, 11, 14);
+    render(<HomeView {...base} />);
+    vi.useRealTimers();
+    const last = screen.getByText("Last matchday").closest("button");
+    expect(within(last).getByText("3")).toBeInTheDocument();
+    expect(within(last).getByText("matches · 13 goals")).toBeInTheDocument();
+    fireEvent.click(last);
+    expect(base.onGoToResults).toHaveBeenCalled();
+    const next = screen.getByText("Next matchday").closest("button");
+    expect(within(next).getByText("Sat 19")).toBeInTheDocument();
+    expect(within(next).getByText("2 matches · first 13:00")).toBeInTheDocument();
+  });
+  it("shows results and fixtures as side-scrolling cards, this matchday only", () => {
+    at(2026, 11, 14);
+    render(<HomeView {...base} />);
+    vi.useRealTimers();
+    expect(screen.getByText("Sat 12 – Sun 13 Dec")).toBeInTheDocument();
+    expect(screen.getByText("Ulinzi Patriots")).toBeInTheDocument();
+    expect(screen.queryByText("Old")).toBeNull();
+    expect(screen.getByText("Sat 19 – Sun 20 Dec")).toBeInTheDocument();
+  });
+  it("features the next fixture when it is nearer than the last results", () => {
+    at(2026, 11, 18);
+    render(<HomeView {...base} />);
+    vi.useRealTimers();
+    expect(screen.getByText("Next up")).toBeInTheDocument();
+  });
+  it("shows live hockey first", () => {
+    render(<HomeView {...base} live={{ live: [m("16-12-2026 15:00", "Blazers", 1, "Lakers", 0, "PLM"), m("16-12-2026 15:00", "Sliders", 0, "Swans", 0, "PLM")] }} />);
+    expect(screen.getByText("Live now", { selector: ".hm-hero-k" })).toBeInTheDocument();
+    expect(screen.getByText("Sliders")).toBeInTheDocument();
+  });
+  it("gives your team its next match, or offers to follow one", () => {
+    const { unmount } = render(<HomeView {...base} favoriteList={[{ team_url: "u", team_name: "Kenya Police" }]} />);
+    expect(screen.getByText((_, el) => el?.classList?.contains("hm-sub") && el.textContent === "Next · Sat 19 Decv Sikh Union")).toBeInTheDocument();
+    unmount();
+    render(<HomeView {...base} onFollowTeams={vi.fn()} />);
+    expect(screen.getByText("Follow your club to see its next match here")).toBeInTheDocument();
+  });
+  it("links the latest round-up with its short headline", async () => {
+    render(<HomeView {...base} />);
+    const link = await screen.findByText("TUK Men 1–6 Ulinzi Patriots");
+    expect(link.closest("a")).toHaveAttribute("href", "/news/kenya-hockey-round-up-2026-12-13");
+  });
+  it("lists the top of the tables with the leader, all leagues a tap away", async () => {
+    render(<HomeView {...base} />);
+    expect(await screen.findByText("Western Jaguars", { selector: ".hm-leader-name" })).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Premier League Men", { selector: ".hm-league-name" }));
+    expect(base.onSelectLeague).toHaveBeenCalledWith("premier_league_men");
+  });
+});

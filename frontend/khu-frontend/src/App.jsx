@@ -26,7 +26,7 @@ import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
 import TopScorers from "./components/TopScorers";
 import ShareButton from "./components/ShareButton";
-import RoundupLink from "./components/RoundupLink";
+import HomeView from "./components/HomeView";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
 import { isFestive } from "./utils/festive";
 import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
@@ -131,13 +131,16 @@ function App() {
   // ── First-run onboarding: "which teams do you follow?" ──
   // Only shown once ever per device (tracked via localStorage), and only
   // once leagues have actually loaded so the picker has real teams to show.
-  const showOnboarding = !hasSeenOnboarding && !loadingLeagues && leagues.length > 0;
+  // The home screen's "Follow a team" tile opens the same picker again later.
+  const [pickingTeams, setPickingTeams] = useState(false);
+  const showOnboarding = (pickingTeams || !hasSeenOnboarding) && !loadingLeagues && leagues.length > 0;
 
   const handleOnboardingComplete = (chosenTeams) => {
     // chosenTeams is [{team_url, team_name}, ...] from OnboardingPicker,
-    // or [] if the user tapped "Skip for now".
-    chosenTeams.forEach(({ team_url, team_name }) => toggleFavorite(team_url, team_name));
+    // or [] if the user tapped "Skip for now". Teams already followed stay followed.
+    chosenTeams.forEach(({ team_url, team_name }) => { if (!isFavorite(team_url)) toggleFavorite(team_url, team_name); });
     markOnboardingSeen();
+    setPickingTeams(false);
   };
 
   // ── Track browser tab visibility — pause polling when tab is hidden ──
@@ -336,6 +339,11 @@ function App() {
     );
   }
 
+  // The connection line under the header is only shown when something is wrong
+  // (stale, cached or unreachable data); a healthy live feed needs no banner.
+  const statusProblem = Boolean(standings?._is_stale) || health?.circuit_breaker?.state === "OPEN"
+    || ["partial", "cached", "error", "unreachable"].includes(health?.status);
+
   return (
     <div className="App">
       {showOnboarding && <OnboardingPicker onComplete={handleOnboardingComplete} />}
@@ -354,9 +362,8 @@ function App() {
               {festive && <SantaHat />}
             </span>
             <div className="logo-text">
-              <div className="logo-khu">KHU</div>
-              <div className="logo-full">Kenya Hockey Union</div>
-              <div className="logo-disclaimer">Unofficial Fan App</div>
+              <div className="logo-khu">KHU <span className="logo-live">Live</span></div>
+              <div className="logo-disclaimer">Unofficial fan app</div>
             </div>
           </div>
           <div className="header-right">
@@ -391,7 +398,7 @@ function App() {
             )}
           </div>
         </div>
-        <div className="status-bar">
+        {statusProblem && <div className="status-bar">
           <div className={`status-dot ${
             health?.circuit_breaker?.state === "OPEN" ? "error" :
             health?.status === "live" ? "live" :
@@ -423,11 +430,11 @@ function App() {
               ⏱ STALE DATA
             </span>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* Content */}
-      <div className="main">
+      <div className={`main ${statusProblem ? "" : "main-no-status"}`}>
         {/* Inside .main (not above it): the header is position:fixed, so a banner placed before
             .main sat BEHIND the header and was invisible and untappable. */}
         {!overlay && <InstallBanner />}
@@ -462,6 +469,9 @@ function App() {
             toggleFavorite={toggleFavorite}
             onOpenBracket={openBracket}
             onGoToResults={() => setTab("results")}
+            onGoToFixtures={() => setTab("fixtures")}
+            onGoToCups={() => setTab("tournaments")}
+            onFollowTeams={() => setPickingTeams(true)}
           />
         )}
 
@@ -505,218 +515,6 @@ function App() {
         ))}
       </div>
     </div>
-  );
-}
-
-// ══════════════════════════════════════════════════
-// HOME VIEW
-// ══════════════════════════════════════════════════
-function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live, loadingFixtures, loadingResults, onOpenMatch, onOpenTeam, favoriteList, isFavorite, toggleFavorite, onOpenBracket, onGoToResults }) {
-  const liveMatches = live?.live || [];
-  const nextFixture = fixtures?.fixtures?.[0];
-  const mostRecentResult = (results?.most_recent || results?.results || [])[0];
-
-  // The scoreboard hero shows, in priority order: a live match right
-  // now, otherwise the most recent result, otherwise the soonest
-  // upcoming fixture — always something concrete and current, never a
-  // generic tagline with nothing real behind it. Results take priority
-  // over fixtures here because "what just happened" is what people
-  // check the home screen for most — an upcoming fixture that's still
-  // days or weeks away isn't nearly as compelling as this weekend's
-  // actual score. Results-first only wins when there's actually a
-  // meaningful before/after choice; a genuinely live match always
-  // still comes first, no matter what.
-  const heroMatch = liveMatches[0] || mostRecentResult || nextFixture;
-  const heroState = liveMatches[0] ? "LIVE" : mostRecentResult ? "FT" : "NS";
-
-  const allRecentResults = results?.most_recent || results?.results || [];
-  // If the hero card up top is already showing the single most recent
-  // result, skip it here so it's not duplicated — otherwise (hero is
-  // showing a live match or upcoming fixture instead) show it as the
-  // first item in this list too.
-  const recentResultsList = heroState === "FT" ? allRecentResults.slice(1, 5) : allRecentResults.slice(0, 4);
-
-  // League tiers, visually distinguished by actual importance in
-  // Kenyan hockey's real league structure — Premier League is the
-  // top flight, Super League the second tier, National League zones
-  // are regional/grassroots — rather than one flat identical grid.
-  const premierLeagues = leagues.filter(l => l.short.startsWith("PL"));
-  const superLeagues = leagues.filter(l => l.short.startsWith("SL"));
-  const nationalLeagues = leagues.filter(l => l.short.startsWith("NLM"));
-
-  return (
-    <>
-      {/* ── SCOREBOARD HERO ── */}
-      <div className="section" style={{ paddingBottom: 8 }}>
-        <div className="scoreboard-hero">
-          <div className="scoreboard-hero-top">
-            <span className="scoreboard-hero-brand">KHU LIVE</span>
-            {heroState === "LIVE" && (
-              <span className="match-state-live"><span className="pulse-dot" /> LIVE</span>
-            )}
-            {heroState === "NS" && <span className="scoreboard-hero-tag">NEXT UP</span>}
-            {heroState === "FT" && <span className="scoreboard-hero-tag">LATEST RESULT</span>}
-          </div>
-
-          {heroMatch ? (
-            <div className="scoreboard-hero-body" onClick={() => heroMatch.match_url && onOpenMatch(heroMatch.match_url)}>
-              <div className="scoreboard-hero-team">
-                <TeamLogo src={heroMatch.home_logo_url} name={heroMatch.home_team} className="scoreboard-hero-logo" />
-                <span>{heroMatch.home_team}</span>
-              </div>
-              <div className="scoreboard-hero-center">
-                {heroState === "NS" ? (
-                  <>
-                    <div className="scoreboard-hero-vs">VS</div>
-                    <div className="scoreboard-hero-time">{heroMatch.time || heroMatch.date}</div>
-                  </>
-                ) : (
-                  <div className="scoreboard-hero-score">
-                    {heroMatch.home_score ?? 0}<span className="scoreboard-hero-dash">–</span>{heroMatch.away_score ?? 0}
-                  </div>
-                )}
-              </div>
-              <div className="scoreboard-hero-team">
-                <TeamLogo src={heroMatch.away_logo_url} name={heroMatch.away_team} className="scoreboard-hero-logo" />
-                <span>{heroMatch.away_team}</span>
-              </div>
-            </div>
-          ) : (
-            <div className="scoreboard-hero-empty">Live tables, fixtures &amp; results — direct from kenyahockeyunion.org</div>
-          )}
-
-          {heroMatch?.league && <div className="scoreboard-hero-league">{heroMatch.league}</div>}
-        </div>
-      </div>
-
-      <RoundupLink />
-
-      {favoriteList && favoriteList.length > 0 && (
-        <div className="section" style={{ paddingBottom: 8 }}>
-          <div className="sec-head">
-            <span className="sec-title">⭐ Your Teams</span>
-          </div>
-          <div className="your-teams-strip">
-            {favoriteList.map((f) => (
-              <button
-                key={f.team_url}
-                className="your-team-chip"
-                onClick={() => onOpenTeam(f.team_url, f.team_name)}
-              >
-                {f.team_name}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {liveMatches.length > 1 && (
-        <div className="section">
-          <div className="sec-head">
-            <span className="sec-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="match-state-live"><span className="pulse-dot" /> LIVE NOW</span>
-            </span>
-            <span className="sec-badge">{liveMatches.length}</span>
-          </div>
-          <div className="match-list">
-            {liveMatches.slice(1).map((m, i) => <MatchCard key={i} match={m} onOpenMatch={onOpenMatch} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />)}
-          </div>
-        </div>
-      )}
-
-      {recentResultsList.length > 0 && (
-        <div className="section">
-          <div className="sec-head">
-            <span className="sec-title">Recent Results</span>
-            <button className="see-all-link" onClick={onGoToResults}>See all</button>
-          </div>
-          <div className="match-list">
-            {recentResultsList.map((m, i) => <MatchCard key={i} match={m} onOpenMatch={onOpenMatch} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />)}
-          </div>
-        </div>
-      )}
-
-      {/* ── LEAGUE HIERARCHY — tiered by actual importance ── */}
-      <div className="section">
-        <div className="sec-head">
-          <span className="sec-title">All Leagues</span>
-        </div>
-        {loadingLeagues ? (
-          <LoadingState message="Loading leagues..." />
-        ) : leagues.length === 0 ? (
-          <ErrorState title="No leagues found" message="Backend returned no leagues." compact />
-        ) : (
-          <>
-            {premierLeagues.length > 0 && (
-              <div className="league-tier league-tier-premier">
-                <div className="league-tier-label">🏆 Premier League</div>
-                <div className="league-grid">
-                  {premierLeagues.map(l => (
-                    <div key={l.key} className="league-card league-card-premier" onClick={() => onSelectLeague(l.key)}>
-                      <div className="league-card-tier">{l.short}</div>
-                      <div className="league-card-name">{l.name}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {superLeagues.length > 0 && (
-              <div className="league-tier">
-                <div className="league-tier-label">Super League</div>
-                <div className="league-grid">
-                  {superLeagues.map(l => (
-                    <div key={l.key} className="league-card" onClick={() => onSelectLeague(l.key)}>
-                      <div className="league-card-tier">{l.short}</div>
-                      <div className="league-card-name">{l.name}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {nationalLeagues.length > 0 && (
-              <div className="league-tier">
-                <div className="league-tier-label">National League</div>
-                <div className="league-grid league-grid-compact">
-                  {nationalLeagues.map(l => (
-                    <div key={l.key} className="league-card league-card-compact" onClick={() => onSelectLeague(l.key)}>
-                      <div className="league-card-tier">{l.short}</div>
-                      <div className="league-card-name">{l.name.replace("National League Men — ", "")}</div>
-                    </div>
-                  ))}
-                </div>
-                <button className="bracket-link-btn" onClick={onOpenBracket}>
-                  🏆 View National Playoff Bracket →
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="section">
-        <div className="sec-head">
-          <span className="sec-title">Upcoming Fixtures</span>
-        </div>
-        {loadingFixtures ? (
-          <LoadingState message="Loading fixtures..." />
-        ) : fixtures?.error ? (
-          <ErrorState title="Could not load fixtures" message={fixtures.error} compact />
-        ) : fixtures?.fixtures?.length > 0 ? (
-          <div className="match-list">
-            {fixtures.fixtures.slice(0, 3).map((m, i) => <MatchCard key={i} match={m} onOpenMatch={onOpenMatch} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />)}
-          </div>
-        ) : (
-          <ErrorState
-            title="No fixtures yet"
-            message="No upcoming fixtures are available right now. Pull to refresh, or check back after the next schedule update."
-            compact
-          />
-        )}
-        <SponsorSlot />
-      </div>
-    </>
   );
 }
 
