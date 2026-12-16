@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getHeadToHead, peekHeadToHead, peekAllStandings } from "../api";
+import { getHeadToHead, peekHeadToHead, peekAllStandings, getAllStandings } from "../api";
 import TeamLogo from "./TeamLogo";
 import { shortDate } from "../utils/khuDate";
 
@@ -93,9 +93,9 @@ export default function HeadToHead({ a, b, league = "", before = "", limit = 0, 
 }
 
 /** A team's crest from the league tables this phone already has ("" if not found). */
-function crestFor(name) {
+function crestFor(name, tables) {
   const want = String(name || "").trim().toLowerCase();
-  const all = peekAllStandings()?.standings || {};
+  const all = tables?.standings || {};
   for (const blk of Object.values(all)) {
     const row = (blk?.standings || []).find((r) => String(r.team || "").trim().toLowerCase() === want);
     if (row?.team_logo_url) return row.team_logo_url;
@@ -105,11 +105,19 @@ function crestFor(name) {
 
 /** Full page: every meeting of two teams (opened from a fixture with no KHU page, or a past result). */
 export function VersusView({ a, b, league, onBack }) {
+  // Crests come from the league tables: the phone's saved copy, or fetched once if opened from a link.
+  const [tables, setTables] = useState(() => peekAllStandings());
+  useEffect(() => {
+    if (tables) return undefined;
+    let alive = true;
+    getAllStandings().then((d) => { if (alive) setTables(d); }).catch(() => {});
+    return () => { alive = false; };
+  }, [tables]);
   return (
     <div className="section">
       <button className="back-btn" onClick={onBack}>← Back</button>
       <h2 className="vs-head">{a} <span>v</span> {b}</h2>
-      <HeadToHead a={a} b={b} league={league} aLogo={crestFor(a)} bLogo={crestFor(b)} />
+      <HeadToHead a={a} b={b} league={league} aLogo={crestFor(a, tables)} bLogo={crestFor(b, tables)} />
     </div>
   );
 }

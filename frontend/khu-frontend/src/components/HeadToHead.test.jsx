@@ -22,6 +22,7 @@ vi.mock("../api", () => ({
   getTeamHistory: () => Promise.resolve(HIST),
   peekTeamHistory: () => null,
   peekAllStandings: () => null,
+  getAllStandings: () => Promise.resolve({ standings: {} }),
   teamLogoUrl: (u) => u,
 }));
 import HeadToHead from "./HeadToHead";
