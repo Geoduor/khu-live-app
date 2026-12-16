@@ -8,7 +8,7 @@ export default function ErrorState({ title, message, detail, compact }) {
       <div className="error-title">{title}</div>
       <div className="error-sub">{message}</div>
       {detail && (
-        <div style={{ marginTop: 10, fontSize: "calc(11 * var(--u))", color: "var(--muted)", fontFamily: "monospace", background: "var(--surface)", padding: "8px 12px", borderRadius: 8 }}>
+        <div style={{ marginTop: 10, fontSize: "var(--fs-xs)", color: "var(--muted)", fontFamily: "monospace", background: "var(--surface)", padding: "8px 12px", borderRadius: 8 }}>
           {detail}
         </div>
       )}

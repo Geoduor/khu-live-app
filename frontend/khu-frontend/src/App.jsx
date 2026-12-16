@@ -343,8 +343,8 @@ function App() {
         </div>
         <div className="loading-wrap" style={{ padding: "64px 24px", textAlign: "center" }}>
           <div className="spinner" />
-          <div style={{ fontSize: "calc(16 * var(--u))", fontWeight: 800, marginTop: 6 }}>Getting the latest scores…</div>
-          <div style={{ fontSize: "calc(13 * var(--u))", color: "var(--muted)", maxWidth: 300, lineHeight: 1.5 }}>
+          <div style={{ fontSize: "var(--fs-md)", fontWeight: 800, marginTop: 6 }}>Getting the latest scores…</div>
+          <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", maxWidth: 300, lineHeight: 1.5 }}>
             KHU Live is waking up. The first visit can take up to a minute — it will load by itself.
           </div>
         </div>
@@ -450,7 +450,7 @@ function App() {
           </span>
           {standings?._is_stale && (
             <span style={{
-              marginLeft: "auto", fontSize: "calc(10 * var(--u))", fontWeight: 700, color: "var(--amber)",
+              marginLeft: "auto", fontSize: "var(--fs-xs)", fontWeight: 700, color: "var(--amber)",
               background: "rgba(240,165,0,0.12)", padding: "2px 8px", borderRadius: 10,
             }}>
               Old data
