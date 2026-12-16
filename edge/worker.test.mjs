@@ -229,6 +229,7 @@ console.log("Pages, pictures and the shared-address allowance");
   // The fake API so far only spoke JSON; the real search-engine pages are HTML, the sitemap XML, crests PNG.
   const bodies = { "/api/seo/teams/butali": ["<!doctype html><h1>Butali</h1>", "text/html; charset=utf-8"],
     "/api/seo/sitemap.xml": ["<?xml version='1.0'?><urlset/>", "application/xml"],
+    "/api/seo/llms.txt": ["# KHU Live\n", "text/plain; charset=utf-8"], "/api/seo/teams/plain": ["not html", "text/plain"],
     "/api/logo": ["PNGDATA", "image/png"], "/api/yt-thumb/abcdefghijk.jpg": ["JPEGDATA", "image/jpeg"],
     "/api/yt-thumb/svgsvgsvgsv.jpg": ["<svg onload=alert(1)>", "image/svg+xml"] };
   const realFetch = globalThis.fetch; const seen = {};
@@ -239,6 +240,9 @@ console.log("Pages, pictures and the shared-address allowance");
     if (b) return new Response(b[0], { status: 200, headers: { "Content-Type": b[1], "Cache-Control": "public, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox" } });
     return realFetch(input, init);
   };
+  await get("/api/seo/llms.txt"); const llms2 = await get("/api/seo/llms.txt");
+  check("llms.txt is kept at the edge", state(llms2) === "HIT" && seen["/api/seo/llms.txt"] === 1);
+  await get("/api/seo/teams/plain"); check("plain text is kept only for llms.txt", state(await get("/api/seo/teams/plain")) !== "HIT");
   await get("/api/seo/teams/butali"); const h2 = await get("/api/seo/teams/butali");
   check("a real HTML search-engine page is kept at the edge", state(h2) === "HIT" && seen["/api/seo/teams/butali"] === 1 && (await h2.text()).includes("<h1>Butali</h1>"));
   check("...served as HTML, and the browser may reuse it briefly", h2.headers.get("content-type").startsWith("text/html") && h2.headers.get("cache-control") === "public, max-age=300");

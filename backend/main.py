@@ -5389,7 +5389,28 @@ def seo_leagues_index():
         body=body, app_link="/#/table", kicker=f"{year} season",
         lead="Live tables for every Kenya Hockey Union league, updated through the day: Premier League, Super League "
              "and the National League zones, for men and women.",
-        chips=[(len(items), "leagues"), (len(teams), "teams")]))
+        chips=[(len(items), "leagues"), (len(teams), "teams")], updated=_seo_updated()))
+
+
+def _seo_updated(*league_keys):
+    """When the facts on a page were last read from KHU: the newest scrape of the given leagues' tables
+    (all leagues when none are given) and of the fixtures/results."""
+    keys = league_keys or tuple(cache["standings"].keys())
+    stamps = [(cache["standings"].get(k) or {}).get("_cache_scraped_at") for k in keys]
+    stamps.append((cache.get("fixtures_results") or {}).get("_cache_scraped_at"))
+    stamps = [x for x in stamps if isinstance(x, str) and x]
+    return max(stamps) if stamps else None
+
+
+def _seo_said(m: dict, played: bool) -> str:
+    """One match as a plain sentence fragment: "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026"."""
+    when = _seo._nice_date(_parse_match_date(m.get("date", ""))) or m.get("date", "")
+    if played:
+        core = f"{m.get('home_team')} {m.get('home_score')}–{m.get('away_score')} {m.get('away_team')}"
+    else:
+        core = f"{m.get('home_team')} v {m.get('away_team')}"
+    where = f" at {m['venue']}" if m.get("venue") else ""
+    return f"{core} on {when}{where}" if when else core + where
 
 
 @app.get("/api/seo/leagues/{league_slug}")
@@ -5433,7 +5454,14 @@ def seo_league(league_slug: str):
         crumbs=[("KHU Live", "/"), ("League tables", "/leagues/"), (name, f"/leagues/{_seo.league_slug(key)}")],
         body=body, jsonld=ld, app_link=_app_league_link(key), kicker=f"{short} · {year} season",
         lead=f"{lead} Live standings, latest results and upcoming fixtures.",
-        chips=[(len(rows), "teams"), (top.get("points", "–"), f"pts for {top.get('team', 'the leader')}")]))
+        chips=[(len(rows), "teams"), (top.get("points", "–"), f"pts for {top.get('team', 'the leader')}")],
+        updated=_seo_updated(key), faq=[
+            (f"Who is top of the {name}?", lead),
+            (f"What was the latest {name} result?",
+             f"{_seo_said(res[0], True)}." if res else f"No {name} results have been recorded yet this season."),
+            (f"When is the next {name} match?",
+             f"{_seo_said(fix[0], False)}." if fix else f"No {name} matches are scheduled right now."),
+        ]))
 
 
 @app.get("/api/seo/teams")
@@ -5496,7 +5524,15 @@ def seo_team(team_slug: str):
         description=lead, h1=f"{name}: fixtures, results and table",
         crumbs=[("KHU Live", "/"), ("Teams", "/teams/"), (name, f"/teams/{team_slug}")],
         body=body, jsonld=ld, app_link=app_link, kicker=t["league"], lead=lead,
-        chips=[(pos or "–", "position"), (r.get("points", "–"), "points"), (r.get("played", "–"), "played")]))
+        chips=[(pos or "–", "position"), (r.get("points", "–"), "points"), (r.get("played", "–"), "played")],
+        updated=_seo_updated(t["key"]), faq=[
+            (f"What position are {name} in the {t['league']}?",
+             f"{name} are {pos} in the {t['league']} with {r.get('points')} points from {r.get('played')} games."),
+            (f"What was {name}'s last result?",
+             f"{_seo_said(res[0], True)}." if res else f"{name} have no recorded results yet this season."),
+            (f"When do {name} play next?",
+             f"{_seo_said(nxt, False)}." if nxt else f"{name} have no matches scheduled right now."),
+        ]))
 
 
 @app.get("/api/seo/seasons")
@@ -5551,6 +5587,37 @@ def seo_season(label: str):
         h1=f"Kenya hockey {title}: final tables",
         crumbs=[("KHU Live", "/"), ("Past seasons", "/seasons/"), (title, f"/seasons/{label}")],
         body="".join(body), app_link="/#/tournaments/past", kicker="Past season", lead=lead))
+
+
+@app.get("/api/seo/llms.txt")
+def seo_llms_txt():
+    """A plain summary of the site for AI answer tools (the llms.txt convention): what KHU Live is, who leads
+    each league right now, and where the full pages are. Text only, no app shell."""
+    from fastapi.responses import Response
+    S = _seo.SITE
+    year = _seo.current_year(LEAGUES)
+    upd = _seo._as_eat(_seo_updated())
+    lines = ["# KHU Live", "",
+             "> Live scores, fixtures, results and league tables for Kenya field hockey (Kenya Hockey Union leagues). "
+             "Unofficial fan app, not affiliated with or endorsed by the Kenya Hockey Union; data comes from the "
+             "public kenyahockeyunion.org website.", ""]
+    if upd:
+        lines += [f"Facts below were last read on {_seo._nice_when(upd)} Kenya time (UTC+3).", ""]
+    lines += [f"## League tables {year}", ""]
+    for k, blk in _seo_leagues():
+        name = blk.get("league") or LEAGUES[k]["name"]
+        top = blk["standings"][0] if blk.get("standings") else {}
+        lead = f": {top.get('team')} lead with {top.get('points')} points from {top.get('played')} games" if top.get("team") else ""
+        lines.append(f"- [{name}]({S}/leagues/{_seo.league_slug(k)}){lead}")
+    lines += ["", "## Teams", "", f"- [All teams]({S}/teams/): every club's position, results and next matches", "",
+              "## Weekly round-ups", ""]
+    rups = db.list_roundups(published_only=True, limit=5)
+    lines += [f"- [{_roundup_view(r)['title']}]({S}/news/{r['slug']})" for r in rups] \
+        or ["- None published yet"]
+    lines += ["", "## Past seasons", "", f"- [Final tables and champions]({S}/seasons/)", "",
+              "## Optional", "", f"- [About KHU Live]({S}/about.html)", f"- [Install the app]({S}/install.html)",
+              f"- [Sitemap]({S}/sitemap.xml)", ""]
+    return Response("\n".join(lines), media_type="text/plain; charset=utf-8", headers=_SEO_HEADERS)
 
 
 @app.get("/api/seo/sitemap.xml")

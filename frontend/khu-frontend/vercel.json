@@ -123,6 +123,10 @@
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/sitemap.xml"
     },
     {
+      "source": "/llms.txt",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/llms.txt"
+    },
+    {
       "source": "/leagues",
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/leagues"
     },

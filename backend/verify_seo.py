@@ -98,8 +98,32 @@ check("sitemap: no made-up date where nothing has changed", "<loc>https://khuliv
       and "<loc>https://khulive.co.ke/leagues/premier-league-women</loc><changefreq>" in x)
 check("sitemap: escaped and well formed", __import__("xml.dom.minidom").dom.minidom.parseString(x) is not None)
 
+t = c.get("/api/seo/leagues/premier-league-men").text
+ld = ld_of(t)
+faq = next((g for g in ld["@graph"] if g["@type"] == "FAQPage"), None)
+check("league page: quick answers in the page and as FAQPage", '<h2>Quick answers</h2>' in t and faq is not None
+      and faq["mainEntity"][0]["name"] == "Who is top of the Premier League Men?"
+      and "Butali Warriors top the Premier League Men table with 22 points" in faq["mainEntity"][0]["acceptedAnswer"]["text"])
+check("league page: latest result and next match answered in one sentence",
+      "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026, 15:00 at City Park." in t
+      and "Kenya Police v Butali Warriors on Sun 20 Dec 2099, 14:00 at City Park." in t)
+check("league page: says when the facts were read", 'class="updated">Updated <time datetime="2026-12-13T10:00+03:00">13 Dec 2026, 10:00 AM</time>' in t
+      and any(g["@type"] == "WebPage" and g.get("dateModified") == "2026-12-13T10:00+03:00" for g in ld["@graph"]))
+t = c.get("/api/seo/teams/butali-warriors").text
+check("team page: position, last result and next match as quick answers",
+      "What position are Butali Warriors in the Premier League Men?" in t and "What was Butali Warriors&#x27;s last result?" in t
+      and "When do Butali Warriors play next?" in t)
+check("quick answers are escaped", "<b>XI</b>" not in t)
+r = c.get("/api/seo/llms.txt")
+x = r.text
+check("llms.txt: plain text summary with leaders and links", r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+      and x.startswith("# KHU Live\n") and "- [Premier League Men](https://khulive.co.ke/leagues/premier-league-men): Butali Warriors lead with 22 points" in x
+      and "not affiliated with or endorsed by the Kenya Hockey Union" in x and "last read on 13 Dec 2026, 10:00 AM" in x)
+check("404 page has no quick answers or update stamp", "Quick answers" not in c.get("/api/seo/teams/nobody").text)
+
 main.cache["standings"] = {}
 main.cache["fixtures_results"] = None
+check("before the first scrape: llms.txt still answers", c.get("/api/seo/llms.txt").status_code == 200)
 check("before the first scrape: league index still answers", c.get("/api/seo/leagues").status_code == 200
       and c.get("/api/seo/leagues/premier-league-men").status_code == 404)
 
