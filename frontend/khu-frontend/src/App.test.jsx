@@ -29,6 +29,7 @@ vi.mock('./api', () => {
     getSeason: ok({}),
     getHonours: ok({ honours: [] }),
     getLatestRoundup: ok({}),
+    getAllStandings: ok({ standings: {} }),
     getPlayer: ok({}),
     playerPhotoUrl: (id) => id,
     getPlayoffBracket: ok({}),
@@ -58,6 +59,7 @@ import App from './App';
 test('renders KHU app branding', async () => {
   render(<App />);
   await waitFor(() => {
-    expect(screen.getByText(/Kenya Hockey Union/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unofficial fan app/i)).toBeInTheDocument();
+    expect(screen.getByAltText(/KHU Logo/i)).toBeInTheDocument();
   });
 });
