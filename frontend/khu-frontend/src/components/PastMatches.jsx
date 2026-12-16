@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import MatchCard from "./MatchCard";
+import MatchRows from "./MatchRows";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import { getMatchHistory, peekMatchHistory } from "../api";
@@ -79,10 +79,8 @@ export default function PastMatches({ kind = "results", leagues, onOpenMatch, on
       ) : (
         <>
           <div className="archive-count">{total} {kind === "fixtures" ? "past fixture" : "result"}{total === 1 ? "" : "s"} on record</div>
-          {rows.map((m) => (
-            <MatchCard key={m.match_key} match={m} onOpenMatch={onOpenMatch} onOpenTeam={onOpenTeam}
-                       isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
-          ))}
+          <MatchRows matches={rows} onOpenMatch={onOpenMatch} isFavorite={isFavorite} newestFirst
+                     unit={kind === "fixtures" ? "fixtures" : "results"} />
           {rows.length < total && (
             <button className="archive-more" disabled={loading} onClick={() => load(rows.length)}>
               {loading ? "Loading..." : "Show more"}

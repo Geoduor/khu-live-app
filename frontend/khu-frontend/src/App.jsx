@@ -6,7 +6,7 @@ import { usePushNotifications } from "./hooks/usePushNotifications";
 import { useFavorites, useOnboarding } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
 import LeagueTable from "./components/LeagueTable";
-import MatchCard from "./components/MatchCard";
+import MatchRows from "./components/MatchRows";
 import LoadingState from "./components/LoadingState";
 import ErrorState from "./components/ErrorState";
 import TeamProfile from "./components/TeamProfile";
@@ -613,52 +613,11 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
 // ══════════════════════════════════════════════════
 // FIXTURES VIEW
 // ══════════════════════════════════════════════════
-// ── Date parsing/formatting shared by fixtures & results grouping ──
-// match.date arrives in one of two formats depending on where the match
-// came from: "DD-MM-YYYY HH:MM" (live JoomSport scrape — see
-// scraper._parse_match_date) or "YYYY-MM-DD HH:MM" (PDF-sourced — see
-// pdf_fixtures.py). Both are handled here so grouping/sorting works
-// correctly regardless of source.
-function parseMatchDateJS(dateStr) {
-  if (!dateStr) return null;
-  const s = dateStr.trim();
-
-  // YYYY-MM-DD HH:MM (PDF-sourced)
-  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?$/);
-  if (m) {
-    const [, y, mo, d, h, mi] = m;
-    return new Date(+y, +mo - 1, +d, +(h || 0), +(mi || 0));
-  }
-
-  // DD-MM-YYYY HH:MM (live-scraped)
-  m = s.match(/^(\d{2})-(\d{2})-(\d{4})(?:\s+(\d{2}):(\d{2}))?$/);
-  if (m) {
-    const [, d, mo, y, h, mi] = m;
-    return new Date(+y, +mo - 1, +d, +(h || 0), +(mi || 0));
-  }
-
-  return null;
-}
-
-function formatDateHeader(date) {
-  if (!date) return "Date TBC";
-  return date.toLocaleDateString("en-KE", {
-    weekday: "long", day: "numeric", month: "long", year: "numeric",
-  });
-}
-
-function sameCalendarDay(a, b) {
-  if (!a || !b) return false;
-  return a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate();
-}
 
 /**
  * LeagueFilterSelect — dropdown shown above Fixtures/Results lists.
  * "All Leagues" (value "") shows every league's matches, grouped by
- * date, with each MatchCard's own league tag identifying which league
- * that match belongs to. Selecting a specific league filters the list
+ * day and then by league (components/MatchRows.jsx). Selecting a specific league filters the list
  * down to just that league (still grouped by date).
  */
 function LeagueFilterSelect({ leagues, value, onChange }) {
@@ -673,51 +632,6 @@ function LeagueFilterSelect({ leagues, value, onChange }) {
         <option key={l.short || l.key} value={l.short}>{l.name}</option>
       ))}
     </select>
-  );
-}
-
-/**
- * DateGroupedMatchList — groups matches by calendar date (not league).
- * Matches are re-sorted here because the backend's pre-sort order is
- * league-first. Fixtures use soonest-first; Results pass newestFirst so
- * the latest day is at the top. Every card shows its own league name.
- */
-function DateGroupedMatchList({ matches, onOpenMatch, onOpenTeam, isFavorite, toggleFavorite, newestFirst = false }) {
-  const sorted = [...matches].sort((a, b) => {
-    const da = parseMatchDateJS(a.date);
-    const db = parseMatchDateJS(b.date);
-    if (!da && !db) return 0;
-    if (!da) return 1;   // undated matches sort last
-    if (!db) return -1;
-    if (da - db !== 0) return newestFirst ? db - da : da - db;
-    // Same kick-off time: keep a league's matches together.
-    return String(a.league || "").localeCompare(String(b.league || ""));
-  });
-
-  let lastDate = null;
-
-  return (
-    <div className="match-list">
-      {sorted.map((m, i) => {
-        const d = parseMatchDateJS(m.date);
-        const showHeader = !sameCalendarDay(d, lastDate);
-        lastDate = d;
-        return (
-          <div key={i}>
-            {showHeader && (
-              <div className="date-group-header">{formatDateHeader(d)}</div>
-            )}
-            <MatchCard
-              match={m}
-              onOpenMatch={onOpenMatch}
-              onOpenTeam={onOpenTeam}
-              isFavorite={isFavorite}
-              toggleFavorite={toggleFavorite}
-            />
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -753,13 +667,7 @@ function FixturesView({ fixtures, leagues, loading, onOpenMatch, onOpenTeam, isF
       ) : fixtures?.error ? (
         <ErrorState title="Could not load fixtures" message={fixtures.error} />
       ) : filtered.length > 0 ? (
-        <DateGroupedMatchList
-          matches={filtered}
-          onOpenMatch={onOpenMatch}
-          onOpenTeam={onOpenTeam}
-          isFavorite={isFavorite}
-          toggleFavorite={toggleFavorite}
-        />
+        <MatchRows matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="matches" />
       ) : allFixtures.length > 0 ? (
         <ErrorState
           title="No upcoming fixtures"
@@ -812,14 +720,7 @@ function ResultsView({ results, leagues, loading, onOpenMatch, onOpenTeam, isFav
       ) : results?.error ? (
         <ErrorState title="Could not load results" message={results.error} />
       ) : filtered.length > 0 ? (
-        <DateGroupedMatchList
-          newestFirst
-          matches={filtered}
-          onOpenMatch={onOpenMatch}
-          onOpenTeam={onOpenTeam}
-          isFavorite={isFavorite}
-          toggleFavorite={toggleFavorite}
-        />
+        <MatchRows newestFirst matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="results" />
       ) : allResults.length > 0 ? (
         <ErrorState
           title="No results yet"
