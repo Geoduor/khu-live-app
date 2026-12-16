@@ -5,7 +5,7 @@ import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getH
 import { usePushNotifications } from "./hooks/usePushNotifications";
 import { useFavorites, useOnboarding } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
-import LeagueTable from "./components/LeagueTable";
+import LeagueTable, { pillLabel } from "./components/LeagueTable";
 import MatchRows from "./components/MatchRows";
 import LoadingState from "./components/LoadingState";
 import ErrorState from "./components/ErrorState";
@@ -551,27 +551,30 @@ function App() {
 // ══════════════════════════════════════════════════
 // TABLE VIEW
 // ══════════════════════════════════════════════════
-function TableView({ leagues, selectedLeague, setSelectedLeague, standings, loading, onOpenTeam, onOpenPlayer, isFavorite, toggleFavorite }) {
+function TableView({ leagues, selectedLeague, setSelectedLeague, standings, loading, onOpenTeam, onOpenPlayer, isFavorite }) {
   const [view, setView] = useState("table"); // "table" | "scorers"
+  const [cols, setCols] = useState("short"); // "short" | "full" | "form"
   const currentLeague = leagues.find((l) => l.key === selectedLeague);
   return (
     <div className="section">
-      <div className="sec-head"><span className="sec-title">{view === "table" ? "League Table" : "Top Scorers"}</span></div>
+      <div className="sec-head"><span className="sec-title">{view === "table" ? "League table" : "Top scorers"}</span></div>
 
       <div className="tour-tabs" style={{ marginBottom: 10 }}>
         <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>Standings</button>
         <button className={view === "scorers" ? "on" : ""} onClick={() => setView("scorers")}>Top scorers</button>
       </div>
 
-      <div className="league-pill-row">
-        {leagues.map(l => (
+      <div className="lt-pills" role="tablist" aria-label="League">
+        {leagues.map((l) => (
           <button
             key={l.key}
-            className={`league-pill ${selectedLeague === l.key ? "active" : ""}`}
+            role="tab"
+            aria-selected={selectedLeague === l.key}
+            className={`lt-pill ${selectedLeague === l.key ? "on" : ""}`}
             onClick={() => setSelectedLeague(l.key)}
+            title={l.name}
           >
-            <span className="league-pill-icon">{l.short.replace("NLM-", "").slice(0, 3)}</span>
-            <span className="league-pill-label">{l.short}</span>
+            {pillLabel(l.name, l.short)}
           </button>
         ))}
       </div>
@@ -584,8 +587,19 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
         <ErrorState title="Could not load standings" message={standings.error} />
       ) : standings?.standings?.length > 0 ? (
         <>
-          <div style={{ marginBottom: 10, fontSize: "calc(12 * var(--u))", color: "var(--muted)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span>{standings.league} — {standings.total_teams} teams</span>
+          <div className="lt-bar">
+            <span className="lt-sub">{standings.league} · {standings.total_teams} teams</span>
+            <div className="lt-views" role="tablist" aria-label="Columns">
+              {[["short", "Short"], ["full", "Full"], ["form", "Form"]].map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={cols === k} className={cols === k ? "on" : ""} onClick={() => setCols(k)}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="lt-card">
+            <LeagueTable data={standings.standings} view={cols} leagueShort={currentLeague?.short || ""} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />
+          </div>
+          <div className="lt-foot">
+            <span>Source: kenyahockeyunion.org · Updated {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "recently"}</span>
             <ShareButton
               label="Share table"
               onShare={async () => {
@@ -598,13 +612,9 @@ function TableView({ leagues, selectedLeague, setSelectedLeague, standings, load
               }}
             />
           </div>
-          <LeagueTable data={standings.standings} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
-          <div style={{ marginTop: 10, fontSize: "calc(10 * var(--u))", color: "var(--muted)" }}>
-            Source: kenyahockeyunion.org · Last scraped: {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString() : "unknown"}
-          </div>
         </>
       ) : (
-        <ErrorState title="No standings data" message="This league returned no teams. Check the backend logs." />
+        <ErrorState title="No standings data" message="This league returned no teams yet." />
       )}
     </div>
   );

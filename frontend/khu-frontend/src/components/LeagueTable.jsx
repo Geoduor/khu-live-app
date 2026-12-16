@@ -1,82 +1,113 @@
-import React from "react";
 import { useDiffedStandings } from "../hooks/useDiffedStandings";
 import TeamLogo from "./TeamLogo";
 
-export default function LeagueTable({ data, onOpenTeam, isFavorite, toggleFavorite }) {
+/** League picker label: "Premier Men", "Super Women", "National · Central" (falls back to the code). */
+export function pillLabel(name, short) {
+  const n = String(name || "");
+  const zone = /—\s*([A-Za-z]+)\s+Zone/i.exec(n);
+  if (zone) return `${n.split(/\s+/)[0]} · ${zone[1]}`;
+  const m = /^([A-Za-z]+)\s+League\s+(Men|Women)\b/i.exec(n);
+  if (m) return `${m[1]} ${m[2]}`;
+  return short || n;
+}
+
+/** The columns of each view; "team" stretches. */
+const VIEWS = {
+  short: ["played", "gd", "points"],
+  full: ["played", "won", "drawn", "lost", "gd", "points"],
+  form: ["form", "points"],
+};
+const HEAD = { played: "P", won: "W", drawn: "D", lost: "L", gd: "GD", points: "Pts", form: "Last 5" };
+const SPOKEN = { played: "played", won: "won", drawn: "drawn", lost: "lost", gd: "goal difference", points: "points", form: "last five results" };
+
+/**
+ * The league table. One line per team (no wrapping names): Short shows P, GD
+ * and points; Full adds W, D, L; Form shows the last five results. The leader's
+ * position is red, followed teams are tinted with a star, a team that moved
+ * shows an arrow and fresh points flash. Tap a team for its page.
+ */
+export default function LeagueTable({ data, view = "short", leagueShort = "", onOpenTeam, isFavorite }) {
   const rows = useDiffedStandings(data);
+  const cols = VIEWS[view] || VIEWS.short;
 
   return (
-    <div className="table-scroll">
-    <table className="league-table">
+    <table className={`lt lt-${view}`}>
+      <colgroup>
+        <col className="lt-c-pos" />
+        <col />
+        {cols.map((c) => <col key={c} className={`lt-c-${c}`} />)}
+      </colgroup>
       <thead>
         <tr>
-          <th style={{ width: "100%" }}>Team</th>
-          <th>Pl</th><th>W</th><th>D</th><th>L</th>
-          <th style={{ color: "var(--amber)" }}>Pts</th>
-          <th>GD</th>
-          <th>Form</th>
+          <th scope="col" className="lt-pos"><span aria-hidden="true">#</span><span className="sr-only">Position</span></th>
+          <th scope="col" className="lt-team-h">Team</th>
+          {cols.map((c) => (
+            <th key={c} scope="col" className={`lt-${c}`}><abbr title={SPOKEN[c]}>{HEAD[c]}</abbr></th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {rows.map((t, i) => {
           const gd = parseInt(t.goal_diff, 10);
-          const gdClass = isNaN(gd) ? "gd-zero" : gd > 0 ? "gd-pos" : gd < 0 ? "gd-neg" : "gd-zero";
-          const gdDisplay = isNaN(gd) ? t.goal_diff : (gd > 0 ? `+${gd}` : `${gd}`);
+          const gdText = Number.isNaN(gd) ? (t.goal_diff ?? "") : gd > 0 ? `+${gd}` : `${gd}`;
+          const followed = Boolean(t.team_url && isFavorite && isFavorite(t.team_url));
           const clickable = Boolean(t.team_url && onOpenTeam);
-
+          const open = () => clickable && onOpenTeam(t.team_url, t.team, leagueShort);
+          const lead = String(t.position) === "1" && !t.is_placeholder;
           return (
-            <tr key={t.team + i} className={`${t._flash ? "row-flash" : ""} ${t.is_placeholder ? "row-placeholder" : ""}`}>
-              <td>
-                <div
-                  className={`team-cell ${clickable ? "team-cell-clickable" : ""}`}
-                  onClick={() => clickable && onOpenTeam(t.team_url, t.team, data.short)}
-                >
-                  <span className="pos-num">
-                    {t.position}
-                    {t._rankDelta > 0 && <span className="rank-arrow rank-up">▲</span>}
-                    {t._rankDelta < 0 && <span className="rank-arrow rank-down">▼</span>}
+            <tr
+              key={`${t.team}|${i}`}
+              className={[t._flash ? "row-flash" : "", t.is_placeholder ? "lt-placeholder" : "", followed ? "lt-followed" : "", lead ? "lt-lead" : ""].filter(Boolean).join(" ")}
+              onClick={clickable ? open : undefined}
+            >
+              <td className="lt-pos">
+                <span className="lt-posn">{t.position}</span>
+                {t._rankDelta > 0 && <span className="lt-move up" aria-label="moved up">▲</span>}
+                {t._rankDelta < 0 && <span className="lt-move down" aria-label="moved down">▼</span>}
+              </td>
+              <td className="lt-teamcell">
+                {clickable ? (
+                  <button type="button" className="lt-team" onClick={(e) => { e.stopPropagation(); open(); }}>
+                    <TeamLogo src={t.team_logo_url} name={t.team} className="lt-logo" />
+                    <span className="lt-name">{t.team}</span>
+                    {followed && <span className="lt-star" title="You follow this team" aria-label="followed">★</span>}
+                  </button>
+                ) : (
+                  <span className="lt-team">
+                    <TeamLogo src={t.team_logo_url} name={t.team} className="lt-logo" />
+                    <span className="lt-name">{t.team}</span>
                   </span>
-                  <TeamLogo src={t.team_logo_url} name={t.team} className="team-logo-sm" />
-                  <span className="team-tname">{t.team}</span>
-                  {t.is_placeholder && <span className="placeholder-badge">Yet to play</span>}
-                  {toggleFavorite && t.team_url && (
-                    <span
-                      className={`fav-star ${isFavorite?.(t.team_url) ? "active" : ""}`}
-                      style={{ marginLeft: "auto" }}
-                      onClick={(e) => { e.stopPropagation(); toggleFavorite(t.team_url, t.team); }}
-                    >
-                      {isFavorite?.(t.team_url) ? "★" : "☆"}
-                    </span>
-                  )}
-                </div>
+                )}
+                {t.is_placeholder && <span className="lt-yet">Yet to play</span>}
               </td>
-              <td style={{ color: "var(--muted)" }}>{t.played}</td>
-              <td style={{ fontWeight: 700 }}>{t.won}</td>
-              <td style={{ color: "var(--muted)" }}>{t.drawn}</td>
-              <td style={{ color: "var(--muted)" }}>{t.lost}</td>
-              <td className="pts-td">
-                {t.points}
-                {t._pointsDelta > 0 && <span className="pts-gain">+{t._pointsDelta}</span>}
-              </td>
-              <td className={`gd-td ${gdClass}`}>{gdDisplay}</td>
-              <td>
-                <div className="form-dots">
-                  {t.is_placeholder ? (
-                    <span className="form-dash">—</span>
-                  ) : t.form && t.form.length > 0 ? (
-                    t.form.map((f, fi) => (
-                      <div key={fi} className={`form-dot form-${f === "?" ? "unknown" : f}`}>{f}</div>
-                    ))
-                  ) : (
-                    <span className="form-dash">—</span>
-                  )}
-                </div>
-              </td>
+              {cols.map((c) => {
+                if (c === "gd") return <td key={c} className={`lt-gd ${gd > 0 ? "pos" : gd < 0 ? "neg" : ""}`}>{gdText}</td>;
+                if (c === "points") {
+                  return (
+                    <td key={c} className="lt-points">
+                      {t.points}
+                      {t._pointsDelta > 0 && <span className="lt-gain">+{t._pointsDelta}</span>}
+                    </td>
+                  );
+                }
+                if (c === "form") {
+                  const f = t.is_placeholder ? [] : (t.form || []);
+                  return (
+                    <td key={c} className="lt-form">
+                      {f.length ? (
+                        <span className="lt-formrow" aria-label={`Last results: ${f.join(" ")}`}>
+                          {f.map((x, fi) => <i key={fi} className={`lt-f lt-f-${x === "?" ? "u" : x}`} aria-hidden="true">{x}</i>)}
+                        </span>
+                      ) : "—"}
+                    </td>
+                  );
+                }
+                return <td key={c} className={`lt-${c}`}>{t[c]}</td>;
+              })}
             </tr>
           );
         })}
       </tbody>
     </table>
-    </div>
   );
 }
