@@ -161,6 +161,7 @@ const CACHE_RULES = [
   [/^\/api\/roundups\/latest$/, 300],
   [/^\/api\/highlights\/latest$/, 300],
   [/^\/api\/seo\/sitemap\.xml$/, 900],
+  [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools
   [/^\/api\/logo$/, 86400],                                  // team crests (fetched from KHU by the API)
   [/^\/api\/yt-thumb\/[A-Za-z0-9_-]{11}\.jpg$/, 86400],     // video thumbnails for the home screen
 ];
@@ -179,11 +180,12 @@ function freshSeconds(request, url) {
 }
 
 // What may be kept: the API's JSON everywhere; the search-engine pages' HTML and the sitemap's XML
-// under /api/seo/; plain pictures (no SVG, which can carry script) for crests and video thumbnails.
+// under /api/seo/ (and llms.txt's plain text); plain pictures (no SVG, which can carry script) for crests and video thumbnails.
 const IMAGE_PATH = /^\/api\/(logo$|yt-thumb\/)/;
 function storable(url, type) {
   const t = type.toLowerCase();
   if (t.includes("application/json")) return true;
+  if (url.pathname === "/api/seo/llms.txt") return t.startsWith("text/plain");
   if (url.pathname.startsWith("/api/seo/")) return t.startsWith("text/html") || t.startsWith("application/xml") || t.startsWith("text/xml");
   if (IMAGE_PATH.test(url.pathname)) return /^image\/(png|jpeg|webp|gif)$/.test(t.split(";")[0].trim());
   return false;

@@ -104,6 +104,8 @@ h1{font-size:clamp(26px,6.4vw,40px);line-height:1.08;letter-spacing:-.02em;font-
 main{padding:8px 0 10px}
 h2{font-size:22px;letter-spacing:-.01em;font-weight:900;margin:34px 0 12px}h3{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px;font-weight:800}
 p{margin:0 0 12px}.lead{color:var(--muted)}
+.hero .updated{color:rgba(255,255,255,.6);font-size:13px;margin:10px 0 0}
+.faq{margin:0 0 18px}.faq dt{font-weight:700;margin-top:10px}.faq dd{margin:2px 0 0;color:var(--muted)}
 .spot{margin:-14px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 16px 16px;box-shadow:0 10px 30px rgba(0,0,0,.08);position:relative;z-index:1}
 .spot-k{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--red);margin-bottom:10px}
 .spot-board{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;text-align:center}
@@ -145,7 +147,7 @@ footer{color:var(--muted);font-size:12.5px;margin:10px 0 30px}footer a{text-deco
 
 def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body: str,
          jsonld: list = None, app_link: str = "/", noindex: bool = False,
-         kicker: str = "", lead: str = "", chips: list = None) -> str:
+         kicker: str = "", lead: str = "", chips: list = None, updated=None, faq: list = None) -> str:
     """The shell every search-engine page shares: top bar, dark hero (crumbs,
     kicker, H1, lead, stat chips), the body, links and the unofficial notice."""
     url = SITE + path
@@ -153,6 +155,15 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
         {"@type": "ListItem", "position": i + 1, "name": name, "item": SITE + href}
         for i, (name, href) in enumerate(crumbs)]}
     graph = [crumb_ld] + (jsonld or [])
+    # AI answer tools quote pages that say plainly when their facts were true and answer questions directly.
+    upd = _as_eat(updated)
+    if upd:
+        graph.append({"@type": "WebPage", "url": url, "name": title, "dateModified": upd.isoformat(timespec="minutes")})
+    if faq:
+        graph.append(faq_ld(faq))
+        body = body + faq_html(faq)
+    upd_html = (f'<p class="updated">Updated <time datetime="{upd.isoformat(timespec="minutes")}">{e(_nice_when(upd))}</time> (Kenya time)</p>'
+                if upd else "")
     crumb_html = " › ".join(
         (f'<a href="{e(href)}">{e(name)}</a>' if i < len(crumbs) - 1 else e(name))
         for i, (name, href) in enumerate(crumbs))
@@ -183,6 +194,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <h1>{e(h1)}</h1>
 {f'<p class="lead">{e(lead)}</p>' if lead else ''}
 {chip_html}
+{upd_html}
 </div></section>
 <main class="wrap">
 {body}
@@ -193,6 +205,34 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <a href="https://www.kenyahockeyunion.org/" rel="nofollow noopener">kenyahockeyunion.org</a> website.</p>
 </footer></main></body></html>"""
 
+
+
+def _as_eat(dt):
+    """A datetime (or ISO text) as Kenya time, or None. Naive values are already Kenya time."""
+    if isinstance(dt, str):
+        try:
+            dt = datetime.fromisoformat(dt)
+        except ValueError:
+            return None
+    if not isinstance(dt, datetime) or dt.year < 2000:
+        return None
+    return dt.replace(tzinfo=EAT) if dt.tzinfo is None else dt.astimezone(EAT)
+
+
+def _nice_when(dt) -> str:
+    h = dt.hour % 12 or 12
+    return f"{dt.day} {dt.strftime('%b %Y')}, {h}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+
+def faq_html(qas: list) -> str:
+    """Short question-and-answer block: each answer is one plain sentence an answer engine can quote whole."""
+    items = "".join(f"<dt>{e(q)}</dt><dd>{e(a)}</dd>" for q, a in qas)
+    return f'<h2>Quick answers</h2><dl class="faq">{items}</dl>'
+
+
+def faq_ld(qas: list) -> dict:
+    return {"@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in qas]}
 
 # ── pieces ───────────────────────────────────────────────────────────────────
 def logo_img(raw: str, api_base: str, name: str = "", size: int = 22) -> str:
