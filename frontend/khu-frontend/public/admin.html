@@ -417,7 +417,7 @@
     </div>
   </div>
   <label>Description (optional)</label>
-  <input id="tnDesc" placeholder="One line about the event" />
+  <textarea id="tnDesc" rows="4" style="width:100%;" placeholder="One line about the event. To list confirmed teams, add lines like: Teams — Men: Strikers, Bay, Bosongo"></textarea>
   <button id="tnSaveBtn" onclick="saveTournament()">Create Tournament</button>
   <div id="tnMsg" class="msg"></div>
 
@@ -1398,6 +1398,8 @@
 
   // ───────── Tournaments (separate from leagues) ─────────
   let currentTournamentId = null;
+  let editingTournamentId = null;
+  let tournamentsById = {};
   function adminHeaders() { return { 'Content-Type': 'application/json', 'x-admin-token': token() }; }
 
   async function saveTournament() {
@@ -1407,13 +1409,16 @@
     try {
       const res = await fetch(`${apiBase()}/api/admin/tournaments/save`, {
         method: 'POST', headers: adminHeaders(),
-        body: JSON.stringify({ name, start_date: $('tnStart').value, end_date: $('tnEnd').value,
+        body: JSON.stringify({ ...(editingTournamentId ? { id: editingTournamentId } : {}), name, start_date: $('tnStart').value, end_date: $('tnEnd').value,
           venue: $('tnVenue').value.trim(), description: $('tnDesc').value.trim(), status: $('tnStatus').value }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Could not save.');
       showMsg(msg, data.message, false);
       ['tnName','tnStart','tnEnd','tnVenue','tnDesc'].forEach((id) => { $(id).value = ''; });
+      $('tnStatus').value = 'upcoming';
+      editingTournamentId = null;
+      $('tnSaveBtn').textContent = 'Create Tournament';
       currentTournamentId = data.id;
       await loadTournaments();
       selectTournament(data.id);
@@ -1425,6 +1430,8 @@
     try {
       const res = await fetch(`${apiBase()}/api/tournaments`);
       const data = await res.json();
+      tournamentsById = {};
+      data.tournaments.forEach((t) => { tournamentsById[t.id] = t; });
       if (!data.tournaments.length) { setKids(box, note('No tournaments yet.')); return; }
       setKids(box, data.tournaments.map((t) => rowOf(
         h('div', {},
@@ -1432,9 +1439,26 @@
           h('div', { class: 'result-meta' }, `${t.start_date} ${t.venue ? '· ' + t.venue : ''} · ${t.matches_total} match(es)`)),
         h('div', {},
           delBtn('Manage matches', () => selectTournament(t.id), 'background:#006600;color:#fff'),
+          delBtn('Edit', () => editTournament(t.id), 'background:transparent;color:inherit;border:1px solid currentColor'),
           delBtn('Delete', () => deleteTournament(t.id))),
       )));
     } catch (e) { setKids(box, note('Could not load tournaments.')); }
+  }
+
+  // Fill the form with an existing tournament; saving then updates it (same id) instead of creating a new one.
+  function editTournament(id) {
+    const t = tournamentsById[id];
+    if (!t) return;
+    editingTournamentId = id;
+    $('tnName').value = t.name || '';
+    $('tnStart').value = t.start_date || '';
+    $('tnEnd').value = t.end_date || '';
+    $('tnVenue').value = t.venue || '';
+    $('tnDesc').value = t.description || '';
+    $('tnStatus').value = ['upcoming', 'ongoing', 'completed'].includes(t.status) ? t.status : 'upcoming';
+    $('tnSaveBtn').textContent = 'Save changes';
+    showMsg($('tnMsg'), `Editing "${t.name}". Press Save changes when done.`, false);
+    $('tnName').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   async function selectTournament(id) {
