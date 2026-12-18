@@ -36,13 +36,12 @@ Set `REACT_APP_API_URL` in a `.env.local` file if your backend isn't at
    and `verify_auto_retire.py` for manual results, `verify_match_corrections.py`
    for corrections, `verify_live_watch.py` for the scraper schedule,
    `verify_shop.py` for the shop). If you changed `edge/`, also run
-   `node edge/worker.test.mjs` from the repo root. There's no CI yet, so run
-   them yourself.
-2. **Frontend**: run `CI=true npm run build` (and `node sw.test.mjs` if you
-   touched the service worker) before pushing — this is
-   what Vercel uses, and it treats ESLint warnings (like unused
-   variables) as hard errors. A build that passes locally without
-   `CI=true` can still fail on Vercel.
+   `node edge/worker.test.mjs` from the repo root. CI runs every
+   `verify_*.py` script on each pull request too, but running the
+   relevant ones first saves a round trip.
+2. **Frontend**: run `npm test` and `npm run build` (and `node sw.test.mjs`
+   if you touched the service worker) before pushing. The build uses Vite,
+   the same as Vercel; CI runs these as well.
 3. If you touched anything in `scraper.py` that targets a specific KHU
    URL or HTML structure, verify against the *real* site — this
    codebase has more than one bug already caused by assuming a URL or

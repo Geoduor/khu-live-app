@@ -1,0 +1,71 @@
+# Runs the project's existing offline checks on every pull request and every push to main.
+# Nothing here deploys, and no secrets are used: the tests run on throwaway SQLite databases
+# and simulated services. Actions are pinned to exact commits (tag in the comment) so a
+# changed tag upstream cannot change what runs here.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (verify_*.py)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11.9" # same as PYTHON_VERSION in render.yaml
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Run every verify script
+        # Runs them all, then fails if any failed, so one run shows every broken script.
+        run: |
+          failed=""
+          for f in verify_*.py; do
+            echo "::group::$f"
+            if timeout 300 python "$f"; then echo "PASS $f"; else echo "FAIL $f"; failed="$failed $f"; fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
+          echo "All verify scripts passed."
+
+  frontend:
+    name: Frontend (tests + build) and edge Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/khu-frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/khu-frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Plain-Node checks (not picked up by Vitest)
+        run: |
+          node sw.test.mjs
+          node ga.test.mjs
+          node moved.test.mjs
+      - name: Edge Worker
+        working-directory: edge
+        run: node worker.test.mjs

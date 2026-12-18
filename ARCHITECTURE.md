@@ -291,11 +291,12 @@ checks sit beside `package.json` (`sw.test.mjs`, `ga.test.mjs`,
   conservative — they will sometimes fail to match two names that really
   are the same team, rather than risk merging two that aren't. A missing
   logo is preferred over a wrong one.
-- No CI yet. The backend has offline test scripts (`backend/verify_*.py`;
-  `verify_robustness.py` covers scraper block handling, auth, manual
-  results, tournaments and seed restore), the frontend has `npm test`
-  (Vitest) and `npm run build` (Vite), and the edge Worker has
-  `node edge/worker.test.mjs` — but none of them run automatically.
+- CI (`.github/workflows/ci.yml`) runs every offline check on each pull
+  request and push to main: all `backend/verify_*.py` scripts
+  (`verify_robustness.py` covers scraper block handling, auth, manual
+  results, tournaments and seed restore), `npm test` (Vitest) and
+  `npm run build` (Vite) for the frontend, and `node edge/worker.test.mjs`.
+  It runs on SQLite only; checks against Postgres are still manual.
 - Scraping can be blocked by KHU's bot protection. The scraper detects
   interstitials, aborts a league after 2 consecutive blocked pages and
   keeps previously scraped matches rather than replacing them with a
