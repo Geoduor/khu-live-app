@@ -38,7 +38,8 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `scraper.py` | Everything that talks to kenyahockeyunion.org — standings, fixtures/results, team pages |
 | `pdf_fixtures.py` | Parses KHU's season-calendar PDF into the same match schema as the live scraper |
 | `database.py` | All persistence (through `dbconn.py`) — cache, PDF fixtures, manual results, agents/sessions, tournaments, shop, archive |
-| `push.py` | Web Push (VAPID) notifications for favorited teams going live |
+| `push.py` | Web Push (VAPID) subscriptions, favourites, and sending; `push_events` records alerts already sent |
+| `matchday_push.py` | Match-day alerts from changes between two snapshots: starting soon (5-minute job), live, goal (score goes up), full time (today's matches only). Followers of either team; devices following nobody get "live" only. Sent once each; a burst over the limit is held back; `MATCHDAY_PUSH_ENABLED=0` switches off |
 | `dbconn.py` | One connection layer: Postgres (`DATABASE_URL`, Supabase pooler) or SQLite, with SQL translation between them |
 | `backup.py` | Builds the backup file; nightly upload to an S3-compatible bucket (see `docs/BACKUP_SETUP.md`) |
 | `insights.py` | Private analytics counts and the sponsor slot |

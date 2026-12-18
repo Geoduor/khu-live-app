@@ -52,6 +52,15 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/push/favorites?endpoint=` | Get a subscription's current favorited teams |
 | POST | `/api/push/test` | Send a test notification. **Admin only** (`x-admin-token` header) |
 
+**Match-day alerts** (no endpoint; sent by the backend, see `backend/matchday_push.py`):
+"Starting soon" about 30 minutes before kick-off, "Live now", "Goal" (each new score) and
+"Full time". Each goes to devices following one of the two teams; devices following nobody
+get only "Live now". Each alert is sent once (table `push_events`). The push payload is
+`{"title", "body", "url", "tag"}`: `url` opens the match page (`/#/results?o=match&u=<KHU match url>`),
+and `tag` is shared by every alert about the same match so a newer one replaces the older one.
+Env: `MATCHDAY_PUSH_ENABLED=0` switches them off; `MATCHDAY_KICKOFF_LEAD_MINUTES` (default 30);
+`MATCHDAY_MAX_EVENTS_PER_RUN` (default 40: a refresh producing more sends none and logs it).
+
 ## Admin — PDF fixtures
 
 Gated by the `x-admin-token` header, matched against the `ADMIN_TOKEN`

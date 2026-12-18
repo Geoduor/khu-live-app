@@ -38,7 +38,7 @@
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v10"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v11"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count
@@ -209,14 +209,19 @@ self.addEventListener("push", (event) => {
     // fall back to default payload
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
-      data: payload.url || "/",
-    })
-  );
+  const options = {
+    body: payload.body,
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: payload.url || "/",
+  };
+  // Alerts about the same match share a tag, so the 2-1 goal alert replaces
+  // the 1-1 one instead of stacking; renotify makes the replacement buzz.
+  if (typeof payload.tag === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(payload.tag)) {
+    options.tag = payload.tag;
+    options.renotify = true;
+  }
+  event.waitUntil(self.registration.showNotification(payload.title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
