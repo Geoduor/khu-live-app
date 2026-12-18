@@ -34,7 +34,9 @@ def season_page(sid, slug, name, teams=None, cols=("#", "Team", "Pl", "W", "D", 
             f"<body class='single single-joomsport_season postid-{sid}'><h1 class='entry-title'>{name}</h1>{table}</body></html>")
 
 def team_page(selected, options, matches):
-    opts = "".join(f"<option value='{v}'{' selected=\"true\"' if str(v) == str(selected) else ''}>{n}</option>" for v, n in options)
+    # No backslash inside the f-string's braces: that only parses on Python 3.12+, and Render runs 3.11.
+    sel = ' selected="true"'
+    opts = "".join(f"<option value='{v}'{sel if str(v) == str(selected) else ''}>{n}</option>" for v, n in options)
     rows = ""
     for date, h, hs, a, as_, murl, venue in matches:
         score = f"{hs} - {as_}" if hs is not None else "-"
