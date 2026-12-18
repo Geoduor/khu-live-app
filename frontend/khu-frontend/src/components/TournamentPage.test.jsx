@@ -1,0 +1,150 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+
+// The Gesoko Memorial tournament as entered on the admin page: pools in the description, fixtures to come.
+const GESOKO = {
+  id: "gesoko", name: "Gesoko Memorial Hockey Tournament 4th Edition", start_date: "2026-12-19", end_date: "2026-12-20",
+  venue: "Kisumu Simba", status: "upcoming",
+  description: [
+    "Teams — Men Pool A: UOE, BMF, Wangdu, Basongo, Veterans Academy",
+    "Teams — Men Pool B: Yudhe, Strikers, Eldoret Select, Machindye HC, Kisumu Veterans",
+    "Teams — Men Pool C: AU, HEHA, Fishers, The Boys, Siaya Wazee, Ndume za Nyani",
+    "Teams — Men Pool D: K-KAS, Chai-Na, Maseno, MMUST, Gorilla, Challenge Masters",
+    "Teams — Women Pool A: Legends, Sheywe, Tunza USA, Golden Sticks, Kisumu Queens",
+    "Teams — Women Pool B: Ng'iya, MMUST, Gorilla, Meximed, Tunza KE",
+    "Teams — Exhibition: Mutumbu Development Girls & Boys, Fearless Flyers Development, Jenga Sports Club",
+  ].join("\n"),
+};
+const game = (id, date, div, pool, h, a, hs = null, as = null, live = null) => ({
+  match_id: id, date, stage: `${div} – ${pool}`, group_name: `${div} ${pool}`, home_team: h, away_team: a, home_score: hs, away_score: as,
+  ...(live ? { live: { home_score: live[0], away_score: live[1] } } : {}),
+});
+const row = (team, position, p = 0, w = 0, d = 0, l = 0, gf = 0, ga = 0) => ({
+  team, position, played: p, won: w, drawn: d, lost: l, goals_for: gf, goals_against: ga, goal_diff: gf - ga, points: w * 3 + d,
+});
+const SATURDAY = {
+  tournament: GESOKO, live_count: 1, totals: { matches: 4, played: 2 },
+  matches: [
+    game("g1", "2026-12-19 08:00", "Men", "Pool A", "UOE", "BMF", 3, 1),
+    game("g2", "2026-12-19 09:00", "Men", "Pool A", "Wangdu", "Basongo", 0, 0),
+    game("g3", "2026-12-19 12:30", "Men", "Pool A", "BMF", "Wangdu", null, null, [1, 0]),
+    game("w1", "2026-12-19 14:00", "Women", "Pool A", "Legends", "Sheywe"),
+  ],
+  group_tables: [
+    { group: "Men Pool A", rows: [row("UOE", 1, 1, 1, 0, 0, 3, 1), row("Basongo", 2, 1, 0, 1, 0), row("Wangdu", 3, 1, 0, 1, 0), row("BMF", 4, 1, 0, 0, 1, 1, 3)] },
+    { group: "Women Pool A", rows: [row("Legends", 1), row("Sheywe", 2)] },
+  ],
+};
+let detail = { tournament: GESOKO, matches: [], group_tables: [], totals: { matches: 0, played: 0 }, live_count: 0 };
+vi.mock("../api", () => ({
+  getTournaments: () => Promise.resolve({ tournaments: [{ ...GESOKO, matches_total: 0, matches_played: 0 }] }),
+  peekTournaments: () => null,
+  getTournament: () => Promise.resolve(detail),
+  getTournamentMatch: () => Promise.resolve({ details: null }),
+}));
+import TournamentsView, { stageLabel, startsLabel, weekdayRange, daysBetween, orderDivisions, buildPools, teamDivisions, confirmedTeams } from "./TournamentsView";
+
+describe("tournament helpers", () => {
+  it("says when a tournament starts, in words", () => {
+    const t = { start_date: "2026-12-19" };
+    expect(startsLabel(t, "2026-12-19")).toBe("Starts today");
+    expect(startsLabel(t, "2026-12-18")).toBe("Starts tomorrow");
+    expect(startsLabel(t, "2026-12-15")).toBe("Starts Saturday");
+    expect(startsLabel(t, "2026-12-01")).toBe("Starts in 18 days");
+    expect(startsLabel({ start_date: "" })).toBe("Dates to be confirmed");
+  });
+  it("writes the dates with weekdays", () => {
+    expect(weekdayRange(GESOKO)).toBe("Sat 19 – Sun 20 Dec 2026");
+    expect(weekdayRange({ start_date: "2026-12-30", end_date: "2027-01-02" })).toBe("Wed 30 Dec – Sat 2 Jan 2027");
+    expect(weekdayRange({ start_date: "2026-12-19", end_date: "2026-12-19" })).toBe("Sat 19 Dec 2026");
+    expect(daysBetween("2026-12-19", "2026-12-20")).toBe(1);
+  });
+  it("spells out FIH stage codes and leaves other stage names alone", () => {
+    expect(stageLabel("SF")).toBe("Semi-finals");
+    expect(stageLabel("3/4")).toBe("3rd place");
+    expect(stageLabel("11/12")).toBe("11th place");
+    expect(stageLabel("9/12")).toBe("9th–12th place");
+    expect(stageLabel("5/8")).toBe("5th–8th place");
+    expect(stageLabel("Pool A")).toBe("Pool A");
+    expect(stageLabel("3rd/4th Place")).toBe("3rd/4th Place");
+    expect(stageLabel("Final")).toBe("Final");
+  });
+  it("orders divisions Men, Women, others, exhibition last", () => {
+    expect(orderDivisions(["Exhibition", "Women", "Veterans", "Men", "", "Men"])).toEqual(["Men", "Women", "Veterans", "Exhibition"]);
+  });
+  it("gives every confirmed pool a table at zero before any game", () => {
+    const men = teamDivisions(confirmedTeams(GESOKO.description).groups).find((d) => d.name === "Men");
+    const pools = buildPools("Men", men, [], []);
+    expect(pools.map((p) => p.name)).toEqual(["Pool A", "Pool B", "Pool C", "Pool D"]);
+    expect(pools[2].rows).toHaveLength(6);
+    expect(pools[0].rows[4]).toMatchObject({ team: "Veterans Academy", position: 5, played: 0, points: 0 });
+    expect(pools[0].group).toBe("Men Pool A");
+  });
+  it("uses the computed table once games exist, and keeps confirmed teams without a game yet", () => {
+    const men = teamDivisions(confirmedTeams(GESOKO.description).groups).find((d) => d.name === "Men");
+    const divGames = SATURDAY.matches.filter((m) => m.stage.startsWith("Men"));
+    const pools = buildPools("Men", men, SATURDAY.group_tables, divGames);
+    const a = pools[0];
+    expect(a.played).toBe(2);
+    expect(a.rows.map((r) => r.team)).toEqual(["UOE", "Basongo", "Wangdu", "BMF", "Veterans Academy"]);
+    expect(a.rows[4]).toMatchObject({ position: 5, played: 0 });
+    expect(pools[1].played).toBe(0);
+  });
+  it("matches pools whose group names leave out the division", () => {
+    const women = { name: "Women", pools: [{ name: "Pool A", teams: ["Legends", "Sheywe"] }], total: 2 };
+    const games = [{ ...game("w", "2026-12-19 10:00", "Women", "Pool A", "Legends", "Sheywe", 1, 0), group_name: "Pool A" }];
+    const pools = buildPools("Women", women, [{ group: "Pool A", rows: [row("Legends", 1, 1, 1, 0, 0, 1, 0), row("Sheywe", 2, 1, 0, 0, 1, 0, 1)] }], games);
+    expect(pools).toHaveLength(1);
+    expect(pools[0]).toMatchObject({ name: "Pool A", played: 1 });
+    expect(pools[0].rows[0]).toMatchObject({ team: "Legends", points: 3 });
+  });
+});
+
+describe("tournament page", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("before the first game: says it starts tomorrow, opens on a table for every pool, shows the exhibition sides as a list", async () => {
+    vi.setSystemTime(new Date(2026, 11, 18, 12, 0));
+    detail = { tournament: GESOKO, matches: [], group_tables: [], totals: { matches: 0, played: 0 }, live_count: 0 };
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
+    expect(await screen.findByText("Starts tomorrow")).toBeTruthy();
+    expect(screen.getByText("Sat 19 – Sun 20 Dec 2026")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Directions" }).getAttribute("href")).toContain("Kisumu%20Simba");
+    const facts = screen.getAllByText("Pools").find((el) => el.tagName === "DT").closest("dl");
+    expect(within(facts).getByText("32")).toBeTruthy();
+    expect(within(facts).getByText("6")).toBeTruthy();
+    expect(screen.queryByText("Played")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Pools" }).getAttribute("aria-selected")).toBe("true");
+    const tables = screen.getAllByRole("table");
+    expect(tables).toHaveLength(4);
+    expect(within(tables[0]).getAllByRole("row")).toHaveLength(6);
+    expect(within(tables[0]).getByText("Veterans Academy").closest("tr").className).toContain("tn-zero");
+    fireEvent.click(screen.getByRole("tab", { name: "Women" }));
+    expect(screen.getAllByRole("table")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("tab", { name: "Exhibition" }));
+    expect(screen.queryAllByRole("table")).toHaveLength(0);
+    expect(screen.getByText("Jenga Sports Club")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Men" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Games" }));
+    expect(screen.getByText(/fixture list isn't out yet/)).toBeTruthy();
+  });
+
+  it("on the day: opens on the games, marks the live one, and fills the pool table from the results", async () => {
+    vi.setSystemTime(new Date(2026, 11, 19, 13, 0));
+    detail = SATURDAY;
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
+    expect(await screen.findByText("1 game live")).toBeTruthy();
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Games" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: /BMF 1, Wangdu 0, live now/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /UOE 3, BMF 1, full time/ })).toBeTruthy();
+    expect(screen.queryByText("Legends")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Pools" }));
+    const a = screen.getAllByRole("table")[0];
+    const uoe = within(a).getByText("UOE").closest("tr");
+    expect(within(uoe).getAllByRole("cell").map((c) => c.textContent).slice(1, 7)).toEqual(["1", "1", "0", "0", "+2", "3"]);
+    expect(within(a).getAllByRole("row")).toHaveLength(6);
+    expect(screen.getByText("2 games played")).toBeTruthy();
+  });
+});
