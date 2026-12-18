@@ -296,8 +296,12 @@ Every manual result records `entered_by`.
    `verify_*.py` script for the area you touched, and `npm test` and
    `npm run build` (frontend; also `node sw.test.mjs`, `node ga.test.mjs`
    and `node moved.test.mjs`, which Vitest does not pick up). For
-   `edge/worker.js`, run `node edge/worker.test.mjs`. None of these run
-   automatically yet (no CI).
+   `edge/worker.js`, run `node edge/worker.test.mjs`. CI
+   (`.github/workflows/ci.yml`) runs all of these on every PR and push to
+   main, on SQLite only, so still run the Postgres check yourself when
+   touching SQL. On Windows, run the backend scripts with `PYTHONUTF8=1`,
+   and note that a local `backend/.env` with `BACKUP_S3_*` set makes
+   `verify_robustness.py` report "backup not configured by default".
 7. Bump `CACHE_VERSION` in `service-worker.js` when the shipped screens change.
 
 ---

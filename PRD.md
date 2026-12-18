@@ -127,10 +127,12 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
 
 ## 7. Constraints
 
-- **Render free tier**: backend disk is ephemeral — anything that must
-  survive a cold start needs a git-committed seed file, not just a
-  database row. This shaped how PDF fixtures and manual results are
-  persisted (see Architecture.md).
+- **Render's disk is not permanent** (even on the paid instance): data
+  lives in Supabase Postgres (`DATABASE_URL`), with git-committed seed
+  files and nightly off-site backups as backstops. Without
+  `DATABASE_URL`, anything written only to local SQLite is lost on the
+  next deploy or restart. This is why PDF fixtures and manual results
+  also have seed files (see ARCHITECTURE.md §4).
 - **KHU's own site is inconsistent**: the same team can have different
   display names on different pages (e.g. "Warriors" on standings vs
   "Butali Warriors" on fixtures), and the live "calendar" view doesn't
