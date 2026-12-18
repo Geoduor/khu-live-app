@@ -184,4 +184,25 @@ describe("tournament page", () => {
     expect(within(a).getAllByRole("row")).toHaveLength(6);
     expect(screen.getByText("2 games played")).toBeTruthy();
   });
+
+  it("shows each game's ground on its row and in the game sheet", async () => {
+    vi.setSystemTime(new Date(2026, 11, 19, 7, 0));
+    detail = {
+      ...SATURDAY, live_count: 0,
+      matches: [
+        { ...game("c1", "2026-12-19 09:00", "Men", "Pool C", "HEHA", "Siaya Wazee"), venue: "Kisumu Simba" },
+        { ...game("c2", "2026-12-19 09:00", "Men", "Pool C", "AU", "Fishers"), venue: "Kisumu Boys" },
+        game("c3", "2026-12-19 10:00", "Men", "Pool C", "The Boys", "Ndume za Nyani"),
+      ],
+    };
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
+    const simba = await screen.findByRole("button", { name: /HEHA against Siaya Wazee.*, at Kisumu Simba\. Open game/ });
+    expect(within(simba).getByText("Kisumu Simba")).toBeTruthy();
+    const boys = screen.getByRole("button", { name: /AU against Fishers.*, at Kisumu Boys/ });
+    expect(within(boys).getByText("Kisumu Boys")).toBeTruthy();
+    const none = screen.getByRole("button", { name: /The Boys against Ndume za Nyani/ });
+    expect(none.querySelector(".tn-ground")).toBeNull();
+    fireEvent.click(boys);
+    expect(await screen.findByText(/· Kisumu Boys$/)).toBeTruthy();
+  });
 });
