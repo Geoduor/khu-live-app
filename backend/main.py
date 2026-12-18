@@ -54,6 +54,7 @@ import dbconn
 import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
+import sheet_feed
 import yt_highlights
 import match_centre
 import push
@@ -4674,6 +4675,24 @@ def fih_feed_run(request: Request, x_admin_token: str = Header(default="")):
     return fih_feed.run_once(db, force=True)
 
 
+@app.get("/api/admin/sheet-feed/status")
+def sheet_feed_status(x_admin_token: str = Header(default="")):
+    """Admin: which tournaments read scores from a Google Sheet, when each last ran, and what it couldn't use."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {"feeds": {tid: {**sheet_feed.STATUS.get(tid, {}), "configured": True} for tid in sheet_feed.feeds()},
+            "checked_every_seconds": 60}
+
+
+@app.post("/api/admin/sheet-feed/run")
+def sheet_feed_run(request: Request, x_admin_token: str = Header(default="")):
+    """Admin: read the sheet(s) right now (ignores the match-day time window)."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "sheetrun", 6, 60)
+    return sheet_feed.run_once(db, force=True)
+
+
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
@@ -5228,6 +5247,7 @@ def _reconcile_shop_payments():
 
 scheduler.add_job(_reconcile_shop_payments, "interval", minutes=1, id="shop_reconcile", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=20, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: sheet_feed.run_once(db), "interval", seconds=60, id="sheet_feed", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: match_centre.run_once(db, live_ids=set(fih_feed.LIVE)), "interval", seconds=30, id="match_centre", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
