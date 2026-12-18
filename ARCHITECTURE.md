@@ -10,20 +10,21 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 ## 1. High-level overview
 
 ```
-┌─────────────────┐         ┌──────────────────────┐         ┌─────────────────────┐
-│  React PWA       │  HTTPS  │  FastAPI backend      │  HTTPS  │  kenyahockeyunion.org │
-│  (Vercel)        │◄───────►│  (Render, paid)       │◄───────►│  (JoomSport/WordPress)│
-└─────────────────┘         └──────────┬───────────┘         └─────────────────────┘
-                                        │
-                                        ▼
-                              ┌──────────────────┐
-                              │  SQLite           │
-                              │  (ephemeral disk — │
-                              │   see §4)          │
-                              └──────────────────┘
+┌─────────────────┐   ┌───────────────────┐   ┌──────────────────────┐   ┌─────────────────────┐
+│  React PWA       │   │  Cloudflare Worker │   │  FastAPI backend      │   │  kenyahockeyunion.org │
+│  (Vite, Vercel)  │◄─►│  (optional edge)   │◄─►│  (Render, paid)       │◄─►│  (JoomSport/WordPress)│
+└─────────────────┘   └───────────────────┘   └──────────┬───────────┘   │  + fih.hockey, YouTube│
+                                                          │               └─────────────────────┘
+                                                          ▼
+                                            ┌───────────────────────────┐
+                                            │  Supabase Postgres         │
+                                            │  (DATABASE_URL), or local  │
+                                            │  SQLite fallback — see §4  │
+                                            └───────────────────────────┘
 ```
 
-- **Frontend**: React PWA, deployed on Vercel. `frontend/khu-frontend/`.
+- **Frontend**: React 19 PWA built with Vite (tests: Vitest), deployed on Vercel. `frontend/khu-frontend/`.
+- **Edge**: optional Cloudflare Worker (`edge/worker.js`, see `docs/EDGE_SETUP.md`) — rate limits, Turnstile, M-Pesa callback relay, short cache of public pages.
 - **Backend**: FastAPI + BeautifulSoup, deployed on Render (paid instance), with data in Supabase Postgres when `DATABASE_URL` is set.
   `backend/`.
 - **Data sources**: KHU's live site (scraped), KHU's own published PDF
@@ -36,7 +37,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `main.py` | FastAPI app, all routes, in-memory cache, scheduler, merge/backfill logic |
 | `scraper.py` | Everything that talks to kenyahockeyunion.org — standings, fixtures/results, team pages |
 | `pdf_fixtures.py` | Parses KHU's season-calendar PDF into the same match schema as the live scraper |
-| `database.py` | SQLite persistence layer — cache, PDF fixtures, manual results, agent accounts/sessions |
+| `database.py` | All persistence (through `dbconn.py`) — cache, PDF fixtures, manual results, agents/sessions, tournaments, shop, archive |
 | `push.py` | Web Push (VAPID) notifications for favorited teams going live |
 | `dbconn.py` | One connection layer: Postgres (`DATABASE_URL`, Supabase pooler) or SQLite, with SQL translation between them |
 | `backup.py` | Builds the backup file; nightly upload to an S3-compatible bucket (see `docs/BACKUP_SETUP.md`) |
@@ -47,6 +48,12 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `roundups.py` | Weekly round-up articles written from real results (drafts, auto-publish) |
 | `seo_pages.py` | Plain HTML pages for search engines (leagues, teams, seasons, sitemap) served under real addresses |
 | `past_seasons.py` | Reads finished KHU seasons (2022 onwards) by season number: final tables into season history, matches into the archive (never overwrites) |
+| `tournaments.py` | Pure tournament logic (no I/O): validation, match state, group tables, stage order |
+| `tournament_ingest.py` | Safe rules for filling tournament scores from pasted text or a feed (never overwrites a person's score, never invents teams) |
+| `fih_feed.py` / `match_centre.py` / `yt_highlights.py` | Automatic FIH scores and live state, scorers/cards, YouTube highlights for FIH-covered tournaments (see §9) |
+| `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |
+| `home_videos.py` | Highlight videos that rotate on the home screen (Kenyan games only) |
+| `verify_*.py` | Offline test scripts, one per area; run by hand before deploying |
 
 ### Data flow per refresh cycle (every 15 minutes, plus on-demand)
 
@@ -109,14 +116,22 @@ courtesy delay is added between requests to avoid hammering KHU's server.
 Matches that appear on both participating teams' pages are deduplicated
 by their match URL.
 
-## 4. Render's ephemeral filesystem
+## 4. Persistence: Postgres first, seed files as a backstop
 
-Without `DATABASE_URL`, Render wipes the backend's local disk — including the SQLite
-database — every time the service spins down from inactivity and cold-
-starts again. This is documented Render behavior, not a bug, but it means
-anything written only to SQLite disappears unpredictably.
+In production the data lives in **Supabase Postgres** (`DATABASE_URL`,
+session pooler string), so it survives restarts and deploys. `dbconn.py`
+gives the rest of the code one interface and translates SQL, so the same
+code also runs on local SQLite when `DATABASE_URL` is unset (local
+development and tests).
 
-**Pattern used everywhere this matters**: pair the database table with a
+Without `DATABASE_URL`, Render's local disk — including the SQLite
+database — is wiped on every deploy and restart (the paid instance no
+longer spins down from inactivity, but its disk is still not permanent).
+That is documented Render behavior, not a bug, and it is why the seed
+files below still exist. Nightly off-site backups (`backup.py`,
+`docs/BACKUP_SETUP.md`) are a second safety net.
+
+**Seed-file pattern**: pair the database table with a
 git-committed JSON seed file (`pdf_fixtures_seed.json`,
 `manual_results_seed.json`). On every startup, the seed file is loaded
 back into the database automatically. After adding new PDF fixtures or
@@ -179,7 +194,7 @@ own network restrictions produced a similar-looking failure). The proxy
 fetches server-side (where requests demonstrably work, since that's how
 the scraper functions at all) and streams the image back under the app's
 own domain, with a small in-memory cache. When no logo is available at
-all, `TeamLogo.js` falls back to a generated initials avatar rather than
+all, `TeamLogo.jsx` falls back to a generated initials avatar rather than
 a broken-image icon.
 
 ## 8. Manual data entry & agents
@@ -252,14 +267,19 @@ away once older). The Cups page refreshes every 10 s while a game is live
 |---|---|
 | `src/App.jsx` | Main app shell, all views (Home, Table, Fixtures, Results, Cups), navigation |
 | `src/api.js` | Backend API client, including the logo-proxy URL rewriter |
-| `src/components/` | `MatchCard` (shows P-P for postponed and score + symbol for stopped matches), `LeagueTable`, `TeamProfile` (with Squad), `PlayerProfile`, `PastMatches`, `CupsTab`, `SeasonsView`, `SponsorSlot`, `TeamLogo`, `TournamentsView` (tournament list, detail page, match sheet, highlights player), `ScoreTicker`, `Flag`, `ConsentBanner`, `ShareButton`, `PlayoffBracket`, `InstallBanner`, etc. |
+| `src/components/` | `MatchRows` (compact match rows grouped by day; shows P-P for postponed and score + symbol for stopped matches), `MatchDetail` (match page), `HomeView`, `HighlightsCarousel`, `HeadToHead`, `TeamHistory`, `TopScorers`, `ShopView`, `LeagueTable`, `TeamProfile` (with Squad), `PlayerProfile`, `PastMatches`, `CupsTab`, `SeasonsView`, `SponsorSlot`, `TeamLogo`, `TournamentsView` (tournament list, detail page, match sheet, highlights player), `ScoreTicker`, `Flag`, `ConsentBanner`, `ShareButton`, `PlayoffBracket`, `InstallBanner`, etc. |
 | `src/utils/` | `shareCard.js` — canvas share-image generation; `tabHash.js` — the screen kept in the address; `flags.js` — bundled national flags; `consent.js`, `ga.js`, `adsense.js` — cookie consent and Google scripts |
 | `src/hooks/` | `useTheme`, `useFavorites`, `usePushNotifications`, `useInstallPrompt`, `useDiffedStandings` |
 | `public/` | Static assets, manifest, service worker, `admin.html`, `agent.html`, `privacy.html`, `terms.html`, `refunds.html`, `about.html`, `ads.txt` |
 
-Fixtures and Results share the same date-grouping and league-filter
-dropdown components (`DateGroupedMatchList`, `LeagueFilterSelect`).
-Results uses `newestFirst`, so the most recent day appears first.
+Fixtures and Results share the same components: `MatchRows` (groups
+matches by day and league, in `components/MatchRows.jsx`) and the
+`LeagueFilterSelect` dropdown (in `App.jsx`). Results passes
+`newestFirst`, so the most recent day appears first.
+
+Tests: Vitest runs `src/**/*.test.{js,jsx}` (`npm test`). A few plain-Node
+checks sit beside `package.json` (`sw.test.mjs`, `ga.test.mjs`,
+`moved.test.mjs`) and run with `node <file>`.
 
 ## 11. Known limitations
 
@@ -271,10 +291,11 @@ Results uses `newestFirst`, so the most recent day appears first.
   conservative — they will sometimes fail to match two names that really
   are the same team, rather than risk merging two that aren't. A missing
   logo is preferred over a wrong one.
-- No CI yet. `backend/verify_robustness.py` is an offline test script
-  (scraper block handling, auth, manual results, tournaments, seed
-  restore) to run before deploying, plus `CI=true npm run build` for the
-  frontend — but neither runs automatically.
+- No CI yet. The backend has offline test scripts (`backend/verify_*.py`;
+  `verify_robustness.py` covers scraper block handling, auth, manual
+  results, tournaments and seed restore), the frontend has `npm test`
+  (Vitest) and `npm run build` (Vite), and the edge Worker has
+  `node edge/worker.test.mjs` — but none of them run automatically.
 - Scraping can be blocked by KHU's bot protection. The scraper detects
   interstitials, aborts a league after 2 consecutive blocked pages and
   keeps previously scraped matches rather than replacing them with a
