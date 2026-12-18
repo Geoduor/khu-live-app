@@ -16,7 +16,10 @@ Not affiliated with KHU — clearly labeled "Unofficial Fan App"
 everywhere a user would see it.
 
 - **Backend:** FastAPI + BeautifulSoup, deployed on Render (paid instance)
-- **Frontend:** React PWA, deployed on Vercel
+- **Database:** Supabase Postgres when `DATABASE_URL` is set, otherwise
+  local SQLite (same code; `dbconn.py` translates between them)
+- **Frontend:** React 19 PWA built with Vite, deployed on Vercel
+- **Edge:** optional Cloudflare Worker in front of the API (`edge/`)
 - **Data sources:** live scrape of `kenyahockeyunion.org` (team-page
   based, not the season calendar view — see below), KHU's own published
   season-calendar PDFs, and manually-entered results from admin/agents
@@ -38,16 +41,26 @@ backend/
   main.py            FastAPI app, routes, scheduler, cache, merge/backfill logic, agent auth
   scraper.py         All kenyahockeyunion.org scraping — standings, team-page-based results, name corrections
   pdf_fixtures.py    KHU season-calendar PDF parsing
-  database.py        SQLite — cache, PDF fixtures, manual results, agent accounts/sessions
+  database.py        All persistence — cache, PDF fixtures, manual results, agents, tournaments, shop...
+  dbconn.py          Postgres (DATABASE_URL) or SQLite connection, with SQL translation
   push.py            Web Push (VAPID) notifications
-  render.yaml        Render deploy config (repo root)
+  tournaments.py     Pure tournament logic (validation, group tables, stages)
+  tournament_ingest.py  Safe score ingest rules shared by paste-in and the FIH feed
+  fih_feed.py / match_centre.py / yt_highlights.py   Automatic FIH scores, scorers/cards, highlights
+  shop.py / mpesa.py Optional shop and M-Pesa payments
+  ...                See ARCHITECTURE.md §2 for every module
+  verify_*.py        Offline test scripts (run by hand before deploying)
 
-frontend/khu-frontend/
-  src/App.js                        Main app, all views, navigation
+edge/worker.js       Cloudflare Worker: rate limits, Turnstile, M-Pesa callback relay, short public cache
+render.yaml          Render deploy config (repo root)
+
+frontend/khu-frontend/          (Vite + React 19, tests with Vitest)
+  src/App.jsx                       Main app shell, views, navigation
   src/api.js                        API client incl. logo-proxy rewriting
-  src/components/                   MatchCard, LeagueTable, TeamProfile, TeamLogo, InstallBanner, etc.
-  src/hooks/                        useTheme, useFavorites, usePushNotifications, useInstallPrompt
-  public/admin.html                 Master admin portal (PDF upload, manual results, agent management)
+  src/components/                   MatchRows, MatchDetail, LeagueTable, TeamProfile, TeamLogo, TournamentsView, etc.
+  src/hooks/                        useTheme, useFavorites, usePushNotifications, useInstallPrompt, useDiffedStandings
+  src/utils/                        shareCard, tabHash, consent/ga/adsense, khuDate, festive...
+  public/admin.html                 Master admin portal (PDF upload, manual results, agents, tournaments, shop)
   public/agent.html                 Agent login + result entry (no master token needed)
 ```
 
@@ -116,15 +129,19 @@ entry. It never acts on the partial live-watch pass, keeps entries KHU
 contradicts (flagged as `khu_conflict`), and keeps results carrying
 scorers/cards because KHU does not publish those. See ARCHITECTURE.md 5b.
 
-## Render's ephemeral filesystem
+## Persistence: Postgres, with seed files as a fallback
 
-Free-tier Render wipes local disk (including SQLite) on every cold
-start after inactivity. Confirmed Render behavior, not a bug. The fix:
-pair every persistent table with a git-committed JSON seed file
-(`pdf_fixtures_seed.json`, `manual_results_seed.json`), reloaded
-automatically on every startup. After adding data you want to survive
-permanently, hit the matching `/api/admin/.../export-seed` endpoint,
-save the output over the seed file, and commit it.
+In production, data lives in Supabase Postgres (`DATABASE_URL`), which
+survives restarts and deploys. Without `DATABASE_URL` the app falls back
+to SQLite on local disk, and Render's disk is wiped on every deploy or
+restart. That is why the older pattern still exists: persistent tables
+are paired with git-committed JSON seed files (`pdf_fixtures_seed.json`,
+`manual_results_seed.json`, `team_stats_seed.json`,
+`player_stats_seed.json`, `tournaments_seed.json`), reloaded on every
+startup when present. After adding data you want in the repo as a
+backstop, hit the matching `/api/admin/.../export-seed` endpoint, save
+the output over the seed file, and commit it. Nightly off-site backups
+(`backup.py`, `docs/BACKUP_SETUP.md`) are the other safety net.
 
 ## Team name matching — layered, and deliberately conservative
 
@@ -163,7 +180,7 @@ though this couldn't be conclusively proven from the dev sandbox, whose
 own network restrictions produced a similar-looking failure). The
 backend fetches server-side (proven to work — that's how the scraper
 functions at all) and streams the image back under the app's own domain.
-`TeamLogo.js` falls back to a generated initials avatar when no logo is
+`TeamLogo.jsx` falls back to a generated initials avatar when no logo is
 available — never a broken-image icon.
 
 ## Manual entry & agents
@@ -202,8 +219,9 @@ Every manual result records `entered_by`.
   `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint.
 - Match-centre data comes from FIH's provider (Sportradar). Keep it light and
   credited; `MATCH_CENTRE_ENABLED=0` stops it at once if anyone objects.
-- (Old CRA note; the frontend now builds with Vite, which does not fail on lint warnings.) CRA's CI build treated lint warnings as errors (e.g. `no-loop-func`) —
-  always run `CI=true npm run build`.
+- The frontend builds with Vite (`npm run build`) and tests with Vitest
+  (`npm test`). There is no ESLint step, so lint warnings no longer break
+  the Vercel build; run both before pushing.
 - Git: work on a branch and **do not push to main without the owner's
   explicit permission**.
 
@@ -220,9 +238,11 @@ Every manual result records `entered_by`.
   though it holds a raw value — don't let the name mislead you.
 - **Render + Python version:** pin `PYTHON_VERSION` explicitly in
   `render.yaml` — Render ignores `runtime.txt` (a Heroku convention).
-- **Vercel CI:** `CI=true` treats ESLint warnings (including unused
-  variables/functions) as build-breaking errors. Always test with
-  `CI=true npm run build` before pushing, not plain `npm run build`.
+- **Vite migration:** the frontend moved from Create React App to Vite.
+  Files with JSX must end in `.jsx`, and old notes about
+  `CI=true npm run build` failing on lint warnings no longer apply. After
+  pulling the migration, run `npm install` again so `node_modules`
+  matches the new `package.json`.
 - **Team name corrections were originally guessed from the PDF's own
   roster page** and several were wrong — always prefer the *live site's*
   exact display text over the PDF's wording when the two disagree (see
@@ -267,16 +287,20 @@ Every manual result records `entered_by`.
    and the Render dashboard directly (Render won't auto-populate a
    `sync: false` value — you type it in once).
 4. After changing `scraper.py` or `pdf_fixtures.py`'s output schema,
-   re-check `main.py`'s merge functions and the frontend's `MatchCard`
-   still agree on field names.
+   re-check `main.py`'s merge functions and the frontend's `MatchRows` /
+   `MatchDetail` still agree on field names.
 5. After adding PDF fixtures, manual results, stats or tournaments you
    want to persist permanently, export and commit the matching seed file
    (see above). Agents: export to the `AGENTS_SEED` env var instead.
-6. Before deploying, run `verify_robustness.py`, `verify_manual_results_v2.py` and `verify_security.py` (backend, on SQLite and, when touching SQL, on Postgres with a fresh database each) and
-   `CI=true npm run build` (frontend).
+6. Before deploying, run `verify_robustness.py`, `verify_manual_results_v2.py` and `verify_security.py` (backend, on SQLite and, when touching SQL, on Postgres with a fresh database each), plus the
+   `verify_*.py` script for the area you touched, and `npm test` and
+   `npm run build` (frontend; also `node sw.test.mjs`, `node ga.test.mjs`
+   and `node moved.test.mjs`, which Vitest does not pick up). For
+   `edge/worker.js`, run `node edge/worker.test.mjs`. None of these run
+   automatically yet (no CI).
 7. Bump `CACHE_VERSION` in `service-worker.js` when the shipped screens change.
 
 ---
 
-*Last updated: November 2026, after player profiles, squad import,
-postponed/stopped match display, match archive, backups and the admin tabs.*
+*Last updated: December 2026, after the Vite migration, Postgres as the
+main store, the edge Worker, the FIH feed / match centre, and the shop.*
