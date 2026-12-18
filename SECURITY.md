@@ -35,7 +35,8 @@ Severity: **High** = someone could take over admin or break the service ·
 ## Checked and found safe
 SQL injection (every query is parameterised) · HTML injection in the React app
 (no `dangerouslySetInnerHTML`, no raw `innerHTML`) · secrets in git history
-(none found; `.env` and the database are ignored) · constant-time secret
+(only a retired VAPID key from July 2026, no longer used; see
+`docs/SECURITY_REVIEW_2026-12.md`; `.env` and the database are ignored) · constant-time secret
 comparison · agent deactivation takes effect immediately · uploaded PDFs are
 admin-only and size-capped.
 

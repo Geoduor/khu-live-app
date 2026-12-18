@@ -206,5 +206,29 @@ preview deployments need a Vercel sign-in (all but the khulive.co.ke address)
 and Render previews are off; no AI model reads user input, so prompt injection
 does not apply.
 
-Not done: a scan of the full git history for old secrets. The scanner download
-was stopped by an automatic safety check; it can be run on request.
+## Git history secret scan, 18 December 2026
+
+Every line ever added in the repo's history was checked: all 357 commits on
+every branch, plus the commits of all 73 pull requests (including those whose
+branches were deleted, which GitHub keeps public). The gitleaks download was
+again stopped by an automatic safety check, so this was a pattern scan instead:
+private key blocks; AWS, GitHub, Slack, Google, Stripe and OpenAI/Anthropic
+keys; JWTs; addresses with a password in them; Turnstile secrets; and any
+`SECRET` / `PASSWORD` / `TOKEN` / `KEY` / `PASSKEY` style value. Matches were
+printed masked.
+
+- **An old VAPID private key is in the public history (Low, retired).** The
+  first commit (`5eb1f94`, 4 July 2026) hard-coded the push-signing key in
+  `backend/push.py`; it was removed on 11 July (`c3d1027`). Its public half was
+  derived and compared with the key the live app serves through the edge
+  Worker: they differ, so it does not sign today's notifications. No rotation
+  needed. Rewriting `main`'s history to remove it is not worth it for a dead
+  key. If that key was ever used anywhere else, generate fresh keys there.
+- Placeholders only: `VAPID_PRIVATE_KEY_PEM` in `backend/.env.example`
+  (`YOUR_KEY_HERE`) and `ADMIN_PASSWORD` in `backend/env.example`.
+- No `.env`, key file or agent-account export was ever committed. The
+  Turnstile key in `edge-config.js` is the public site key.
+
+Limit: a pattern scan only finds strings shaped like known secrets. A tool
+such as gitleaks also flags high-entropy strings in unusual formats; run
+`gitleaks git -v` from the repo root to add that check.
