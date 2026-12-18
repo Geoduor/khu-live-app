@@ -19,7 +19,8 @@ concurrency:
 jobs:
   backend:
     name: Backend (verify_*.py)
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Python 3.11.9 (Render's version) has no ready-made build for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
