@@ -97,7 +97,7 @@ def compute_group_tables(matches: list) -> list:
     return out
 
 
-_PLACEHOLDER_RE = re.compile(r"^(winner|loser)\b|^\d+(st|nd|rd|th)\s+position$|^tbc$|^tbd$", re.I)
+_PLACEHOLDER_RE = re.compile(r"^(winner|loser)\b|^\d+(st|nd|rd|th)\s+(position|pool\s+\w+|group\s+\w+)$|^tbc$|^tbd$", re.I)
 
 
 def is_placeholder_team(name: str) -> bool:

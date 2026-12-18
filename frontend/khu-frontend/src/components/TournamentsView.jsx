@@ -600,7 +600,9 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   // Teams in this competition, for the "Team" picker (Kenya first, then A–Z).
   const teamList = useMemo(() => {
     const set = new Set();
-    mine.forEach((m) => { if (m.home_team) set.add(m.home_team); if (m.away_team) set.add(m.away_team); });
+    // Knockout slots ("Winner QF1", "1st Pool A") aren't teams, so they stay out of the picker.
+    const slot = /^(winner|loser|runner[- ]?up)\b|^\d+(st|nd|rd|th)\b|^(tbc|tbd|bye)$/i;
+    mine.forEach((m) => [m.home_team, m.away_team].forEach((t) => { if (t && !slot.test(t.trim())) set.add(t); }));
     return [...set].sort((a, b) => (isKenya(a) ? -1 : isKenya(b) ? 1 : a.localeCompare(b)));
   }, [mine]);
   const pick = teamList.includes(team) ? team : "";
