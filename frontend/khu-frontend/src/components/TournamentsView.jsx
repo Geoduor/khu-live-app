@@ -3,7 +3,7 @@ import { PinIcon, TrophyIcon } from "./Icons";
 import { getTournaments, getTournament, getTournamentMatch, peekTournaments } from "../api";
 import ShareButton from "./ShareButton";
 import Flag from "./Flag";
-import { isKenya } from "../utils/flags";
+import { isKenya, flagFor } from "../utils/flags";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
@@ -39,6 +39,38 @@ function liveStatus(t, played, total) {
   if (played > 0 || (t.start_date && t.start_date <= today)) return "ongoing";
   return t.status;
 }
+
+function parseDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(s || "");
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
+}
+/** Whole days from date a to date b ("YYYY-MM-DD"), or null. */
+export function daysBetween(a, b) {
+  const pa = parseDate(a), pb = parseDate(b);
+  if (!pa || !pb) return null;
+  return Math.round((Date.UTC(pb.getFullYear(), pb.getMonth(), pb.getDate()) - Date.UTC(pa.getFullYear(), pa.getMonth(), pa.getDate())) / 86400000);
+}
+/** "Starts tomorrow", "Starts Saturday", "Starts in 12 days" — for a tournament that has not begun. */
+export function startsLabel(t, today = todayKey()) {
+  if (!t.start_date) return "Dates to be confirmed";
+  const n = daysBetween(today, t.start_date);
+  if (n == null) return "Upcoming";
+  if (n <= 0) return "Starts today";
+  if (n === 1) return "Starts tomorrow";
+  if (n < 7) return `Starts ${parseDate(t.start_date).toLocaleDateString("en-GB", { weekday: "long" })}`;
+  return `Starts in ${n} days`;
+}
+/** "Sat 19 – Sun 20 Dec 2026" */
+export function weekdayRange(t) {
+  const a = parseDate(t.start_date), b = parseDate(t.end_date || t.start_date);
+  if (!a) return "Dates to be confirmed";
+  const wd = (d) => d.toLocaleDateString("en-GB", { weekday: "short" });
+  const mon = (d) => d.toLocaleDateString("en-GB", { month: "short" });
+  if (!b || a.getTime() === b.getTime()) return `${wd(a)} ${a.getDate()} ${mon(a)} ${a.getFullYear()}`;
+  const sameMonth = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+  return `${wd(a)} ${a.getDate()}${sameMonth ? "" : ` ${mon(a)}`} – ${wd(b)} ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
+}
+const mapsUrl = (venue) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue}, Kenya`)}`;
 
 /**
  * Confirmed teams written into a tournament's description, one line per group:
@@ -81,6 +113,72 @@ export function teamDivisions(groups) {
   return divisions;
 }
 
+const isExhibition = (name) => /exhibition|friendl/i.test(name || "");
+const divRank = (n) => (/^men$/i.test(n) ? 0 : /^women$/i.test(n) ? 1 : isExhibition(n) ? 3 : 2);
+/** Men, Women, any others A–Z, exhibition games last. */
+export function orderDivisions(names) {
+  return [...new Set(names.filter(Boolean))].sort((a, b) => divRank(a) - divRank(b) || a.localeCompare(b));
+}
+
+const SEP = " – ";
+const catOf = (stage) => (stage.includes(SEP) ? stage.split(SEP)[0] : "");
+const stageName = (stage) => (stage.includes(SEP) ? stage.split(SEP).slice(1).join(SEP) : stage);
+const ordinal = (n) => { const v = n % 100; return n + (["th", "st", "nd", "rd"][(v - 20) % 10] || ["th", "st", "nd", "rd"][v] || "th"); };
+// Stage codes from FIH schedules ("SF", "9/12", "3/4") in words; other names as entered.
+export function stageLabel(name) {
+  const s = (name || "").trim();
+  if (/^sf$/i.test(s)) return "Semi-finals";
+  if (/^qf$/i.test(s)) return "Quarter-finals";
+  const m = s.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]);
+    return b === a + 1 ? `${ordinal(a)} place` : `${ordinal(a)}–${ordinal(b)} place`;
+  }
+  return s;
+}
+const hasScore = (m) => m.home_score != null && m.away_score != null;
+const dayKey = (s) => (s || "").slice(0, 10);
+const dayLabel = (s, opts = { weekday: "long", day: "numeric", month: "short" }) => {
+  const d = parseDate(s);
+  return d ? d.toLocaleDateString("en-GB", opts) : "Date to be confirmed";
+};
+const timeLabel = (s) => ((s || "").length >= 16 ? s.slice(11, 16) : "");
+const poolLetter = (name) => (/(?:Pool|Group)\s+(\S{1,2})$/i.exec(name || "") || [])[1] || "";
+
+const zeroRow = (team, position) => ({ team, position, played: 0, won: 0, drawn: 0, lost: 0, goals_for: 0, goals_against: 0, goal_diff: 0, points: 0 });
+
+/**
+ * One division's pools, each with a standings table: the group tables computed from games, joined with the
+ * organisers' confirmed lists. Before a pool has games, its confirmed teams are listed at zero, so the
+ * table is there from the start; a confirmed team without a game yet is added at the foot.
+ */
+export function buildPools(active, confDiv, groupTables, divGames) {
+  const lower = (s) => (s || "").toLowerCase();
+  const strip = (g) => (active && lower(g).startsWith(lower(active)) ? g.slice(active.length).trim() : g.trim());
+  const inDiv = new Set(divGames.map((m) => (m.group_name || "").trim()).filter(Boolean));
+  const tables = (groupTables || []).filter((g) => (inDiv.size ? inDiv.has(g.group) : !active || lower(g.group).startsWith(lower(active))));
+  const pools = [];
+  const byKey = new Map();
+  (confDiv?.pools || []).forEach((p) => {
+    const e = { name: p.name || "", group: [active, p.name].filter(Boolean).join(" "), teams: p.teams, rows: p.teams.map((tm, i) => zeroRow(tm, i + 1)), played: 0 };
+    pools.push(e);
+    byKey.set(lower(e.name), e);
+  });
+  tables.forEach((g) => {
+    const name = strip(g.group) || g.group;
+    let e = byKey.get(lower(name)) || (pools.length === 1 && !pools[0].name ? pools[0] : null);
+    if (!e) { e = { name, group: g.group, teams: [], rows: [], played: 0 }; pools.push(e); byKey.set(lower(name), e); }
+    const seen = new Set(g.rows.map((r) => lower(r.team)));
+    const missing = e.teams.filter((tm) => !seen.has(lower(tm)));
+    e.rows = [...g.rows, ...missing.map((tm, i) => zeroRow(tm, g.rows.length + i + 1))];
+    e.group = g.group;
+    e.played = divGames.filter((m) => (m.group_name || "").trim() === g.group && hasScore(m)).length;
+  });
+  return pools;
+}
+
+const FlagIf = ({ name, size }) => (flagFor(name) ? <Flag name={name} size={size} /> : null);
+
 function ProgressRing({ played, total }) {
   const pct = total ? Math.min(1, played / total) : 0;
   const r = 15, c = 2 * Math.PI * r;
@@ -95,7 +193,7 @@ function ProgressRing({ played, total }) {
 /**
  * TournamentsView — hosted tournaments, kept completely separate from
  * the league tables/fixtures/results. List → tap a tournament → its
- * matches (by day) and computed group tables.
+ * matches (by day) and pools.
  */
 export default function TournamentsView({ selectedId: selectedProp, onSelect, detailPlace, onDetailPlace } = {}) {
   const [list, setList] = useState(() => peekTournaments()?.tournaments || null);
@@ -140,21 +238,24 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
             const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.start_date || "");
             const day = d ? +d[3] : "";
             const mon = d ? new Date(+d[1], +d[2] - 1, 1).toLocaleDateString("en-GB", { month: "short" }).toUpperCase() : "TBC";
+            const games = t.matches_total > 0;
             return (
               <button key={t.id} type="button" className={`cx-tcard cx-tcard-${st}`} onClick={() => setSelectedId(t.id)}>
                 <span className="cx-tdate" aria-hidden="true"><b>{day}</b><span>{mon}</span></span>
                 <span className="cx-tbody">
                   <span className="cx-tline">
-                    <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{STATUS_LABEL[st] || t.status}</span>
+                    <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{st === "upcoming" ? startsLabel(t) : STATUS_LABEL[st] || t.status}</span>
                     <span className="cx-tdates">{dateRange(t)}</span>
                   </span>
                   <span className="cx-tname">{t.name}</span>
                   {t.venue && <span className="cx-tvenue"><PinIcon size={12} />{t.venue}</span>}
                 </span>
-                <span className="cx-tprog" aria-label={`${t.matches_played} of ${t.matches_total} matches played`}>
-                  <ProgressRing played={t.matches_played} total={t.matches_total} />
-                  <span className="cx-tprog-n">{t.matches_played}<small>/{t.matches_total}</small></span>
-                </span>
+                {games && (
+                  <span className="cx-tprog" aria-label={`${t.matches_played} of ${t.matches_total} matches played`}>
+                    <ProgressRing played={t.matches_played} total={t.matches_total} />
+                    <span className="cx-tprog-n">{t.matches_played}<small>/{t.matches_total}</small></span>
+                  </span>
+                )}
               </button>
             );
           })}
@@ -164,62 +265,79 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
   );
 }
 
-const SEP = " – ";
-const catOf = (stage) => (stage.includes(SEP) ? stage.split(SEP)[0] : "");
-const stageName = (stage) => (stage.includes(SEP) ? stage.split(SEP).slice(1).join(SEP) : stage);
-const hasScore = (m) => m.home_score != null && m.away_score != null;
-
-function parseDate(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(s || "");
-  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
-}
-const dayKey = (s) => (s || "").slice(0, 10);
-const dayLabel = (s, opts = { weekday: "long", day: "numeric", month: "short" }) => {
-  const d = parseDate(s);
-  return d ? d.toLocaleDateString("en-GB", opts) : "Date to be confirmed";
-};
-const timeLabel = (s) => ((s || "").length >= 16 ? s.slice(11, 16) : "");
-
 function winnerOf(m) {
   if (!hasScore(m) || m.home_score === m.away_score) return "";
   return m.home_score > m.away_score ? m.home_team : m.away_team;
 }
 
-function MatchCard({ m, onWatch, onOpen }) {
+/** One game, in the same row style as Fixtures and Results. */
+function TourRow({ m, onOpen, onWatch }) {
   const done = hasScore(m);
   const live = !done && m.live ? m.live : null;
+  const hs = done ? m.home_score : live ? live.home_score : null;
+  const as = done ? m.away_score : live ? live.away_score : null;
   const w = winnerOf(m);
+  const kind = live ? "live" : done ? "ft" : "time";
+  const label = live ? <><span className="mr-dot" aria-hidden="true" />LIVE</> : done ? "FT" : timeLabel(m.date) || "TBC";
+  const spoken = hs != null ? `${m.home_team} ${hs}, ${m.away_team} ${as}${live ? ", live now" : ", full time"}` : `${m.home_team} against ${m.away_team}, ${timeLabel(m.date) || "time to be confirmed"}`;
   const side = (team, score) => (
-    <div className={`cx-side ${done && w ? (w === team ? "cx-win" : "cx-lose") : ""}`}>
-      <Flag name={team} />
-      <span className="cx-team">{team}</span>
-      <span className="cx-score">{done || live ? score : ""}</span>
+    <div className={`mr-t${done && w ? (w === team ? " w" : " l") : ""}`}>
+      <FlagIf name={team} size="sm" />
+      <span className="mr-n">{team}</span>
+      {score != null && <b className="mr-s">{score}</b>}
     </div>
   );
   return (
-    <article className={`cx-match ${done ? "cx-ft" : live ? "cx-live" : "cx-up"} ${onOpen ? "cx-open" : ""}`}
-      {...(onOpen ? { role: "button", tabIndex: 0, onClick: () => onOpen(m),
-        onKeyDown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpen(m); } } } : {})}
-      aria-label={done ? `${m.home_team} ${m.home_score}, ${m.away_team} ${m.away_score}` : live ? `Live: ${m.home_team} ${live.home_score}, ${m.away_team} ${live.away_score}` : `${m.home_team} v ${m.away_team}`}>
-      <div className="cx-mhead">
-        <span className="cx-stage">{stageName(m.stage) || "Match"}</span>
-        {live ? (
-          <span className="cx-state cx-state-live"><i className="cx-dot" />LIVE</span>
-        ) : (
-          <span className={`cx-state ${done ? "cx-state-ft" : ""}`}>{done ? "FT" : timeLabel(m.date) || "TBC"}</span>
-        )}
-      </div>
-      {side(m.home_team, live ? live.home_score : m.home_score)}
-      {side(m.away_team, live ? live.away_score : m.away_score)}
-      {m.highlight && onWatch && (
-        <div className="cx-mfoot">
-          <button type="button" className="cx-hl-link" onClick={(e) => { e.stopPropagation(); onWatch(m); }} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
+    <div className={`mr-row mr-${kind} mr-tap`} role="button" tabIndex={0} aria-label={`${spoken}. Open game`}
+      onClick={() => onOpen(m)}
+      onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpen(m); } }}>
+      <div className={`mr-st mr-st-${kind}`}>{label}</div>
+      <div className="mr-teams">
+        {side(m.home_team, hs)}
+        {side(m.away_team, as)}
+        {m.highlight && onWatch && (
+          <button type="button" className="tn-hl" onClick={(e) => { e.stopPropagation(); onWatch(m); }} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
             Highlights
           </button>
-        </div>
-      )}
-    </article>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Games grouped by day, then by pool or round. */
+function TourRows({ games, onOpen, onWatch }) {
+  const days = [];
+  games.forEach((m) => {
+    const k = dayKey(m.date);
+    let d = days.find((x) => x.k === k);
+    if (!d) { d = { k, date: m.date, groups: [] }; days.push(d); }
+    const name = stageLabel(stageName(m.stage)) || "Games";
+    let g = d.groups.find((x) => x.name === name);
+    if (!g) { g = { name, games: [] }; d.groups.push(g); }
+    g.games.push(m);
+  });
+  return (
+    <div className="mr">
+      {days.map((d) => {
+        const all = d.groups.flatMap((g) => g.games);
+        return (
+          <section key={d.k || "tbc"} className="mr-dayblock" aria-label={dayLabel(d.date)}>
+            <div className="mr-day">
+              <h3>{d.k === todayKey() ? `Today, ${dayLabel(d.date, { day: "numeric", month: "short" })}` : dayLabel(d.date)}</h3>
+              <small>{all.filter(hasScore).length} of {all.length} played</small>
+            </div>
+            {d.groups.map((g) => (
+              <div key={g.name} className="mr-lg">
+                <div className="mr-lgh"><span className="mr-lname">{g.name}</span></div>
+                {g.games.map((m) => <TourRow key={m.match_id} m={m} onOpen={onOpen} onWatch={onWatch} />)}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -241,7 +359,7 @@ function HighlightModal({ m, onClose }) {
       <div className="cx-modal-box" onClick={(e) => e.stopPropagation()}>
         <div className="cx-modal-h">
           <div>
-            <div className="cx-modal-k">{stageName(m.stage)} · Highlights</div>
+            <div className="cx-modal-k">{stageLabel(stageName(m.stage))} · Highlights</div>
             <div className="cx-modal-t">{m.home_team}{score}{m.away_team}</div>
           </div>
           <button type="button" className="cx-modal-x" onClick={onClose} aria-label="Close">✕</button>
@@ -271,7 +389,7 @@ function EvIcon({ kind }) {
   return <span className={`ms-ic ms-card ms-${kind}`} aria-hidden="true" />;
 }
 
-// Match centre sheet: score by half, goal scorers with the minute, cards — from FIH's match centre.
+// Match centre sheet: score by half, goal scorers with the minute, cards — where the game is linked to FIH's match centre.
 function MatchSheet({ tid, m, onClose, onWatch }) {
   const [det, setDet] = useState(undefined);
   useEffect(() => {
@@ -291,19 +409,19 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
   const as = done ? m.away_score : live ? live.away_score : null;
   const events = det?.events || [];
   return (
-    <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Match centre: ${m.home_team} v ${m.away_team}`} onClick={onClose}>
+    <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Game: ${m.home_team} v ${m.away_team}`} onClick={onClose}>
       <div className="ms" onClick={(e) => e.stopPropagation()}>
         <div className="ms-top">
-          <span className="ms-stage">{stageName(m.stage)}{m.date ? ` · ${dayLabel(m.date, { weekday: "short", day: "numeric", month: "short" })} ${timeLabel(m.date)}` : ""}</span>
+          <span className="ms-stage">{stageLabel(stageName(m.stage))}{m.date ? ` · ${dayLabel(m.date, { weekday: "short", day: "numeric", month: "short" })} ${timeLabel(m.date)}` : ""}</span>
           <button type="button" className="cx-modal-x ms-x" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="ms-score">
-          <div className="ms-team"><Flag name={m.home_team} /><span>{m.home_team}</span></div>
+          <div className="ms-team"><FlagIf name={m.home_team} /><span>{m.home_team}</span></div>
           <div className={`ms-num ${live ? "ms-live" : ""}`}>
             {hs != null && as != null ? <b>{hs} – {as}</b> : <b className="ms-vs">vs</b>}
             <small>{live ? "LIVE" : done ? (det?.status || "Full time") : timeLabel(m.date) || "Upcoming"}</small>
           </div>
-          <div className="ms-team ms-away"><Flag name={m.away_team} /><span>{m.away_team}</span></div>
+          <div className="ms-team ms-away"><FlagIf name={m.away_team} /><span>{m.away_team}</span></div>
         </div>
         {det?.periods?.length > 0 && (
           <div className="ms-periods" aria-label="Score by half">
@@ -312,22 +430,24 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
             ))}
           </div>
         )}
-        <div className="ms-body">
-          {det === undefined ? <div className="ms-note">Loading match details…</div>
-            : events.length === 0 ? <div className="ms-note">{done || live ? "Goal scorers will appear here shortly." : "Goal scorers and cards will appear here once the game starts."}</div>
-            : (
-              <ol className="ms-events">
-                {events.map((e, i) => (
-                  <li key={i} className={`ms-ev ms-${e.team}`}>
-                    <span className="ms-t">{e.time || ""}</span>
-                    <span className="ms-who"><EvIcon kind={e.kind} /><span>{e.player}{e.kind !== "goal" ? <em>{EV_LABEL[e.kind]}</em> : null}</span></span>
-                  </li>
-                ))}
-              </ol>
-            )}
-        </div>
+        {det !== null && (
+          <div className="ms-body">
+            {det === undefined ? <div className="ms-note">Loading game details…</div>
+              : events.length === 0 ? <div className="ms-note">{done || live ? "Goal scorers will appear here shortly." : "Goal scorers and cards will appear here once the game starts."}</div>
+              : (
+                <ol className="ms-events">
+                  {events.map((e, i) => (
+                    <li key={i} className={`ms-ev ms-${e.team}`}>
+                      <span className="ms-t">{e.time || ""}</span>
+                      <span className="ms-who"><EvIcon kind={e.kind} /><span>{e.player}{e.kind !== "goal" ? <em>{EV_LABEL[e.kind]}</em> : null}</span></span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+          </div>
+        )}
         <div className="ms-foot">
-          <span>Match data: FIH match centre</span>
+          <span>{det ? "Match data: FIH match centre" : "Score entered by KHU Live"}</span>
           {m.highlight && <button type="button" className="cx-hl-link" onClick={() => onWatch(m)}><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>Highlights</button>}
         </div>
       </div>
@@ -343,13 +463,82 @@ function FormDots({ form }) {
   );
 }
 
+/** The opening card: what, when and where, and where things stand. */
+function Hero({ t, st, facts, live, champions }) {
+  const status = st === "upcoming" ? startsLabel(t) : st === "ongoing" ? (live > 0 ? `${live} ${live === 1 ? "game" : "games"} live` : "On now") : "Completed";
+  return (
+    <header className={`tn-hero tn-hero-${st}`}>
+      <div className={`tn-status tn-status-${st}`}>{st === "ongoing" && live > 0 && <i className="tn-dot" aria-hidden="true" />}{status}</div>
+      <h2 className="tn-name">{t.name}</h2>
+      <div className="tn-when">{weekdayRange(t)}</div>
+      {t.venue && (
+        <div className="tn-where">
+          <PinIcon size={14} /><span>{t.venue}</span>
+          <a className="tn-dir" href={mapsUrl(t.venue)} target="_blank" rel="noopener noreferrer">Directions</a>
+        </div>
+      )}
+      {champions.length > 0 ? (
+        <div className="tn-champs">
+          {champions.map((c) => (
+            <div key={c.cat} className="tn-champ">
+              <TrophyIcon size={20} />
+              <span className="tn-champ-k">{c.cat ? `${c.cat} champions` : "Champions"}</span>
+              <span className="tn-champ-n">{c.team}</span>
+            </div>
+          ))}
+        </div>
+      ) : facts.length > 0 && (
+        <dl className="tn-facts">
+          {facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+        </dl>
+      )}
+    </header>
+  );
+}
+
+/** One pool's standings. Rows without a game yet are dimmed; Form appears once the pool has results. */
+function PoolTable({ pool, formOf, pick, onShare }) {
+  const letter = poolLetter(pool.name);
+  const hasForm = pool.played > 0;
+  return (
+    <section className="cx-pool tn-table" aria-label={pool.name || "Table"}>
+      <div className="cx-pool-h tn-table-h">
+        {letter && <span className="tn-letter" aria-hidden="true">{letter}</span>}
+        <h3>{pool.name || "Table"}</h3>
+        <span className="tn-count">{pool.played ? `${pool.played} ${pool.played === 1 ? "game" : "games"} played` : `${pool.rows.length} teams`}</span>
+        {pool.played > 0 && onShare && <ShareButton label="Share" onShare={onShare} />}
+      </div>
+      <table className="cx-table">
+        <thead>
+          <tr>
+            <th className="cx-tl">Team</th><th><abbr title="Played">P</abbr></th><th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th>
+            <th><abbr title="Lost">L</abbr></th><th><abbr title="Goal difference">GD</abbr></th><th className="cx-pts"><abbr title="Points">Pts</abbr></th>
+            {hasForm && <th className="cx-hide-xs">Form</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {pool.rows.map((r) => (
+            <tr key={r.team} className={`${(pick ? r.team === pick : isKenya(r.team)) ? "cx-row-ke" : ""}${r.played ? "" : " tn-zero"}`}>
+              <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.position}</span><FlagIf name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
+              <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
+              <td className={r.goal_diff > 0 ? "cx-gd-p" : r.goal_diff < 0 ? "cx-gd-n" : ""}>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
+              <td className="cx-pts">{r.points}</td>
+              {hasForm && <td className="cx-hide-xs"><FormDots form={formOf(pool.group, r.team)} /></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function TournamentDetail({ id, onBack, place, onPlace }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [tab, setTabState] = useState(place?.view === "tables" ? "tables" : "matches");
+  const [tab, setTabState] = useState(place?.view === "tables" ? "tables" : place?.view === "matches" ? "matches" : "");
   const [catSlug, setCatSlug] = useState(place?.cat || ""); // "men" / "women" — kept in the address
   const setTab = (v) => { setTabState(v); onPlace && onPlace({ cat: catSlug || null, view: v }); };
-  const setCat = (c) => { const sl = (c || "").toLowerCase(); setCatSlug(sl); onPlace && onPlace({ cat: sl || null, view: tab }); };
+  const setCat = (c) => { const sl = (c || "").toLowerCase(); setCatSlug(sl); onPlace && onPlace({ cat: sl || null, view: tab || null }); };
   const [day, setDay] = useState(null); // null = pick automatically
   const [team, setTeam] = useState(""); // "" = all teams
   const [showDesc, setShowDesc] = useState(false);
@@ -384,14 +573,15 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
 
   const t = data?.tournament;
   const matches = useMemo(() => data?.matches || [], [data]);
-  const cats = useMemo(() => {
-    const seen = [];
-    matches.forEach((m) => { const c = catOf(m.stage); if (c && !seen.includes(c)) seen.push(c); });
-    return seen.sort((a, b) => (a === "Men" ? -1 : b === "Men" ? 1 : a.localeCompare(b)));
-  }, [matches]);
-  const active = cats.find((c) => c.toLowerCase() === catSlug) || cats[0] || "";
+  const confirmed = useMemo(() => confirmedTeams(t?.description), [t?.description]);
+  const confDivs = useMemo(() => teamDivisions(confirmed.groups), [confirmed]);
+  const cats = useMemo(() => orderDivisions(matches.map((m) => catOf(m.stage))), [matches]);
+  const divisions = useMemo(() => orderDivisions([...cats, ...confDivs.map((d) => d.name)]), [cats, confDivs]);
+  const active = divisions.find((c) => c.toLowerCase() === catSlug) || divisions[0] || "";
+  const exhibition = isExhibition(active);
 
-  const mine = useMemo(() => matches.filter((m) => !active || catOf(m.stage) === active), [matches, active]);
+  // Games carry their division in the stage ("Men – Pool A"); if none do, the tournament is one competition.
+  const mine = useMemo(() => matches.filter((m) => !cats.length || catOf(m.stage) === active), [matches, cats, active]);
   // Teams in this competition, for the "Team" picker (Kenya first, then A–Z).
   const teamList = useMemo(() => {
     const set = new Set();
@@ -422,11 +612,6 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   }, [days, shown]);
   const curDay = day === "all" || days.includes(day) ? day : autoDay;
   const dayGames = curDay === "all" ? shown : shown.filter((m) => dayKey(m.date) === curDay);
-  const byDay = useMemo(() => {
-    const out = [];
-    dayGames.forEach((m) => { const k = dayKey(m.date); if (!out.length || out[out.length - 1].k !== k) out.push({ k, d: m.date, games: [] }); out[out.length - 1].games.push(m); });
-    return out;
-  }, [dayGames]);
 
   const champions = useMemo(() => {
     const out = [];
@@ -452,17 +637,45 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
     return (g, tm) => (map[`${(g || "").toLowerCase()}|${(tm || "").toLowerCase()}`] || []).slice(-3);
   }, [mine]);
 
-  const groupsFor = (data?.group_tables || []).filter((g) => !active || g.group.startsWith(active));
-  // A remembered "Tables" view on a tournament without groups falls back to Matches.
-  const shownTab = tab === "tables" && data && groupsFor.length === 0 ? "matches" : tab;
+  const confDiv = confDivs.find((d) => d.name === active);
+  const pools = useMemo(() => (exhibition ? [] : buildPools(active, confDiv, data?.group_tables, mine)), [exhibition, active, confDiv, data, mine]);
+  const poolWord = pools.some((p) => /^group/i.test(p.name)) ? "Groups" : pools.some((p) => p.name) ? "Pools" : "Teams";
+  // Without games yet, open on the pools; the address can still ask for either.
+  const shownTab = !pools.length ? "matches" : tab || (mine.length ? "matches" : "tables");
+
   const played = data?.totals?.played ?? matches.filter(hasScore).length;
   const total = data?.totals?.matches ?? matches.length;
-  const pct = total ? Math.round((played / total) * 100) : 0;
-  const goals = matches.filter(hasScore).reduce((s, m) => s + m.home_score + m.away_score, 0);
-  const confirmed = confirmedTeams(t?.description);
-  const teamsFromGames = new Set(matches.flatMap((m) => [`${catOf(m.stage)}|${m.home_team}`, `${catOf(m.stage)}|${m.away_team}`])).size;
-  const teams = teamsFromGames || confirmed.groups.reduce((n, g) => n + g.teams.length, 0);
   const st = t ? liveStatus(t, played, total) : "";
+
+  // Facts for the opening card: what a fan wants to know at this point of the tournament.
+  const facts = useMemo(() => {
+    if (!t) return [];
+    const compDivs = confDivs.filter((d) => !isExhibition(d.name));
+    const teamsN = compDivs.reduce((n, d) => n + d.total, 0) || new Set(matches.filter((m) => !isExhibition(catOf(m.stage))).flatMap((m) => [m.home_team, m.away_team])).size;
+    const poolsN = compDivs.reduce((n, d) => n + d.pools.filter((p) => p.name).length, 0) || (data?.group_tables || []).length;
+    const span = daysBetween(t.start_date, t.end_date || t.start_date);
+    const daysN = span == null ? 0 : span + 1;
+    if (st === "ongoing") {
+      const dayNo = (daysBetween(t.start_date, todayKey()) ?? 0) + 1;
+      return [
+        daysN > 1 && { label: "Day", value: `${Math.min(dayNo, daysN)} of ${daysN}` },
+        total > 0 && { label: "Played", value: `${played} of ${total}` },
+        teamsN > 0 && { label: "Teams", value: teamsN },
+      ].filter(Boolean);
+    }
+    if (st === "completed") {
+      return [
+        total > 0 && { label: "Games", value: played },
+        played > 0 && { label: "Goals", value: matches.filter(hasScore).reduce((s, m) => s + m.home_score + m.away_score, 0) },
+        teamsN > 0 && { label: "Teams", value: teamsN },
+      ].filter(Boolean);
+    }
+    return [
+      teamsN > 0 && { label: "Teams", value: teamsN },
+      poolsN > 0 && { label: "Pools", value: poolsN },
+      daysN > 0 && { label: daysN === 1 ? "Day" : "Days", value: daysN },
+    ].filter(Boolean);
+  }, [t, st, confDivs, matches, data, played, total]);
 
   const shareGroup = async (g) => {
     const canvas = await renderTableCard({
@@ -474,10 +687,11 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   };
 
   const dayChip = (k) => {
-    if (k === "all") return "All";
+    if (k === "all") return "All days";
     if (!k) return "TBC";
     return k === todayKey() ? "Today" : dayLabel(k, { weekday: "short", day: "numeric" });
   };
+  const exhibitionTeams = exhibition ? (confDiv?.pools || []).flatMap((p) => p.teams) : [];
 
   return (
     <div className="section">
@@ -488,150 +702,77 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
         <LoadingState message="Loading tournament..." />
       ) : (
         <>
-          <header className={`cx-hero cx-hero-${st}`}>
-            <div className="cx-hero-top">
-              <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{STATUS_LABEL[st] || t.status}{data.live_count > 0 ? ` · ${data.live_count} ${data.live_count === 1 ? "game" : "games"} on` : ""}</span>
-              <span className="cx-hero-dates">{dateRange(t)}</span>
-            </div>
-            <h2 className="cx-hero-name">{t.name}</h2>
-            {t.venue && <div className="cx-hero-venue"><PinIcon size={14} />{t.venue}</div>}
-            <div className="cx-stats">
-              <div><b>{played}</b><span>Played</span></div>
-              <div><b>{Math.max(0, total - played)}</b><span>To play</span></div>
-              <div><b>{goals}</b><span>Goals</span></div>
-              <div><b>{teams}</b><span>Teams</span></div>
-            </div>
-            <div className="cx-hero-bar" aria-label={`${pct}% of matches played`}><span style={{ width: `${pct}%` }} /></div>
-            {confirmed.text && (
-              <button type="button" className={`cx-desc ${showDesc ? "open" : ""}`} onClick={() => setShowDesc((v) => !v)} aria-expanded={showDesc}>
-                {confirmed.text}
-              </button>
-            )}
-          </header>
+          <Hero t={t} st={st} facts={facts} live={data.live_count || 0} champions={champions} />
+          {confirmed.text && (
+            <button type="button" className={`tn-about ${showDesc ? "open" : ""}`} onClick={() => setShowDesc((v) => !v)} aria-expanded={showDesc}>
+              {confirmed.text}
+            </button>
+          )}
 
-          {champions.length > 0 && (
-            <div className="tv-champs">
-              {champions.map((c) => (
-                <div key={c.cat} className="tv-champ">
-                  <div className="tv-trophy"><TrophyIcon size={24} /></div>
-                  <div>
-                    <div className="tv-champ-k">{c.cat ? `${c.cat} champions` : "Champions"}</div>
-                    <div className="tv-champ-n">{c.team}</div>
-                  </div>
-                </div>
+          {divisions.length > 1 && (
+            <div className="tv-seg tn-seg" role="tablist" aria-label="Competition">
+              {divisions.map((c) => (
+                <button key={c} role="tab" aria-selected={active === c} className={active === c ? "on" : ""} onClick={() => { setCat(c); setDay(null); setTeam(""); }}>{c}</button>
               ))}
             </div>
           )}
 
-          {cats.length > 1 && (
-            <div className="tv-seg" role="tablist" aria-label="Competition">
-              {cats.map((c) => (
-                <button key={c} role="tab" aria-selected={active === c} className={active === c ? "on" : ""} onClick={() => { setCat(c); setDay(null); }}>{c}</button>
-              ))}
-            </div>
-          )}
-
-          <div className="tv-tabs" role="tablist">
-            <button role="tab" aria-selected={shownTab === "matches"} className={shownTab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>Matches</button>
-            {groupsFor.length > 0 && (
-              <button role="tab" aria-selected={shownTab === "tables"} className={shownTab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>Tables</button>
-            )}
-          </div>
-
-          {shownTab === "matches" && (
-            matches.length === 0 ? (
-              confirmed.groups.length ? (
-                <section className="cx-confirmed" aria-label="Confirmed teams">
-                  <p className="cx-confirmed-note">Fixtures will appear here once they are announced. Confirmed so far:</p>
-                  {teamDivisions(confirmed.groups).map((d) => (
-                    <div key={d.name} className="cx-division">
-                      <h3 className="cx-division-title">{d.name} <span>{d.total} teams</span></h3>
-                      <div className="cx-tables">
-                        {d.pools.map((p) => (
-                          <section key={p.name || d.name} className="cx-pool">
-                            {p.name && <div className="cx-pool-h"><h3>{p.name}</h3></div>}
-                            <table className="cx-table">
-                              <thead>
-                                <tr><th className="cx-tl">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th className="cx-pts">Pts</th></tr>
-                              </thead>
-                              <tbody>
-                                {p.teams.map((tm, i) => (
-                                  <tr key={tm}>
-                                    <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{i + 1}</span><span className="cx-tn">{tm}</span></span></td>
-                                    <td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td className="cx-pts">0</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </section>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </section>
-              ) : (
-                <ErrorState title="No matches yet" message="Fixtures and results will appear here once they are added." compact />
-              )
-            ) : (
-              <>
-                <div className="cx-chips" role="group" aria-label="Choose a day">
-                  {teamList.length > 2 && (
-                    <label className={`cx-team-pick ${pick ? "on" : ""}`}>
-                      {pick && <Flag name={pick} size="xs" />}
-                      <select value={pick} onChange={(e) => { setTeam(e.target.value); setDay("all"); }} aria-label="Show games for one team">
-                        <option value="">All teams</option>
-                        {teamList.map((tm) => <option key={tm} value={tm}>{tm}</option>)}
-                      </select>
-                      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
-                    </label>
-                  )}
-                  {days.length > 1 && ["all", ...days].map((k) => (
-                    <button key={k || "tbc"} type="button" className={`cx-chip ${curDay === k ? "on" : ""}`} aria-pressed={curDay === k} onClick={() => setDay(k)}>{dayChip(k)}</button>
-                  ))}
+          {exhibition ? (
+            <section className="tn-exh" aria-label="Exhibition games">
+              <h3 className="tn-exh-h">Exhibition games</h3>
+              <p className="tn-exh-p">Development sides playing exhibition games. These games don't count towards the pools.</p>
+              {exhibitionTeams.length > 0 && (
+                <ul className="tn-exh-teams">{exhibitionTeams.map((tm) => <li key={tm}>{tm}</li>)}</ul>
+              )}
+              {mine.length > 0 && <TourRows games={shown} onOpen={setSheet} onWatch={setWatching} />}
+            </section>
+          ) : (
+            <>
+              {pools.length > 0 && (
+                <div className="tv-tabs" role="tablist">
+                  <button role="tab" aria-selected={shownTab === "matches"} className={shownTab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>Games</button>
+                  <button role="tab" aria-selected={shownTab === "tables"} className={shownTab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>{poolWord}</button>
                 </div>
-                {byDay.length === 0 && <ErrorState title="No games" message="No games on this day." compact />}
-                {byDay.map((d) => (
-                  <section key={d.k || "tbc"} className="cx-day">
-                    <h3 className="cx-day-h">
-                      {d.k === todayKey() ? "Today · " : ""}{dayLabel(d.d)}
-                      <span>{d.games.filter(hasScore).length}/{d.games.length} played</span>
-                    </h3>
-                    <div className="cx-grid">
-                      {d.games.map((m) => <MatchCard key={m.match_id} m={m} onWatch={setWatching} onOpen={setSheet} />)}
-                    </div>
-                  </section>
-                ))}
-              </>
-            )
-          )}
+              )}
 
-          {shownTab === "tables" && (
-            <div className="cx-tables">
-              {groupsFor.map((g) => (
-                <section key={g.group} className="cx-pool">
-                  <div className="cx-pool-h">
-                    <h3>{active && g.group.startsWith(active) ? g.group.slice(active.length).trim() || g.group : g.group}</h3>
-                    <ShareButton label="Share" onShare={() => shareGroup(g)} />
+              {shownTab === "matches" && (
+                mine.length === 0 ? (
+                  <div className="tn-empty">
+                    <p>{st === "upcoming" ? "The fixture list isn't out yet. Games show here as soon as they're added." : "No games have been added yet."}</p>
+                    {pools.length > 0 && <button type="button" className="tn-empty-btn" onClick={() => setTab("tables")}>See the {poolWord.toLowerCase()}</button>}
                   </div>
-                  <table className="cx-table">
-                    <thead>
-                      <tr><th className="cx-tl">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th className="cx-pts">Pts</th><th className="cx-hide-xs">Form</th></tr>
-                    </thead>
-                    <tbody>
-                      {g.rows.map((r) => (
-                        <tr key={r.team} className={(pick ? r.team === pick : isKenya(r.team)) ? "cx-row-ke" : ""}>
-                          <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.position}</span><Flag name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
-                          <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
-                          <td className={r.goal_diff > 0 ? "cx-gd-p" : r.goal_diff < 0 ? "cx-gd-n" : ""}>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
-                          <td className="cx-pts">{r.points}</td>
-                          <td className="cx-hide-xs"><FormDots form={formOf(g.group, r.team)} /></td>
-                        </tr>
+                ) : (
+                  <>
+                    <div className="cx-chips" role="group" aria-label="Choose a day">
+                      {teamList.length > 2 && (
+                        <label className={`cx-team-pick ${pick ? "on" : ""}`}>
+                          {pick && <FlagIf name={pick} size="xs" />}
+                          <select value={pick} onChange={(e) => { setTeam(e.target.value); setDay("all"); }} aria-label="Show games for one team">
+                            <option value="">All teams</option>
+                            {teamList.map((tm) => <option key={tm} value={tm}>{tm}</option>)}
+                          </select>
+                          <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+                        </label>
+                      )}
+                      {days.length > 1 && ["all", ...days].map((k) => (
+                        <button key={k || "tbc"} type="button" className={`cx-chip ${curDay === k ? "on" : ""}`} aria-pressed={curDay === k} onClick={() => setDay(k)}>{dayChip(k)}</button>
                       ))}
-                    </tbody>
-                  </table>
-                </section>
-              ))}
-            </div>
+                    </div>
+                    {dayGames.length === 0 ? <ErrorState title="No games" message="No games on this day." compact /> : <TourRows games={dayGames} onOpen={setSheet} onWatch={setWatching} />}
+                  </>
+                )
+              )}
+
+              {shownTab === "tables" && (
+                <div className="tn-pools">
+                  {pools.map((p) => (
+                    <PoolTable key={p.group || p.name} pool={p} formOf={formOf} pick={pick}
+                      onShare={p.played > 0 ? () => shareGroup({ group: p.group, rows: p.rows }) : null} />
+                  ))}
+                  <p className="tn-key">Win 3 points, draw 1. Teams level on points are split by goal difference, then goals scored.</p>
+                </div>
+              )}
+            </>
           )}
           {sheet && !watching && <MatchSheet tid={id} m={matches.find((x) => x.match_id === sheet.match_id) || sheet} onClose={closeSheet} onWatch={(m) => setWatching(m)} />}
           {watching && watching.highlight && <HighlightModal m={watching} onClose={() => setWatching(null)} />}
