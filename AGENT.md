@@ -199,6 +199,16 @@ zero build-step coupling:
 
 Every manual result records `entered_by`.
 
+Scorer entry on both pages comes from one shared script,
+`public/scorer-entry.js`: "Quick start" fills the form from a result of the
+last 7 days (or a match that kicked off today), each team's squad shows as
+tap-to-add buttons (one tap per goal, exact squad spelling, so a player's
+goals never split across spellings), typed names get squad suggestions, and a
+goal count warns (and asks before saving) when more scorers than goals are
+listed. Adding scorers to a result KHU already published works through the
+same form: the entry is kept because it carries scorers. Tested in
+`src/utils/scorerEntry.test.js`.
+
 ## Tournaments & share cards
 
 - Tournaments are **separate from league data** (own tables/endpoints/tab).

@@ -145,6 +145,7 @@
 </style>
 <script src="/edge-config.js"></script>
 <script src="/turnstile.js"></script>
+<script src="/scorer-entry.js"></script>
 </head>
 <body>
 
@@ -579,6 +580,7 @@
       row.querySelector('.card-minute').value = str(r[3]);
     });
     updateTeamLabels();
+    khuScorerEntry.refreshSquads();
     toast('Your unsaved result is back where you left it.');
   }
 
@@ -672,6 +674,7 @@
       msg.className = 'msg error';
       return;
     }
+    if (!khuScorerEntry.confirmBeforeSubmit()) return;
 
     btn.disabled = true;
     btn.textContent = 'Adding...';
@@ -712,6 +715,7 @@
       clearScorersAndCards();
       clearDraft();
       loadResults();
+      khuScorerEntry.reloadRecent();
     } catch (e) {
       msg.textContent = e.message;
       msg.className = 'msg error';
@@ -892,6 +896,7 @@
   $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
   ['input', 'change'].forEach((ev) => $('panel-league').addEventListener(ev, saveDraft));
   $('panel-league').addEventListener('click', () => setTimeout(saveDraft, 0)); // adding or removing a scorer/card row
+  khuScorerEntry.init({ apiBase, addScorerRow, populateTeamDropdowns, updateTeamLabels, onChange: saveDraft });
 
   showScreen();
   const MS_HEADERS = () => ({ 'Content-Type': 'application/json', 'x-agent-token': agentToken() });

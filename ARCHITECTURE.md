@@ -217,6 +217,16 @@ build (no build-step dependency, zero risk to the main app bundle):
 Every manually-entered result records `entered_by` (the agent's display
 name, or "Admin"), giving a real accountability trail.
 
+Scorer entry on both pages comes from one shared script,
+`public/scorer-entry.js`: "Quick start" fills the form from a result of the
+last 7 days (or a match that kicked off today), each team's squad shows as
+tap-to-add buttons (one tap per goal, exact squad spelling, so a player's
+goals never split across spellings), typed names get squad suggestions, and a
+goal count warns (and asks before saving) when more scorers than goals are
+listed. Adding scorers to a result KHU already published works through the
+same form: the entry is kept because it carries scorers. Tested in
+`src/utils/scorerEntry.test.js`.
+
 ## 9. Tournaments & share cards
 
 **Tournaments** are deliberately separate from leagues: their own tables
