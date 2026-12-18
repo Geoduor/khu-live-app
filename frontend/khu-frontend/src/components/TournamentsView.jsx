@@ -300,7 +300,7 @@ function TourRow({ m, onOpen, onWatch }) {
     </div>
   );
   return (
-    <div className={`mr-row mr-${kind} mr-tap`} role="button" tabIndex={0} aria-label={`${spoken}. Open game`}
+    <div className={`mr-row mr-${kind} mr-tap`} role="button" tabIndex={0} aria-label={`${spoken}${m.venue ? `, at ${m.venue}` : ""}. Open game`}
       onClick={() => onOpen(m)}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpen(m); } }}>
       <div className={`mr-st mr-st-${kind}`}>{label}</div>
@@ -308,6 +308,7 @@ function TourRow({ m, onOpen, onWatch }) {
         {side(m.home_team, hs)}
         {side(m.away_team, as)}
         {so && <span className="tn-so">{soText(so)}</span>}
+        {m.venue && <span className="tn-ground" aria-hidden="true"><PinIcon size={11} />{m.venue}</span>}
         {m.highlight && onWatch && (
           <button type="button" className="tn-hl" onClick={(e) => { e.stopPropagation(); onWatch(m); }} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
@@ -426,7 +427,7 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
     <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Game: ${m.home_team} v ${m.away_team}`} onClick={onClose}>
       <div className="ms" onClick={(e) => e.stopPropagation()}>
         <div className="ms-top">
-          <span className="ms-stage">{stageLabel(stageName(m.stage))}{m.date ? ` · ${dayLabel(m.date, { weekday: "short", day: "numeric", month: "short" })} ${timeLabel(m.date)}` : ""}</span>
+          <span className="ms-stage">{stageLabel(stageName(m.stage))}{m.date ? ` · ${dayLabel(m.date, { weekday: "short", day: "numeric", month: "short" })} ${timeLabel(m.date)}` : ""}{m.venue ? ` · ${m.venue}` : ""}</span>
           <button type="button" className="cx-modal-x ms-x" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="ms-score">
