@@ -266,6 +266,7 @@ All error responses follow FastAPI's default shape: `{"detail": "message"}`.
 `POST /api/admin/tournaments/{tournament_id}/paste-results` with `{"text": "...", "apply": false, "gender": null}`.
 One game per line (`Kenya 3-1 Poland`, optional `(Men)` / `(Women)` or a `Men` / `Women` heading line). `apply:false` previews, `apply:true` saves.
 Only fills scores for games that already exist; never changes a game that already has a score; never creates games or teams; scores 0-99. Returns a per-line report. Rules live in `backend/tournament_ingest.py` so an automatic feed can reuse them.
+Used by the admin page and by the agent portal's Tournament tab ("Paste several results at once"), where Save only turns on after "Check first" has run on the same text. Rate-limited to 30 a minute.
 
 
 ## FIH feed (automatic tournament results + live scores)

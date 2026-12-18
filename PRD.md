@@ -152,7 +152,7 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
 - Consider surfacing "source" (live / PDF / manual) in the UI itself for
   full transparency, not just in the API response.
 - Scorers/cards and top scorers depend on data being entered (KHU's site doesn't publish them). Entry is now quicker (pick a recent match, tap squad players); next: the same squad buttons for cards, and on the tournament forms.
-- Tournament entry screen in the agent portal (API already supports it).
+- Agent portal, tournaments: agents score existing games one by one or paste several results at once. Adding games, dates and venues stays admin-only by design.
 - Match centre and automatic results for KHU's own leagues (FIH's feed covers only FIH events).
 - A domain mailbox (e.g. info@khulive.co.ke) to replace the personal contact email on the legal pages.
 - AdSense ad slots once Google approves the site.

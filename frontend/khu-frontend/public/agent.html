@@ -83,6 +83,15 @@
     flex: 1; height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--card-2);
     color: var(--muted); font-weight: 700; font-size: 12px; cursor: pointer; margin: 0; width: auto;
   }
+  details.paste { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+  details.paste summary { cursor: pointer; font-weight: 700; font-size: 14px; min-height: 40px; display: flex; align-items: center; }
+  details.paste textarea { width: 100%; min-height: 140px; box-sizing: border-box; background: var(--card-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 16px; font-family: inherit; }
+  .paste-report { margin-top: 10px; display: grid; gap: 6px; }
+  .paste-line { font-size: 13px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); }
+  .paste-line b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .paste-line.apply { border-color: var(--green); }
+  .paste-line.problem { border-color: var(--red); }
   .pill.on { background: var(--red-dim); border-color: var(--red); color: #ffb3b6; }
   .count { color: var(--muted); font-size: 12px; margin: 14px 2px 6px; }
 
@@ -204,6 +213,18 @@
           <button type="button" class="pill" id="pillOpen" onclick="setOpenOnly(true)">Still to score</button>
         </div>
       </div>
+      <details class="paste" id="pasteBox">
+        <summary>Paste several results at once</summary>
+        <p class="hint">One game per line, like <b>Kenya 3-1 Poland</b>. Put <b>Men</b> or <b>Women</b> on its own line first, or add <b>(Women)</b> at the end of a line. It only fills games already listed for this tournament and never changes a score that is already saved.</p>
+        <label for="pasteText">Results</label>
+        <textarea id="pasteText" placeholder="Women&#10;Kenya 3-1 Poland&#10;Men&#10;Kenya 2-2 Austria"></textarea>
+        <div class="row" style="margin-top: 10px;">
+          <div><button type="button" class="btn" id="pasteCheckBtn" onclick="pasteResults(false)">Check first</button></div>
+          <div><button type="button" class="btn" id="pasteSaveBtn" onclick="pasteResults(true)" disabled>Save results</button></div>
+        </div>
+        <div id="pasteMsg" class="msg"></div>
+        <div id="pasteReport" class="paste-report"></div>
+      </details>
     </div>
     <div class="count" id="trCount"></div>
     <div id="trList"></div>
@@ -861,6 +882,56 @@
     setKids(box, out);
   }
 
+  // ── Paste several results (same server rules as the admin page: existing games only, never overwrites) ──
+  // Save stays off until "Check first" has run on exactly the text in the box.
+  let PASTE_CHECKED = null;
+  const PASTE_LABEL = { apply: 'Will save', same: 'Already recorded', conflict: 'Already has a different score' };
+  async function pasteResults(apply) {
+    const msg = $('pasteMsg'), box = $('pasteReport');
+    const id = $('trTournament').value, text = $('pasteText').value;
+    msg.className = 'msg';
+    if (!id) { msg.textContent = 'Pick a tournament first.'; msg.className = 'msg error'; return; }
+    if (!text.trim()) { msg.textContent = 'Paste some results first.'; msg.className = 'msg error'; return; }
+    if (apply && PASTE_CHECKED !== id + '\n' + text) { msg.textContent = 'Press "Check first" again: the text changed.'; msg.className = 'msg error'; return; }
+    const btn = apply ? $('pasteSaveBtn') : $('pasteCheckBtn'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = apply ? 'Saving…' : 'Checking…';
+    try {
+      const res = await fetch(`${apiBase()}/api/admin/tournaments/${encodeURIComponent(id)}/paste-results`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-agent-token': agentToken() },
+        body: JSON.stringify({ text, apply }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 401) { logout(); throw new Error('Your session ended — please log in again.'); }
+        if (res.status === 429) throw new Error('Too many tries in a minute. Wait a moment and try again.');
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not read that.');
+      }
+      setKids(box, (data.report || []).map((r) => h('div', { class: 'paste-line ' + (r.status === 'apply' ? 'apply' : (r.status === 'same' ? '' : 'problem')) },
+        h('b', {}, PASTE_LABEL[r.status] || 'Not saved'), `${r.line} — ${r.why}`)));
+      if (apply) {
+        PASTE_CHECKED = null;
+        msg.textContent = `Saved ${data.saved} result${data.saved === 1 ? '' : 's'}.`; msg.className = 'msg success';
+        toast(`Saved ${data.saved} result${data.saved === 1 ? '' : 's'}`, 'ok');
+        $('pasteText').value = '';
+        await loadTournamentFixtures();
+      } else {
+        PASTE_CHECKED = data.would_save ? id + '\n' + text : null;
+        msg.textContent = data.would_save
+          ? `${data.would_save} result${data.would_save === 1 ? '' : 's'} ready. Check the list below, then press "Save results".`
+          : 'Nothing to save. See why for each line below.';
+        msg.className = data.would_save ? 'msg success' : 'msg error';
+      }
+    } catch (e) {
+      msg.textContent = e.message; msg.className = 'msg error';
+    } finally {
+      btn.textContent = label;
+      $('pasteCheckBtn').disabled = false;
+      $('pasteSaveBtn').disabled = !PASTE_CHECKED;
+    }
+  }
+  function resetPasteCheck() { PASTE_CHECKED = null; $('pasteSaveBtn').disabled = true; }
+
   async function saveTournamentScore(m, home, away, hsv, asv, btn) {
     if (!home || !away) { toast('Choose both teams from the list first.', 'err'); return; }
     if ((hsv === '') !== (asv === '')) { toast('Enter both scores (or clear both).', 'err'); return; }
@@ -897,6 +968,8 @@
   ['input', 'change'].forEach((ev) => $('panel-league').addEventListener(ev, saveDraft));
   $('panel-league').addEventListener('click', () => setTimeout(saveDraft, 0)); // adding or removing a scorer/card row
   khuScorerEntry.init({ apiBase, addScorerRow, populateTeamDropdowns, updateTeamLabels, onChange: saveDraft });
+  $('pasteText').addEventListener('input', resetPasteCheck);
+  $('trTournament').addEventListener('change', resetPasteCheck);
 
   showScreen();
   const MS_HEADERS = () => ({ 'Content-Type': 'application/json', 'x-agent-token': agentToken() });

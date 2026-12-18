@@ -196,6 +196,10 @@ zero build-step coupling:
   results. Passwords are salted PBKDF2-SHA256 (stdlib only, no new
   dependency). Deactivating an agent takes effect immediately, even for
   an already-issued session — every write re-checks `agents.active`.
+  Its Tournament tab scores existing games one by one, or several at once
+  with "Paste several results" (Save only after "Check first" on the same
+  text). Agents can never add games or change a game's stage, date or
+  venue; that is admin-only on the server.
 
 Every manual result records `entered_by`.
 

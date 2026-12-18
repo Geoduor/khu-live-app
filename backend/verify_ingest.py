@@ -82,6 +82,20 @@ check("feed can NOT touch a manual score", rep3[0]["status"] == "conflict")
 det = c.get(f"/api/tournaments/{TID}").json()
 tab = {x["group"]: {r["team"]: r for r in x["rows"]} for x in det["group_tables"]}
 check("Women Pool B table: Kenya 3 pts after 3-1 over Poland", tab["Women Pool B"]["Kenya"]["points"] >= 3 and tab["Women Pool B"]["Poland"]["lost"] == 1)
+# --- agents can paste too (the agent portal's Tournament tab uses this)
+db.create_agent("pastie", "a-long-password-1", "Pastie")
+AH = {"x-agent-token": db.create_agent_session("pastie")}
+open_game = next(m for m in games().values() if m["home_score"] is None and " – " in (m.get("stage") or ""))
+gender = open_game["stage"].split(" – ")[0].strip()
+line = f"{open_game['home_team']} 4-2 {open_game['away_team']} ({gender})"
+r = c.post(URL, headers=AH, json={"text": line, "apply": False})
+check("agent: preview works and saves nothing", r.status_code == 200 and r.json()["would_save"] == 1 and games()[open_game["match_id"]]["home_score"] is None)
+r = c.post(URL, headers=AH, json={"text": line, "apply": True})
+g = games()[open_game["match_id"]]
+check("agent: save fills the score and records who entered it", r.status_code == 200 and r.json()["saved"] == 1
+      and (g["home_score"], g["away_score"]) == (4, 2) and g.get("entered_by") == "Pastie")
+db.set_agent_active("pastie", False)
+check("deactivated agent -> 401", c.post(URL, headers=AH, json={"text": line}).status_code == 401)
 r = post("Kenya 1-0 " + "Z" * 3000).json()
 check("echoed unknown name is cut short", len(r["report"][0]["why"]) < 120)
 codes = [post("Kenya 1-0 Poland").status_code for _ in range(32)]
