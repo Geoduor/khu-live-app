@@ -44,6 +44,7 @@ backend/
   database.py        All persistence — cache, PDF fixtures, manual results, agents, tournaments, shop...
   dbconn.py          Postgres (DATABASE_URL) or SQLite connection, with SQL translation
   push.py            Web Push (VAPID) notifications
+  matchday_push.py   Match-day alerts: starting soon, live, goal, full time (followers only)
   tournaments.py     Pure tournament logic (validation, group tables, stages)
   tournament_ingest.py  Safe score ingest rules shared by paste-in and the FIH feed
   fih_feed.py / match_centre.py / yt_highlights.py   Automatic FIH scores, scorers/cards, highlights

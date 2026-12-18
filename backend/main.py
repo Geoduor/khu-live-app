@@ -57,6 +57,7 @@ import fih_feed
 import yt_highlights
 import match_centre
 import push
+import matchday_push
 
 # league_short (e.g. "PLM") -> that league's full LEAGUES entry —
 # built once here since several places (manual results, admin
@@ -2131,20 +2132,14 @@ def refresh_fixtures_results(only_team_names=None):
         # would hide the failure from the circuit breaker and status.
         success = fresh_scraped > 0
 
-        # ── Detect newly-live matches vs the previous snapshot ──
-        prev_live_keys = set()
+        # ── Match-day alerts: compare with the previous snapshot ──
+        # (live now / goal / full time; see matchday_push.py for the rules)
         prev_data = cache.get("fixtures_results")
-        if prev_data and prev_data.get("live"):
-            prev_live_keys = {
-                f"{m['home_team']}_vs_{m['away_team']}_{m.get('date','')}"
-                for m in prev_data["live"]
-            }
-
-        new_live = []
-        for m in data.get("live", []):
-            key = f"{m['home_team']}_vs_{m['away_team']}_{m.get('date','')}"
-            if key not in prev_live_keys:
-                new_live.append(m)
+        try:
+            matchday_events = matchday_push.detect_score_events(prev_data, data)
+        except Exception as e:  # noqa: BLE001 — alerts must never break a refresh
+            logger.error(f"Match-day alert detection skipped ({type(e).__name__})")
+            matchday_events = []
 
         data["stale_leagues"] = stale_leagues
         db.save_fixtures_results(data, success=success)
@@ -2172,27 +2167,17 @@ def refresh_fixtures_results(only_team_names=None):
             for league_key in LEAGUES:
                 recompute_league_standings(league_key)
 
-        # ── Fire push notifications for newly-live matches ──
-        # Scoped: subscribers with favorite teams only get alerted when
-        # one of THEIR followed teams is playing. Subscribers who haven't
-        # set any favorites yet still get everything (see push.py docstring).
-        for m in new_live:
-            try:
-                team_urls = [u for u in [m.get("home_team_url"), m.get("away_team_url")] if u]
-                push.send_notification_to_favoriters(
-                    team_urls=team_urls,
-                    title=f"🔴 LIVE: {m['home_team']} vs {m['away_team']}",
-                    body=f"{m.get('league','KHU')} — kicking off now!",
-                    url="/",
-                )
-            except Exception as e:
-                logger.error(f"Push notification failed for {m}: {e}")
+        # ── Send match-day alerts (followers of either team; see matchday_push.py) ──
+        try:
+            matchday_push.send_events(matchday_events)
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"Match-day alerts failed ({type(e).__name__})")
 
         if success:
             logger.info(
                 f"✅ fixtures/results: {data.get('total_live',0)} live, "
                 f"{data.get('total_fixtures',0)} fixtures, {data.get('total_results',0)} results"
-                + (f" | {len(new_live)} newly live -> notified" if new_live else "")
+                + (f" | {len(matchday_events)} match-day alert(s)" if matchday_events else "")
             )
         else:
             logger.warning("⚠️ fixtures/results scrape returned nothing new — previous scraped data kept")
@@ -5246,6 +5231,18 @@ scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=20, id="fih
 scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: match_centre.run_once(db, live_ids=set(fih_feed.LIVE)), "interval", seconds=30, id="match_centre", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
+
+
+def _kickoff_alerts_job():
+    """'Starting soon' alerts from the fixtures already in memory (no scraping)."""
+    try:
+        matchday_push.send_events(matchday_push.detect_kickoff_events(cache.get("fixtures_results") or {}))
+    except Exception as e:  # noqa: BLE001 — a failed alert must never crash the scheduler
+        logger.error(f"Kick-off alerts skipped ({type(e).__name__})")
+
+
+scheduler.add_job(_kickoff_alerts_job, "interval", minutes=5, id="kickoff_alerts", replace_existing=True,
+                  max_instances=1, coalesce=True)
 
 
 @app.get("/api/admin/backup/status")

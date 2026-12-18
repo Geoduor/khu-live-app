@@ -65,7 +65,7 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 ### Personalization
 - **Favorites / "Your Teams"** — star any team from the table, a match card, or its profile page. No login required; favorites live on-device (localStorage), the same zero-friction pattern FotMob and SofaScore used before they added accounts.
 - **First-launch onboarding** — a "which teams do you follow?" picker appears once, lets you search and select right away
-- **Scoped push notifications** — Web Push (VAPID) alerts fire when a match goes live, but only to devices that have favorited one of the two teams playing (or to everyone, if that device hasn't set favorites yet)
+- **Match-day push notifications** — Web Push (VAPID) alerts for the teams a device follows: starting soon, live, each goal and full time, each opening the match page. Devices that follow nobody get only the "live" alert
 
 ### Reliability & resilience
 - **SQLite persistent cache** — the app loads instantly from the last successful scrape on startup, never a blank screen

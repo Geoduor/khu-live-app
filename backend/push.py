@@ -103,9 +103,31 @@ def init_push_table():
         cur.execute("ALTER TABLE push_subscriptions ADD COLUMN favorite_teams_json TEXT NOT NULL DEFAULT '[]'")
     except sqlite3.OperationalError:
         pass  # column already exists
+    # One row per match-day alert already sent (see matchday_push.py), so a
+    # restart, the 2-minute live-watch pass and the 15-minute refresh can
+    # never send the same alert twice.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS push_events (
+            event_key TEXT PRIMARY KEY,
+            sent_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     conn.commit()
     conn.close()
     logger.info("Push subscriptions table ready (with favorites support).")
+
+
+def claim_event(event_key: str) -> bool:
+    """Record that an alert is being sent. True only for the first caller:
+    an alert already recorded returns False and must not be sent again."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("INSERT OR IGNORE INTO push_events (event_key) VALUES (?)", (event_key[:500],))
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
 
 
 # Hard cap so nobody can fill the table (and make every live-match alert fan
@@ -214,7 +236,8 @@ def send_notification_to_all(title: str, body: str, url: str = "/"):
     return _send_to_subscription_list(subscriptions, title, body, url)
 
 
-def send_notification_to_favoriters(team_urls: list, title: str, body: str, url: str = "/"):
+def send_notification_to_favoriters(team_urls: list, title: str, body: str, url: str = "/",
+                                    tag: str = None, include_unscoped: bool = True):
     """
     Push a notification ONLY to devices that have favorited one of the
     given teams. This is the scoped alert path used when a specific
@@ -225,6 +248,11 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
     "notify me about everything" (matches the old global behavior for
     users who haven't picked favorites yet — avoids silently going quiet
     on users who just enabled push and haven't set up favorites).
+    include_unscoped=False limits it to followers only (used for goal,
+    full-time and kick-off alerts, which would be noise for everyone else).
+
+    `tag` lets a later alert for the same match replace the earlier one on
+    the device (e.g. the 2-1 goal alert replaces the 1-1 one).
     """
     team_url_set = set(team_urls)
     conn = get_connection()
@@ -236,18 +264,21 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
     targeted = []
     for row in rows:
         favorites = json.loads(row["favorite_teams_json"])
-        if not favorites or any(fav in team_url_set for fav in favorites):
+        if (not favorites and include_unscoped) or any(fav in team_url_set for fav in favorites):
             targeted.append(json.loads(row["subscription_json"]))
 
-    return _send_to_subscription_list(targeted, title, body, url)
+    return _send_to_subscription_list(targeted, title, body, url, tag=tag)
 
 
-def _send_to_subscription_list(subscriptions: list, title: str, body: str, url: str):
+def _send_to_subscription_list(subscriptions: list, title: str, body: str, url: str, tag: str = None):
     if not subscriptions:
         logger.info("No matching push subscriptions — skipping notification.")
         return {"sent": 0, "failed": 0}
 
-    payload = json.dumps({"title": title, "body": body, "url": url})
+    message = {"title": title, "body": body, "url": url}
+    if tag:
+        message["tag"] = tag
+    payload = json.dumps(message)
     sent, failed = 0, 0
 
     for sub in subscriptions:
