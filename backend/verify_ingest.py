@@ -100,5 +100,31 @@ r = post("Kenya 1-0 " + "Z" * 3000).json()
 check("echoed unknown name is cut short", len(r["report"][0]["why"]) < 120)
 codes = [post("Kenya 1-0 Poland").status_code for _ in range(32)]
 check("paste is rate limited (429 after 30/min)", 429 in codes)
+# --- shoot-outs: FIH's "CHN 4 – 4 IND (SO: 1-3)"
+so = {"match_id": "so-test", "tournament_id": TID, "stage": "Women – SF", "group_name": "", "home_team": "China",
+      "away_team": "India", "home_score": 4, "away_score": 4, "home_so": 1, "away_so": 3, "date": "2026-12-11 12:50", "entered_by": "Admin"}
+db.save_tournament_match(so)
+g = games()["so-test"]
+check("shoot-out: saved and loaded with a level score", (g["home_score"], g["away_score"], g["home_so"], g["away_so"]) == (4, 4, 1, 3))
+db.save_tournament_match({k: v for k, v in so.items() if k not in ("home_so", "away_so")} | {"venue": "Cairo"})
+g = games()["so-test"]
+check("shoot-out: a save without it (same score) keeps it", (g["home_so"], g["away_so"]) == (1, 3) and g["venue"] == "Cairo")
+db.save_tournament_match({**g, "home_score": 5, "away_score": 4})
+g = games()["so-test"]
+check("shoot-out: a new score clears it, even if the old one is passed along", (g["home_score"], g["home_so"], g["away_so"]) == (5, None, None))
+for bad in ({"home_so": 3, "away_so": 3}, {"home_so": -1, "away_so": 2}, {"home_so": "2", "away_so": 1}, {"home_so": True, "away_so": 0}):
+    db.save_tournament_match({**so, **bad, "home_score": 2, "away_score": 2})
+    g = games()["so-test"]
+    if (g["home_so"], g["away_so"]) != (None, None):
+        break
+check("shoot-out: level or bad shoot-out scores are not stored", (g["home_so"], g["away_so"]) == (None, None))
+db.save_tournament_match({**so, "home_score": 3, "away_score": 1})
+check("shoot-out: never stored for a game with a winner", (games()["so-test"]["home_so"], games()["so-test"]["away_so"]) == (None, None))
+db.save_tournament_match(so)
+pub = c.get(f"/api/tournaments/{TID}").json()
+row = next((m for m in pub["matches"] if m["match_id"] == "so-test"), {})
+check("shoot-out: in the public tournament payload", (row.get("home_so"), row.get("away_so")) == (1, 3))
+db.delete_tournament_match("so-test")
+
 print("\nRESULT:", "all checks passed" if not fails else f"{len(fails)} FAILURE(S): {fails}")
 sys.exit(1 if fails else 0)

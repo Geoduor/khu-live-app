@@ -1050,12 +1050,23 @@ def init_tournament_tables():
         )
     """)
     conn.commit()
+    # Shoot-out score for a knockout game that was level after regulation,
+    # e.g. FIH's "CHN 4 – 4 IND (SO: 1-3)" is home_so=1, away_so=3.
+    for col in ("home_so", "away_so"):
+        try:
+            conn.execute(f"ALTER TABLE tournament_matches ADD COLUMN {col} INTEGER")
+            conn.commit()
+        except Exception:  # SQLite: column already there
+            try:
+                conn.rollback()
+            except Exception:
+                pass
     conn.close()
 
 
 _T_FIELDS = ("id", "name", "start_date", "end_date", "venue", "description", "status")
 _TM_FIELDS = ("match_id", "tournament_id", "stage", "group_name", "home_team", "away_team",
-              "home_score", "away_score", "date", "venue", "entered_by")
+              "home_score", "away_score", "home_so", "away_so", "date", "venue", "entered_by")
 
 
 def save_tournament(t: dict):
@@ -1098,18 +1109,39 @@ def delete_tournament(tournament_id: str) -> bool:
     return cur.rowcount > 0
 
 
+def shootout_of(m: dict):
+    """(home_so, away_so) when the game is level and both shoot-out scores are whole numbers 0-99
+    that differ (a shoot-out always has a winner); otherwise (None, None)."""
+    hs, as_ = m.get("home_score"), m.get("away_score")
+    hso, aso = m.get("home_so"), m.get("away_so")
+    ok = lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 99
+    if hs is None or hs != as_ or not (ok(hso) and ok(aso)) or hso == aso:
+        return None, None
+    return hso, aso
+
+
 def save_tournament_match(m: dict):
+    """Insert or update one game. A shoot-out score is kept only for a level game: a save that
+    doesn't carry one (agent paste, FIH feed, the Cups editor) keeps the stored one while the
+    score stays the same, and any change of score clears it."""
+    hso, aso = shootout_of(m)
     conn = get_connection()
     conn.execute("""
         INSERT INTO tournament_matches (match_id, tournament_id, stage, group_name, home_team, away_team,
-            home_score, away_score, date, venue, entered_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            home_score, away_score, home_so, away_so, date, venue, entered_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(match_id) DO UPDATE SET stage=excluded.stage, group_name=excluded.group_name,
             home_team=excluded.home_team, away_team=excluded.away_team, home_score=excluded.home_score,
             away_score=excluded.away_score, date=excluded.date, venue=excluded.venue,
-            entered_by=excluded.entered_by
+            entered_by=excluded.entered_by,
+            home_so=CASE WHEN excluded.home_so IS NOT NULL THEN excluded.home_so
+                WHEN excluded.home_score = excluded.away_score AND excluded.home_score = tournament_matches.home_score
+                     AND excluded.away_score = tournament_matches.away_score THEN tournament_matches.home_so END,
+            away_so=CASE WHEN excluded.away_so IS NOT NULL THEN excluded.away_so
+                WHEN excluded.home_score = excluded.away_score AND excluded.home_score = tournament_matches.home_score
+                     AND excluded.away_score = tournament_matches.away_score THEN tournament_matches.away_so END
     """, (m["match_id"], m["tournament_id"], m.get("stage", ""), m.get("group_name", ""),
-          m["home_team"], m["away_team"], m.get("home_score"), m.get("away_score"),
+          m["home_team"], m["away_team"], m.get("home_score"), m.get("away_score"), hso, aso,
           m.get("date", ""), m.get("venue", ""), m.get("entered_by", ""), datetime.now().isoformat()))
     conn.commit()
     conn.close()
@@ -1185,7 +1217,8 @@ def load_highlights(tournament_id: str = None) -> list:
 
 def load_tournament_matches(tournament_id: str = None) -> list:
     conn = get_connection()
-    q = "SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, date, venue, entered_by FROM tournament_matches"
+    q = ("SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, "
+         "home_so, away_so, date, venue, entered_by FROM tournament_matches")
     rows = conn.execute(q + (" WHERE tournament_id = ?" if tournament_id else ""),
                         (tournament_id,) if tournament_id else ()).fetchall()
     conn.close()
