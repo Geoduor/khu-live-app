@@ -35,14 +35,15 @@ const SATURDAY = {
     { group: "Women Pool A", rows: [row("Legends", 1), row("Sheywe", 2)] },
   ],
 };
+let sheetDetails = null;
 let detail = { tournament: GESOKO, matches: [], group_tables: [], totals: { matches: 0, played: 0 }, live_count: 0 };
 vi.mock("../api", () => ({
   getTournaments: () => Promise.resolve({ tournaments: [{ ...GESOKO, matches_total: 0, matches_played: 0 }] }),
   peekTournaments: () => null,
   getTournament: () => Promise.resolve(detail),
-  getTournamentMatch: () => Promise.resolve({ details: null }),
+  getTournamentMatch: () => Promise.resolve({ details: sheetDetails }),
 }));
-import TournamentsView, { stageLabel, startsLabel, weekdayRange, daysBetween, orderDivisions, buildPools, teamDivisions, confirmedTeams } from "./TournamentsView";
+import TournamentsView, { shootout, stageLabel, startsLabel, weekdayRange, daysBetween, orderDivisions, buildPools, teamDivisions, confirmedTeams } from "./TournamentsView";
 
 describe("tournament helpers", () => {
   it("says when a tournament starts, in words", () => {
@@ -68,6 +69,15 @@ describe("tournament helpers", () => {
     expect(stageLabel("Pool A")).toBe("Pool A");
     expect(stageLabel("3rd/4th Place")).toBe("3rd/4th Place");
     expect(stageLabel("Final")).toBe("Final");
+  });
+  it("reads a shoot-out only for a level game with a clear shoot-out winner", () => {
+    const g = { home_team: "China", away_team: "India", home_score: 4, away_score: 4, home_so: 1, away_so: 3 };
+    expect(shootout(g)).toEqual({ team: "India", won: 3, lost: 1 });
+    expect(shootout({ ...g, home_so: 4 })).toEqual({ team: "China", won: 4, lost: 3 });
+    expect(shootout({ ...g, away_so: 1 })).toBeNull();
+    expect(shootout({ ...g, home_score: 5 })).toBeNull();
+    expect(shootout({ ...g, home_so: null })).toBeNull();
+    expect(shootout({ ...g, home_so: "1" })).toBeNull();
   });
   it("orders divisions Men, Women, others, exhibition last", () => {
     expect(orderDivisions(["Exhibition", "Women", "Veterans", "Men", "", "Men"])).toEqual(["Men", "Women", "Veterans", "Exhibition"]);
@@ -128,6 +138,33 @@ describe("tournament page", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Men" }));
     fireEvent.click(screen.getByRole("tab", { name: "Games" }));
     expect(screen.getByText(/fixture list isn't out yet/)).toBeTruthy();
+  });
+
+  it("after the event: a semi-final and final won on shoot-out show the winner, and the game sheet says full time", async () => {
+    vi.setSystemTime(new Date(2026, 11, 18, 12, 0));
+    const FIH = { id: "fih", name: "FIH Youth Hockey5s World Cup 2026", start_date: "2026-12-05", end_date: "2026-12-12", venue: "Cairo", status: "upcoming", description: "" };
+    detail = {
+      tournament: FIH, live_count: 0, totals: { matches: 2, played: 2 }, group_tables: [],
+      matches: [
+        { match_id: "sf", date: "2026-12-11 12:50", stage: "Women – SF", group_name: "", home_team: "China", away_team: "India", home_score: 4, away_score: 4, home_so: 1, away_so: 3 },
+        { match_id: "f", date: "2026-12-12 17:50", stage: "Women – Final", group_name: "", home_team: "India", away_team: "Ukraine", home_score: 2, away_score: 2, home_so: 2, away_so: 4 },
+      ],
+    };
+    sheetDetails = { status: "Live", periods: [{ label: "SO", home: 1, away: 3 }], events: [] };
+    render(<TournamentsView selectedId="fih" onSelect={() => {}} />);
+    expect(await screen.findByText("Women champions")).toBeTruthy();
+    expect(screen.getByText("Ukraine", { selector: ".tn-champ-n" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "All days" }));
+    expect(screen.getByText("India win 3–1 on shoot-out")).toBeTruthy();
+    const sf = screen.getByRole("button", { name: /China 4, India 4, full time, India win 3–1 on shoot-out/ });
+    expect(within(sf).getByText("India").closest(".mr-t").className).toContain(" w");
+    expect(within(sf).getByText("China").closest(".mr-t").className).toContain(" l");
+    fireEvent.click(sf);
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Full time")).toBeTruthy();
+    expect(within(sheet).queryByText("Live")).toBeNull();
+    expect(within(sheet).getByText("India win 3–1 on shoot-out")).toBeTruthy();
+    sheetDetails = null;
   });
 
   it("on the day: opens on the games, marks the live one, and fills the pool table from the results", async () => {

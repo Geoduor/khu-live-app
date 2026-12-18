@@ -265,8 +265,19 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
   );
 }
 
+const soNum = (v) => (Number.isInteger(v) && v >= 0 && v <= 99 ? v : null);
+/** Shoot-out of a level game, oriented to the winner: { team, won, lost } — or null. */
+export function shootout(m) {
+  if (!hasScore(m) || m.home_score !== m.away_score) return null;
+  const h = soNum(m.home_so), a = soNum(m.away_so);
+  if (h == null || a == null || h === a) return null;
+  return h > a ? { team: m.home_team, won: h, lost: a } : { team: m.away_team, won: a, lost: h };
+}
+const soText = (so) => `${so.team} win ${so.won}–${so.lost} on shoot-out`;
+
 function winnerOf(m) {
-  if (!hasScore(m) || m.home_score === m.away_score) return "";
+  if (!hasScore(m)) return "";
+  if (m.home_score === m.away_score) return shootout(m)?.team || "";
   return m.home_score > m.away_score ? m.home_team : m.away_team;
 }
 
@@ -277,9 +288,10 @@ function TourRow({ m, onOpen, onWatch }) {
   const hs = done ? m.home_score : live ? live.home_score : null;
   const as = done ? m.away_score : live ? live.away_score : null;
   const w = winnerOf(m);
+  const so = shootout(m);
   const kind = live ? "live" : done ? "ft" : "time";
   const label = live ? <><span className="mr-dot" aria-hidden="true" />LIVE</> : done ? "FT" : timeLabel(m.date) || "TBC";
-  const spoken = hs != null ? `${m.home_team} ${hs}, ${m.away_team} ${as}${live ? ", live now" : ", full time"}` : `${m.home_team} against ${m.away_team}, ${timeLabel(m.date) || "time to be confirmed"}`;
+  const spoken = hs != null ? `${m.home_team} ${hs}, ${m.away_team} ${as}${live ? ", live now" : ", full time"}${so ? `, ${soText(so)}` : ""}` : `${m.home_team} against ${m.away_team}, ${timeLabel(m.date) || "time to be confirmed"}`;
   const side = (team, score) => (
     <div className={`mr-t${done && w ? (w === team ? " w" : " l") : ""}`}>
       <FlagIf name={team} size="sm" />
@@ -295,6 +307,7 @@ function TourRow({ m, onOpen, onWatch }) {
       <div className="mr-teams">
         {side(m.home_team, hs)}
         {side(m.away_team, as)}
+        {so && <span className="tn-so">{soText(so)}</span>}
         {m.highlight && onWatch && (
           <button type="button" className="tn-hl" onClick={(e) => { e.stopPropagation(); onWatch(m); }} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
@@ -407,6 +420,7 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
   const live = !done && m.live ? m.live : null;
   const hs = done ? m.home_score : live ? live.home_score : null;
   const as = done ? m.away_score : live ? live.away_score : null;
+  const so = shootout(m);
   const events = det?.events || [];
   return (
     <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Game: ${m.home_team} v ${m.away_team}`} onClick={onClose}>
@@ -419,10 +433,11 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
           <div className="ms-team"><FlagIf name={m.home_team} /><span>{m.home_team}</span></div>
           <div className={`ms-num ${live ? "ms-live" : ""}`}>
             {hs != null && as != null ? <b>{hs} – {as}</b> : <b className="ms-vs">vs</b>}
-            <small>{live ? "LIVE" : done ? (det?.status || "Full time") : timeLabel(m.date) || "Upcoming"}</small>
+            <small>{live ? "LIVE" : done ? "Full time" : timeLabel(m.date) || "Upcoming"}</small>
           </div>
           <div className="ms-team ms-away"><FlagIf name={m.away_team} /><span>{m.away_team}</span></div>
         </div>
+        {so && <p className="ms-so">{soText(so)}</p>}
         {det?.periods?.length > 0 && (
           <div className="ms-periods" aria-label="Score by half">
             {det.periods.map((p) => (
