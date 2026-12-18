@@ -60,6 +60,27 @@ export function confirmedTeams(description) {
   return { groups, text: rest.join("\n").trim() };
 }
 
+/**
+ * Sorts confirmed-team groups into divisions for display:
+ *   "Men Pool A", "Men Pool B" -> division "Men" with pools "Pool A", "Pool B"
+ *   "Women"                    -> division "Women" with one unnamed list
+ * Order follows the description.
+ */
+export function teamDivisions(groups) {
+  const divisions = [];
+  const byName = new Map();
+  for (const g of groups || []) {
+    const m = /^(.*?)\s*\b((?:Pool|Group)\s+\S+)$/i.exec(g.name);
+    const division = (m && m[1].trim()) || (m ? "Teams" : g.name);
+    const pool = m ? m[2] : "";
+    let d = byName.get(division);
+    if (!d) { d = { name: division, pools: [], total: 0 }; byName.set(division, d); divisions.push(d); }
+    d.pools.push({ name: pool, teams: g.teams });
+    d.total += g.teams.length;
+  }
+  return divisions;
+}
+
 function ProgressRing({ played, total }) {
   const pct = total ? Math.min(1, played / total) : 0;
   const r = 15, c = 2 * Math.PI * r;
@@ -522,10 +543,21 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
               confirmed.groups.length ? (
                 <section className="cx-confirmed" aria-label="Confirmed teams">
                   <p className="cx-confirmed-note">Fixtures will appear here once they are announced. Confirmed so far:</p>
-                  {confirmed.groups.map((g) => (
-                    <div key={g.name} className="cx-confirmed-group">
-                      <h3>{g.name} <span>{g.teams.length}</span></h3>
-                      <ul>{g.teams.map((tm) => <li key={tm}>{tm}</li>)}</ul>
+                  {teamDivisions(confirmed.groups).map((d) => (
+                    <div key={d.name} className="cx-division">
+                      <h3 className="cx-division-title">{d.name} <span>{d.total} teams</span></h3>
+                      <div className={`cx-pools ${d.pools.length > 1 ? "cx-pools-grid" : ""}`}>
+                        {d.pools.map((p) => (
+                          <div key={p.name || d.name} className="cx-pool">
+                            {p.name && <div className="cx-pool-head"><strong>{p.name}</strong><span>{p.teams.length}</span></div>}
+                            <ol className={!p.name && p.teams.every((tm) => tm.length <= 16) ? "cx-pool-cols" : ""}>
+                              {p.teams.map((tm) => (
+                                <li key={tm}><Flag name={tm} size="xs" /><span>{tm}</span></li>
+                              ))}
+                            </ol>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </section>

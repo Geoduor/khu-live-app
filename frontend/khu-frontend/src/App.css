@@ -1586,12 +1586,23 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible{ outline
 /* Confirmed teams before fixtures exist (tournament description "Teams — Men: …") */
 .cx-confirmed{margin-top:4px}
 .cx-confirmed-note{font-size:var(--fs-md);color:var(--muted);margin:2px 0 12px}
-.cx-confirmed-group{margin-bottom:16px}
-.cx-confirmed-group h3{font-size:var(--fs-sm);font-weight:800;letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px;color:var(--text, inherit)}
-.cx-confirmed-group h3 span{display:inline-block;min-width:20px;padding:1px 8px;margin-left:8px;border-radius:999px;background:var(--border);
-  font-size:var(--fs-xs);text-align:center;color:var(--muted)}
-.cx-confirmed-group ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-.cx-confirmed-group li{padding:8px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card, transparent);font-size:var(--fs-sm);font-weight:600}
+.cx-division{margin-bottom:20px}
+.cx-division-title{display:flex;align-items:baseline;gap:8px;font-size:var(--fs-sm);font-weight:800;letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px;color:var(--text, inherit)}
+.cx-division-title span{font-size:var(--fs-xs);font-weight:700;letter-spacing:0;text-transform:none;color:var(--muted)}
+.cx-pools{display:grid;grid-template-columns:1fr;gap:8px}
+.cx-pools-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width: 340px){ .cx-pools-grid{grid-template-columns:1fr} }
+.cx-pool{border:1px solid var(--border);border-radius:var(--r-md);background:var(--card, transparent);overflow:hidden}
+.cx-pool-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);
+  border-left:4px solid var(--red, #b3141b);font-size:var(--fs-sm)}
+.cx-pool-head span{font-size:var(--fs-xs);color:var(--muted);font-weight:700}
+.cx-pool ol{list-style:none;margin:0;padding:4px 0;counter-reset:pool}
+.cx-pool li{counter-increment:pool;display:flex;align-items:center;gap:6px;padding:6px 10px;font-size:var(--fs-sm);font-weight:600;min-width:0}
+.cx-pool li::before{content:counter(pool);width:14px;flex:none;text-align:right;font-size:var(--fs-xs);color:var(--muted);font-weight:700}
+.cx-pool li > span{min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.cx-pool li + li{border-top:1px solid var(--border)}
+.cx-pool-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.cx-pool-cols li + li{border-top:0}
 
 /* ══════════════════════════════════════════════════════════════
    HOME (components/HomeView.jsx)
