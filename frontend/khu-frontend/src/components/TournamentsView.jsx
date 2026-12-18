@@ -546,16 +546,24 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
                   {teamDivisions(confirmed.groups).map((d) => (
                     <div key={d.name} className="cx-division">
                       <h3 className="cx-division-title">{d.name} <span>{d.total} teams</span></h3>
-                      <div className={`cx-pools ${d.pools.length > 1 ? "cx-pools-grid" : ""}`}>
+                      <div className="cx-tables">
                         {d.pools.map((p) => (
-                          <div key={p.name || d.name} className="cx-pool">
-                            {p.name && <div className="cx-pool-head"><strong>{p.name}</strong><span>{p.teams.length}</span></div>}
-                            <ol className={!p.name && p.teams.every((tm) => tm.length <= 16) ? "cx-pool-cols" : ""}>
-                              {p.teams.map((tm) => (
-                                <li key={tm}><Flag name={tm} size="xs" /><span>{tm}</span></li>
-                              ))}
-                            </ol>
-                          </div>
+                          <section key={p.name || d.name} className="cx-pool">
+                            {p.name && <div className="cx-pool-h"><h3>{p.name}</h3></div>}
+                            <table className="cx-table">
+                              <thead>
+                                <tr><th className="cx-tl">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th className="cx-pts">Pts</th></tr>
+                              </thead>
+                              <tbody>
+                                {p.teams.map((tm, i) => (
+                                  <tr key={tm}>
+                                    <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{i + 1}</span><span className="cx-tn">{tm}</span></span></td>
+                                    <td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td className="cx-pts">0</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </section>
                         ))}
                       </div>
                     </div>
