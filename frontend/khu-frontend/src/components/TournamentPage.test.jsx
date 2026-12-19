@@ -207,6 +207,35 @@ describe("tournament page", () => {
     expect(await screen.findByText(/· Kisumu Boys$/)).toBeTruthy();
   });
 
+  it("shows a Scorers tab from the organisers' sheet, ranked, for the chosen division only", async () => {
+    vi.setSystemTime(new Date(2026, 11, 19, 20, 0));
+    detail = {
+      ...SATURDAY, live_count: 0,
+      top_scorers: [
+        { player: "W.O", team: "Fishers", division: "Men", goals: 3 },
+        { player: "Patrick", team: "Challenge Masters", division: "Men", goals: 2 },
+        { player: "Orlando", team: "AU", division: "Men", goals: 1 },
+        { player: "Willis", team: "AU", division: "Men", goals: 1 },
+        { player: "Alice", team: "Meximed", division: "Women", goals: 2 },
+      ],
+    };
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Scorers" }));
+    const t = screen.getByRole("table");
+    const rows = within(t).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
+    expect(rows).toEqual([["1W.O", "Fishers", "3"], ["2Patrick", "Challenge Masters", "2"], ["3Orlando", "AU", "1"], ["3Willis", "AU", "1"]]);
+    expect(screen.getByText("7 goals with a scorer named")).toBeTruthy();
+    expect(within(t).queryByText("Alice")).toBeNull();
+  });
+
+  it("has no Scorers tab when the sheet names no scorers", async () => {
+    vi.setSystemTime(new Date(2026, 11, 19, 20, 0));
+    detail = { ...SATURDAY, live_count: 0, top_scorers: [] };
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
+    await screen.findByRole("tab", { name: "Games" });
+    expect(screen.queryByRole("tab", { name: "Scorers" })).toBeNull();
+  });
+
   it("lists a day's games in time order across pools, each row naming its pool", async () => {
     vi.setSystemTime(new Date(2026, 11, 19, 7, 0));
     detail = {

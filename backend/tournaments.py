@@ -167,3 +167,25 @@ def build_tournament_detail(tournament: dict, matches: list) -> dict:
         "rosters": build_rosters(matches),
         "totals": {"matches": len(ms), "played": sum(1 for m in ms if m["state"] == "FT")},
     }
+
+
+def top_scorers(matches: list, scorers: dict) -> list:
+    """Goals per player from stored scorer lists: [{player, team, division, goals}], most goals first.
+    The same name in two teams counts as two players; case doesn't split a player."""
+    by_id = {m["match_id"]: m for m in matches}
+    tally, names = {}, {}
+    for mid, events in (scorers or {}).items():
+        m = by_id.get(mid)
+        if not m:
+            continue
+        st = (m.get("stage") or "").strip()
+        div = st.split(" – ")[0].strip() if " – " in st else ""
+        for e in events or []:
+            if e.get("kind") != "goal" or not e.get("player"):
+                continue
+            team = m["home_team"] if e.get("team") == "home" else m["away_team"]
+            key = (e["player"].strip().lower(), team, div)
+            tally[key] = tally.get(key, 0) + 1
+            names.setdefault(key, e["player"].strip())
+    rows = [{"player": names[k], "team": k[1], "division": k[2], "goals": n} for k, n in tally.items()]
+    return sorted(rows, key=lambda r: (-r["goals"], r["player"].lower()))
