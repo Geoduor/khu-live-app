@@ -112,6 +112,10 @@
   .side input.score {
     width: 62px; flex: 0 0 62px; text-align: center; font-size: 20px; font-weight: 800; padding: 0;
   }
+  .so-row { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; border-top: 1px dashed var(--border); font-size: 13px; color: var(--muted); }
+  .so-row[hidden] { display: none; }
+  .so-row span { flex: 1; }
+  .so-row input.score { width: 54px; flex: 0 0 54px; text-align: center; font-size: 17px; font-weight: 800; padding: 0; height: 40px; }
   .game-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
   .game-foot .status { flex: 1; font-size: 12px; color: var(--muted); }
   .game-foot .status.ok { color: #6fd39a; }
@@ -215,7 +219,7 @@
       </div>
       <details class="paste" id="pasteBox">
         <summary>Paste several results at once</summary>
-        <p class="hint">One game per line, like <b>Kenya 3-1 Poland</b>. Put <b>Men</b> or <b>Women</b> on its own line first, or add <b>(Women)</b> at the end of a line. It only fills games already listed for this tournament and never changes a score that is already saved.</p>
+        <p class="hint">One game per line, like <b>Kenya 3-1 Poland</b>. Put <b>Men</b> or <b>Women</b> on its own line first, or add <b>(Women)</b> at the end of a line. For a level game won on a shoot-out, add the shoot-out in brackets: <b>BMF 2-2 HEHA (4-3)</b>. It only fills games already listed for this tournament and never changes a score that is already saved.</p>
         <label for="pasteText">Results</label>
         <textarea id="pasteText" placeholder="Women&#10;Kenya 3-1 Poland&#10;Men&#10;Kenya 2-2 Austria"></textarea>
         <div class="row" style="margin-top: 10px;">
@@ -865,18 +869,26 @@
       const as = h('input', { class: 'score', type: 'number', inputmode: 'numeric', min: '0', max: '99', placeholder: '–', value: m.away_score ?? '', 'aria-label': 'Away score' });
       const home = teamSide(m, 'home_team', roster, hs);
       const away = teamSide(m, 'away_team', roster, as);
+      // Shoot-out: only shown once the score is level (a knockout that needs a winner).
+      const hso = h('input', { class: 'score', type: 'number', inputmode: 'numeric', min: '0', max: '99', placeholder: '–', value: m.home_so ?? '', 'aria-label': 'Home shoot-out goals' });
+      const aso = h('input', { class: 'score', type: 'number', inputmode: 'numeric', min: '0', max: '99', placeholder: '–', value: m.away_so ?? '', 'aria-label': 'Away shoot-out goals' });
+      const soRow = h('div', { class: 'so-row' }, h('span', {}, 'Shoot-out (if one was played)'), hso, aso);
+      const level = () => hs.value !== '' && hs.value === as.value;
+      const showSo = () => { soRow.hidden = !level(); };
+      hs.addEventListener('input', showSo); as.addEventListener('input', showSo); showSo();
       const pick = (w) => w.dataset.team || w.value || '';
       const btn = h('button', { class: 'save', type: 'button' }, m.state === 'FT' ? 'Update' : 'Save');
-      btn.addEventListener('click', () => saveTournamentScore(m, pick(home.who), pick(away.who), hs.value, as.value, btn));
+      btn.addEventListener('click', () => saveTournamentScore(m, pick(home.who), pick(away.who), hs.value, as.value, btn,
+        level() ? hso.value : '', level() ? aso.value : ''));
       const num = m.match_id.split('-m').pop();
       out.push(h('div', { class: 'game' + (m.state === 'FT' ? ' done' : '') },
         h('div', { class: 'game-top' },
           h('span', { class: 'time' }, timeLabel(m.date) || '—'),
           stage ? null : h('span', {}, dayLabel(m.date)),
           h('span', { class: 'no' }, `#${num}`)),
-        home.el, away.el,
+        home.el, away.el, soRow,
         h('div', { class: 'game-foot' },
-          h('div', { class: 'status' + (m.state === 'FT' ? ' ok' : '') }, m.state === 'FT' ? `✓ Saved${m.entered_by ? ' by ' + m.entered_by : ''}` : 'Not scored yet'),
+          h('div', { class: 'status' + (m.state === 'FT' ? ' ok' : '') }, m.state === 'FT' ? `✓ Saved${m.home_so != null ? ` (shoot-out ${m.home_so}-${m.away_so})` : ''}${m.entered_by ? ' by ' + m.entered_by : ''}` : 'Not scored yet'),
           btn)));
     });
     setKids(box, out);
@@ -932,9 +944,11 @@
   }
   function resetPasteCheck() { PASTE_CHECKED = null; $('pasteSaveBtn').disabled = true; }
 
-  async function saveTournamentScore(m, home, away, hsv, asv, btn) {
+  async function saveTournamentScore(m, home, away, hsv, asv, btn, hsov = '', asov = '') {
     if (!home || !away) { toast('Choose both teams from the list first.', 'err'); return; }
     if ((hsv === '') !== (asv === '')) { toast('Enter both scores (or clear both).', 'err'); return; }
+    if ((hsov === '') !== (asov === '')) { toast('Enter both shoot-out scores (or clear both).', 'err'); return; }
+    if (hsov !== '' && hsov === asov) { toast('A shoot-out needs a winner, so the two shoot-out scores can\'t be the same.', 'err'); return; }
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = 'Saving…';
     try {
@@ -944,6 +958,7 @@
         body: JSON.stringify({
           match_id: m.match_id, stage: m.stage, group_name: m.group_name || '', home_team: home, away_team: away,
           home_score: hsv === '' ? null : parseInt(hsv, 10), away_score: asv === '' ? null : parseInt(asv, 10),
+          home_so: hsov === '' ? null : parseInt(hsov, 10), away_so: asov === '' ? null : parseInt(asov, 10),
           date: m.date || '', venue: m.venue || '',
         }),
       });
@@ -952,7 +967,7 @@
         if (res.status === 401) { logout(); throw new Error('Your session ended — please log in again.'); }
         throw new Error(data.detail || 'Could not save.');
       }
-      toast(`Saved: ${home} ${hsv === '' ? 'vs' : hsv + ' – ' + asv} ${away}`, 'ok');
+      toast(`Saved: ${home} ${hsv === '' ? 'vs' : hsv + ' – ' + asv} ${away}${hsov !== '' ? ` (shoot-out ${hsov}-${asov})` : ''}`, 'ok');
       const y = window.scrollY;
       await loadTournamentFixtures();
       window.scrollTo({ top: y });
