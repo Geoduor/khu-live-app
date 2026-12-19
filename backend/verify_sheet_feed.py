@@ -179,7 +179,12 @@ try:
 
     env = f"{TID}=https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit"
     sf.requests.get = lambda *a, **k: R("https://doc-0s-1c-sheets.googleusercontent.com/x", "No.,Team A,Team B,Score\n4,Ngiya,MMUST,1-1\n")
+    # Move the test tournament into the past for this check, so it doesn't depend on today's date
+    # (on the real Gesoko days the clock is inside 19-20 Dec and the feed would rightly run).
+    t0 = db.get_tournament(TID)
+    db.save_tournament({**t0, "start_date": "2020-01-01", "end_date": "2020-01-02"})
     out = sf.run_once(db, env=env, force=False)
+    db.save_tournament(t0)
     check("outside the tournament days nothing is fetched", out[TID]["last_run"] is None and g(4)["home_score"] is None)
     check("on the day it runs", sf.in_window({"start_date": "2026-12-19", "end_date": "2026-12-20"}, datetime(2026, 12, 20, 15, 0, tzinfo=sf.EAT))
           and not sf.in_window({"start_date": "2026-12-19", "end_date": "2026-12-20"}, datetime(2026, 12, 20, 6, 0, tzinfo=sf.EAT))

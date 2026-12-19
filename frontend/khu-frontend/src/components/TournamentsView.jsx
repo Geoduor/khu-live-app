@@ -291,6 +291,7 @@ function TourRow({ m, onOpen, onWatch }) {
   const so = shootout(m);
   const kind = live ? "live" : done ? "ft" : "time";
   const label = live ? <><span className="mr-dot" aria-hidden="true" />LIVE</> : done ? "FT" : timeLabel(m.date) || "TBC";
+  const pool = stageLabel(stageName(m.stage)) || "";
   const spoken = hs != null ? `${m.home_team} ${hs}, ${m.away_team} ${as}${live ? ", live now" : ", full time"}${so ? `, ${soText(so)}` : ""}` : `${m.home_team} against ${m.away_team}, ${timeLabel(m.date) || "time to be confirmed"}`;
   const side = (team, score) => (
     <div className={`mr-t${done && w ? (w === team ? " w" : " l") : ""}`}>
@@ -300,7 +301,7 @@ function TourRow({ m, onOpen, onWatch }) {
     </div>
   );
   return (
-    <div className={`mr-row mr-${kind} mr-tap`} role="button" tabIndex={0} aria-label={`${spoken}${m.venue ? `, at ${m.venue}` : ""}. Open game`}
+    <div className={`mr-row mr-${kind} mr-tap`} role="button" tabIndex={0} aria-label={`${pool ? `${pool}: ` : ""}${spoken}${m.venue ? `, at ${m.venue}` : ""}. Open game`}
       onClick={() => onOpen(m)}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onOpen(m); } }}>
       <div className={`mr-st mr-st-${kind}`}>{label}</div>
@@ -308,7 +309,12 @@ function TourRow({ m, onOpen, onWatch }) {
         {side(m.home_team, hs)}
         {side(m.away_team, as)}
         {so && <span className="tn-so">{soText(so)}</span>}
-        {m.venue && <span className="tn-ground" aria-hidden="true"><PinIcon size={11} />{m.venue}</span>}
+        {(pool || m.venue) && (
+          <span className="tn-ground" aria-hidden="true">
+            {pool && <span className="tn-pool">{pool}</span>}
+            {m.venue && <><PinIcon size={11} />{m.venue}</>}
+          </span>
+        )}
         {m.highlight && onWatch && (
           <button type="button" className="tn-hl" onClick={(e) => { e.stopPropagation(); onWatch(m); }} aria-label={`Watch highlights: ${m.home_team} v ${m.away_team}`}>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
@@ -320,37 +326,29 @@ function TourRow({ m, onOpen, onWatch }) {
   );
 }
 
-/** Games grouped by day, then by pool or round. */
+/** Games by day, in time order (games at the same time keep their game number order); each row names its pool or round. */
 function TourRows({ games, onOpen, onWatch }) {
+  const num = (m) => { const n = /-m(\d+)$/.exec(m.match_id || ""); return n ? +n[1] : 1e9; };
   const days = [];
-  games.forEach((m) => {
+  games.slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || num(a) - num(b)).forEach((m) => {
     const k = dayKey(m.date);
     let d = days.find((x) => x.k === k);
-    if (!d) { d = { k, date: m.date, groups: [] }; days.push(d); }
-    const name = stageLabel(stageName(m.stage)) || "Games";
-    let g = d.groups.find((x) => x.name === name);
-    if (!g) { g = { name, games: [] }; d.groups.push(g); }
-    g.games.push(m);
+    if (!d) { d = { k, date: m.date, games: [] }; days.push(d); }
+    d.games.push(m);
   });
   return (
     <div className="mr">
-      {days.map((d) => {
-        const all = d.groups.flatMap((g) => g.games);
-        return (
-          <section key={d.k || "tbc"} className="mr-dayblock" aria-label={dayLabel(d.date)}>
-            <div className="mr-day">
-              <h3>{d.k === todayKey() ? `Today, ${dayLabel(d.date, { day: "numeric", month: "short" })}` : dayLabel(d.date)}</h3>
-              <small>{all.filter(hasScore).length} of {all.length} played</small>
-            </div>
-            {d.groups.map((g) => (
-              <div key={g.name} className="mr-lg">
-                <div className="mr-lgh"><span className="mr-lname">{g.name}</span></div>
-                {g.games.map((m) => <TourRow key={m.match_id} m={m} onOpen={onOpen} onWatch={onWatch} />)}
-              </div>
-            ))}
-          </section>
-        );
-      })}
+      {days.map((d) => (
+        <section key={d.k || "tbc"} className="mr-dayblock" aria-label={dayLabel(d.date)}>
+          <div className="mr-day">
+            <h3>{d.k === todayKey() ? `Today, ${dayLabel(d.date, { day: "numeric", month: "short" })}` : dayLabel(d.date)}</h3>
+            <small>{d.games.filter(hasScore).length} of {d.games.length} played</small>
+          </div>
+          <div className="mr-lg">
+            {d.games.map((m) => <TourRow key={m.match_id} m={m} onOpen={onOpen} onWatch={onWatch} />)}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
