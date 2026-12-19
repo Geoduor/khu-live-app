@@ -42,6 +42,10 @@ def normalize_team(name: str):
 
 _SCORE_LINE = re.compile(r"^(?P<h>.+?)\s+(?P<hs>\d{1,2})\s*(?:-|–|—|:|x)\s*(?P<as>\d{1,2})\s+(?P<a>.+?)$", re.I)
 _TAG = re.compile(r"[\(\[]\s*([A-Za-z]+)\s*[\)\]]\s*$")
+# A shoot-out at the end of a line: "(4-3)", "(SO 4-3)", "SO 4-3", "4-3 pens", "(p 4-3)".
+_SO_TAIL = re.compile(r"\s*(?:[\(\[]\s*(?:so|p|ps|pens?|shoot-?out)?\s*:?\s*(?P<a>\d{1,2})\s*[-–—:x]\s*(?P<b>\d{1,2})\s*(?:so|p|ps|pens?)?\s*[\)\]]"
+                      r"|(?:so|ps|pens?|shoot-?out)\s*:?\s*(?P<c>\d{1,2})\s*[-–—:x]\s*(?P<d>\d{1,2})"
+                      r"|(?P<e>\d{1,2})\s*[-–—:x]\s*(?P<f>\d{1,2})\s*(?:so|ps|pens?|on penalties))\s*$", re.I)
 _HEADER = re.compile(r"^\W*(men|women|ladies|boys|girls)\b\W*(?:pool\s*[abc])?\W*$", re.I)
 
 
@@ -59,17 +63,36 @@ def parse_pasted(text: str, default_gender: str = None):
             section = GENDERS[hm.group(1).lower()]
             continue
         gender = section
-        tag = _TAG.search(line)
-        if tag and tag.group(1).lower() in GENDERS:
-            gender = GENDERS[tag.group(1).lower()]
-            line = line[:tag.start()].strip()
+        so = None
+        for _ in range(2):   # "(4-3) (Men)" or "(Men) (4-3)"
+            tag = _TAG.search(line)
+            if tag and tag.group(1).lower() in GENDERS:
+                gender = GENDERS[tag.group(1).lower()]
+                line = line[:tag.start()].strip()
+            st = _SO_TAIL.search(line) if so is None else None
+            if st and _SCORE_LINE.match(line[:st.start()].strip()):
+                g = [x for x in st.groups() if x is not None]
+                so = (int(g[0]), int(g[1]))
+                line = line[:st.start()].strip()
         m = _SCORE_LINE.match(line)
         if not m:
             problems.append({"line": raw.strip()[:80], "status": "unreadable", "why": "Use the form  Kenya 3-1 Poland"})
             continue
         rows.append({"home": m.group("h").strip(), "away": m.group("a").strip(), "home_score": int(m.group("hs")),
-                     "away_score": int(m.group("as")), "gender": gender, "line": raw.strip()[:80]})
+                     "away_score": int(m.group("as")), "gender": gender, "line": raw.strip()[:80],
+                     **({"home_so": so[0], "away_so": so[1]} if so else {})})
     return rows, problems
+
+
+def _team(name: str, teams: list):
+    """A pasted name -> a team of this tournament: a country code or long name ('RSA', 'IR Iran'),
+    or a club as the tournament spells it, give or take case, 'HC' and small spelling slips ('Heha',
+    'BMF HC'). None if it isn't clearly one of them."""
+    canon = normalize_team(name)
+    if canon:
+        return canon
+    from sheet_feed import resolve   # same club-name rules as the organisers' sheet
+    return resolve(name, [t for t in teams if t])
 
 
 def _prefix(m: dict) -> str:
@@ -82,13 +105,14 @@ def plan_updates(rows: list, matches: list, source: str = "paste"):
     report items: {line, status: apply|same|conflict|unknown_team|no_game|ambiguous|bad_score, why}
     updates: full match dicts ready for db.save_tournament_match (before entered_by is set)."""
     report, updates, seen = [], [], set()
+    teams = sorted({t for m in matches for t in (m.get("home_team"), m.get("away_team")) if t})
     for r in rows:
         label = r.get("line") or f"{r.get('home')} {r.get('home_score')}-{r.get('away_score')} {r.get('away')}"
         item = {"line": label}
         hs, aws = r.get("home_score"), r.get("away_score")
         if not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 99 for x in (hs, aws)):
             report.append({**item, "status": "bad_score", "why": "Scores must be whole numbers 0-99."}); continue
-        h, a = normalize_team(r.get("home")), normalize_team(r.get("away"))
+        h, a = _team(r.get("home"), teams), _team(r.get("away"), teams)
         if not h or not a or h == a:
             who = str((r.get("home") if not h else r.get("away")) or "")[:40]
             report.append({**item, "status": "unknown_team", "why": f"'{who}' isn't a team in this tournament." if (not h or not a) else "Both teams are the same."}); continue
@@ -104,10 +128,25 @@ def plan_updates(rows: list, matches: list, source: str = "paste"):
             report.append({**item, "status": "same", "why": "Listed twice."}); continue
         seen.add(m["match_id"])
         # orient the score to OUR home/away order
-        new_h, new_a = (hs, aws) if m["home_team"] == h else (aws, hs)
+        flip = m["home_team"] != h
+        new_h, new_a = (aws, hs) if flip else (hs, aws)
+        so = None
+        if r.get("home_so") is not None or r.get("away_so") is not None:
+            hso, aso = r.get("home_so"), r.get("away_so")
+            if not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 99 for x in (hso, aso)) or hso == aso:
+                report.append({**item, "status": "bad_score", "why": "A shoot-out needs two different whole numbers 0-99."}); continue
+            if hs != aws:
+                report.append({**item, "status": "bad_score", "why": "A shoot-out only goes with a level score."}); continue
+            so = {"home_so": aso, "away_so": hso} if flip else {"home_so": hso, "away_so": aso}
         cur = (m.get("home_score"), m.get("away_score"))
         if cur[0] is not None:
-            if cur == (new_h, new_a):
+            if cur == (new_h, new_a) and so and (m.get("home_so"), m.get("away_so")) != (so["home_so"], so["away_so"]):
+                if m.get("home_so") is None:
+                    updates.append({**m, **so})
+                    report.append({**item, "status": "apply", "why": f"{m['stage']} — shoot-out added"})
+                else:
+                    report.append({**item, "status": "conflict", "why": f"Shoot-out already {m['home_so']}-{m['away_so']}. Correct it game by game."})
+            elif cur == (new_h, new_a):
                 report.append({**item, "status": "same", "why": "Already recorded."})
             elif source == "feed" and (m.get("entered_by") or "") == "fih-feed":
                 updates.append({**m, "home_score": new_h, "away_score": new_a})
@@ -115,8 +154,8 @@ def plan_updates(rows: list, matches: list, source: str = "paste"):
             else:
                 report.append({**item, "status": "conflict", "why": f"Already {cur[0]}-{cur[1]} ({m.get('entered_by') or 'manual'}). Correct it in the Cups editor."})
             continue
-        updates.append({**m, "home_score": new_h, "away_score": new_a})
-        report.append({**item, "status": "apply", "why": f"{m['stage']} · {m.get('date') or 'no time'}"})
+        updates.append({**m, "home_score": new_h, "away_score": new_a, **(so or {})})
+        report.append({**item, "status": "apply", "why": f"{m['stage']} · {m.get('date') or 'no time'}" + (" · with shoot-out" if so else "")})
     return report, updates
 
 

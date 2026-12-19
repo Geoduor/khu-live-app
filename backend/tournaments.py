@@ -44,6 +44,14 @@ def validate_match(m: dict) -> str:
     for sc in (hs, aws):
         if sc is not None and (not isinstance(sc, int) or sc < 0 or sc > 99):
             return "Scores must be whole numbers between 0 and 99."
+    hso, aso = m.get("home_so"), m.get("away_so")
+    if (hso is None) != (aso is None):
+        return "Enter both shoot-out scores, or leave both empty."
+    if hso is not None:
+        if hs is None or hs != aws:
+            return "A shoot-out only goes with a level score."
+        if hso == aso:
+            return "A shoot-out needs a winner, so its two scores can't be the same."
     if m.get("date") and not parse_date(m["date"]):
         return "Date must look like 2026-10-10 or 2026-10-10 14:30."
     return ""

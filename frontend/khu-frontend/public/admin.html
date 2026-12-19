@@ -463,6 +463,10 @@
       <div><label>Away score</label><input id="tmAwayScore" type="number" min="0" placeholder="blank = upcoming" /></div>
     </div>
     <div class="row">
+      <div><label>Home shoot-out</label><input id="tmHomeSo" type="number" min="0" placeholder="only if level" /></div>
+      <div><label>Away shoot-out</label><input id="tmAwaySo" type="number" min="0" placeholder="only if level" /></div>
+    </div>
+    <div class="row">
       <div><label>Date</label><input id="tmDate" type="date" /></div>
       <div><label>Time</label><input id="tmTime" type="time" /></div>
     </div>
@@ -1546,6 +1550,7 @@
     const msg = $('tmMsg');
     if (!currentTournamentId) { showMsg(msg, 'Pick a tournament first.', true); return; }
     const hs = $('tmHomeScore').value, as = $('tmAwayScore').value;
+    const hso = $('tmHomeSo').value, aso = $('tmAwaySo').value;
     const date = $('tmDate').value, time = $('tmTime').value || '00:00';
     try {
       const res = await fetch(`${apiBase()}/api/admin/tournaments/${encodeURIComponent(currentTournamentId)}/matches/save`, {
@@ -1554,13 +1559,14 @@
           stage: $('tmStage').value.trim(), group_name: $('tmGroup').value.trim(),
           home_team: $('tmHome').value.trim(), away_team: $('tmAway').value.trim(),
           home_score: hs === '' ? null : parseInt(hs, 10), away_score: as === '' ? null : parseInt(as, 10),
+          home_so: hso === '' ? null : parseInt(hso, 10), away_so: aso === '' ? null : parseInt(aso, 10),
           date: date ? date + ' ' + time : '', venue: $('tmVenue').value.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Check the fields and try again.');
       showMsg(msg, 'Match saved.', false);
-      ['tmHome','tmAway','tmHomeScore','tmAwayScore'].forEach((id) => { $(id).value = ''; });
+      ['tmHome','tmAway','tmHomeScore','tmAwayScore','tmHomeSo','tmAwaySo'].forEach((id) => { $(id).value = ''; });
       await loadTournamentMatches();
       loadTournaments();
     } catch (e) { showMsg(msg, e.message, true); }

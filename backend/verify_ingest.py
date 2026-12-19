@@ -126,5 +126,40 @@ row = next((m for m in pub["matches"] if m["match_id"] == "so-test"), {})
 check("shoot-out: in the public tournament payload", (row.get("home_so"), row.get("away_so")) == (1, 3))
 db.delete_tournament_match("so-test")
 
+# --- club tournaments (Gesoko): paste by club name, and shoot-outs from the paste box and the score editor
+CT = "club-cup-test"
+db.save_tournament({"id": CT, "name": "Club Cup", "start_date": "2026-12-19", "end_date": "2026-12-20", "venue": "Kisumu Simba", "description": "", "status": "upcoming"})
+def club(no, home, away, stage="Men – QF", hs=None, as_=None, by="Fixtures sheet"):
+    db.save_tournament_match({"match_id": f"cc-m{no}", "tournament_id": CT, "stage": stage, "group_name": "", "home_team": home, "away_team": away,
+                              "home_score": hs, "away_score": as_, "date": "2026-12-20 11:40", "venue": "Kisumu Simba", "entered_by": by})
+club(81, "BMF", "HEHA"); club(82, "AU", "Fishers", hs=1, as_=1, by="sheet-feed"); club(83, "Chai-Na", "Maseno"); club(84, "K-KAS", "Gorilla")
+cg = lambda: {m["match_id"]: m for m in db.load_tournament_matches(CT)}
+CURL = f"/api/admin/tournaments/{CT}/paste-results"
+main._rate_hits.clear()   # the rate-limit check above used up this minute's pastes
+db.create_agent("scorer2", "a-long-password-2", "Scorer Two")   # the first test agent was switched off above
+AH = {"x-agent-token": db.create_agent_session("scorer2")}
+r = c.post(CURL, headers=AH, json={"text": "BMF HC 2-2 Heha (4-3)\nFishers 1-1 AU (SO 5-4)\nChai-Na 3-1 Maseno\nK-KAS 1-1 Gorilla (2-2)", "apply": True})
+g = cg()
+check("paste: club names match the tournament's own teams ('BMF HC', 'Heha')", r.status_code == 200 and g["cc-m81"]["home_score"] == 2)
+check("paste: shoot-out saved with a level score, in our home/away order", (g["cc-m81"]["home_so"], g["cc-m81"]["away_so"]) == (4, 3))
+check("paste: shoot-out added to a level game the sheet already scored, turned to our order", (g["cc-m82"]["home_score"], g["cc-m82"]["home_so"], g["cc-m82"]["away_so"]) == (1, 4, 5))
+check("paste: a plain club result still saves", (g["cc-m83"]["home_score"], g["cc-m83"]["away_score"]) == (3, 1))
+check("paste: a level shoot-out is refused", g["cc-m84"]["home_score"] is None and any("winner" in (x.get("why") or "") or "different" in (x.get("why") or "") for x in r.json()["report"]))
+check("paste: an unknown club is still refused", ti.plan_updates(ti.parse_pasted("Atlantis 1-0 BMF")[0], list(cg().values()))[0][0]["status"] == "unknown_team")
+SURL = f"/api/admin/tournaments/{CT}/matches/save"
+body = {"match_id": "cc-m84", "stage": "Men – QF", "home_team": "K-KAS", "away_team": "Gorilla", "home_score": 0, "away_score": 0, "home_so": 3, "away_so": 4}
+r = c.post(SURL, headers=AH, json=body)
+check("score editor (agent): level game saved with its shoot-out", r.status_code == 200 and (cg()["cc-m84"]["home_so"], cg()["cc-m84"]["away_so"]) == (3, 4))
+r = c.post(SURL, headers=AH, json={**body, "home_score": 2, "away_score": 1})
+check("score editor: shoot-out with a winner in normal time is refused", r.status_code == 400 and "level" in r.json()["detail"])
+r = c.post(SURL, headers=AH, json={**body, "home_so": 3, "away_so": 3})
+check("score editor: a level shoot-out is refused", r.status_code == 400)
+r = c.post(SURL, headers=AH, json={**body, "away_so": None})
+check("score editor: only one shoot-out number is refused", r.status_code == 400)
+r = c.post(SURL, headers=H, json={**body, "home_so": 5, "away_so": 4})
+check("score editor (admin): shoot-out corrected", r.status_code == 200 and (cg()["cc-m84"]["home_so"], cg()["cc-m84"]["away_so"]) == (5, 4))
+pub = {m["match_id"]: m for m in c.get(f"/api/tournaments/{CT}").json()["matches"]}
+check("shoot-out shows in the public payload for the club game", (pub["cc-m84"].get("home_so"), pub["cc-m84"].get("away_so")) == (5, 4))
+
 print("\nRESULT:", "all checks passed" if not fails else f"{len(fails)} FAILURE(S): {fails}")
 sys.exit(1 if fails else 0)

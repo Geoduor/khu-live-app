@@ -4543,6 +4543,9 @@ class TournamentMatchInput(BaseModel):
     away_team: str = Field(max_length=120)
     home_score: Optional[int] = Field(default=None, ge=0, le=99)
     away_score: Optional[int] = Field(default=None, ge=0, le=99)
+    # Shoot-out goals, only kept for a level game (the database drops them otherwise).
+    home_so: Optional[int] = Field(default=None, ge=0, le=99)
+    away_so: Optional[int] = Field(default=None, ge=0, le=99)
     date: str = Field(default="", max_length=32)
     venue: str = Field(default="", max_length=150)
 
