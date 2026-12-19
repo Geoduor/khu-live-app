@@ -2054,4 +2054,6 @@ span.mh-team{ cursor:default; }
 .tn-so{ display:block; margin-top:2px; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
 .tn-ground{ display:flex; align-items:center; gap:4px; margin-top:3px; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
 .tn-ground .ic{ flex:none; }
+.tn-pool{ flex:none; padding:1px 7px; border-radius:999px; background:var(--surface); border:1px solid var(--border); color:var(--muted); font-weight:700; }
+.tn-pool + .ic{ margin-left:4px; }
 .ms-so{ margin:0; padding:0 16px 8px; text-align:center; font-size:var(--fs-sm); font-weight:700; }

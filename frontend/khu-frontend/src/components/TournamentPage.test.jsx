@@ -201,8 +201,27 @@ describe("tournament page", () => {
     const boys = screen.getByRole("button", { name: /AU against Fishers.*, at Kisumu Boys/ });
     expect(within(boys).getByText("Kisumu Boys")).toBeTruthy();
     const none = screen.getByRole("button", { name: /The Boys against Ndume za Nyani/ });
-    expect(none.querySelector(".tn-ground")).toBeNull();
+    expect(within(none).queryByText(/Kisumu/)).toBeNull();
+    expect(within(none).getByText("Pool C")).toBeTruthy();
     fireEvent.click(boys);
     expect(await screen.findByText(/· Kisumu Boys$/)).toBeTruthy();
+  });
+
+  it("lists a day's games in time order across pools, each row naming its pool", async () => {
+    vi.setSystemTime(new Date(2026, 11, 19, 7, 0));
+    detail = {
+      ...SATURDAY, live_count: 0,
+      matches: [
+        { ...game("t-m3", "2026-12-19 09:30", "Men", "Pool A", "UOE", "BMF"), match_id: "t-m3" },
+        { ...game("t-m2", "2026-12-19 09:00", "Men", "Pool D", "K-KAS", "Gorilla"), match_id: "t-m2" },
+        { ...game("t-m1", "2026-12-19 09:00", "Men", "Pool C", "AU", "Siaya Wazee"), match_id: "t-m1" },
+        { ...game("t-m4", "2026-12-19 10:00", "Men", "Pool C", "HEHA", "Fishers"), match_id: "t-m4" },
+      ],
+    };
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
+    await screen.findByRole("button", { name: /AU against Siaya Wazee/ });
+    const order = screen.getAllByRole("button", { name: /Open game$/ }).map((b) => b.getAttribute("aria-label").split(":")[0]);
+    expect(order).toEqual(["Pool C", "Pool D", "Pool A", "Pool C"]);
+    expect(screen.getAllByRole("button", { name: /Open game$/ })[0].getAttribute("aria-label")).toMatch(/AU against Siaya Wazee/);
   });
 });
