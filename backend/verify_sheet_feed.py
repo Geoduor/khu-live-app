@@ -211,6 +211,48 @@ check("run answers with the admin token", c.post("/api/admin/sheet-feed/run", he
 check("sheet feed is on the scheduler every minute", any(j.id == "sheet_feed" for j in main.scheduler.get_jobs()))
 
 print()
+
+print("Goal scorers")
+SC = "sc-test-2026"
+db.save_tournament({"id": SC, "name": "Scorers test", "start_date": "2026-12-19", "end_date": "2026-12-20", "venue": "Kisumu"})
+for no, st, h, a in [(1, "Men – Pool C", "AU", "Siaya Wazee"), (2, "Men – Pool D", "K-KAS", "Gorilla"), (3, "Men – Pool C", "Fishers", "The Boys"),
+                     (4, "Women – Pool B", "Meximed", "Ng'iya"), (5, "Men – Pool C", "HEHA", "Fishers")]:
+    db.save_tournament_match({"match_id": f"sc-2026-m{no:02d}", "tournament_id": SC, "stage": st, "group_name": "",
+                              "home_team": h, "away_team": a, "home_score": None, "away_score": None,
+                              "date": "2026-12-19 09:00", "venue": "Kisumu Simba", "entered_by": "Fixtures sheet"})
+CSV = ("MATCH,DAY,TIME,PITCH,GENDER,STAGE,CATEGORY,HOME TEAM,,AWAY TEAM,HOME GOALS,AWAY GOALS,HOME SCORERS,AWAY SCORERS,SCORER CHECK\n"
+       "1,Day 1,9:00,Kisumu Simba,MEN,POOL,MEN C,AU,VS,Siaya Wazee,2,0,\"Orlando,Willis\",,OK\n"
+       "2,Day 1,9:00,Kisumu Boys,MEN,POOL,MEN D,K-KAS,VS,Gorilla,3,0,\"Nagide,Billy\",,OK\n"
+       "3,Day 1,9:15,Kisumu Simba,MEN,POOL,MEN C,The Boys,VS,Fishers,0,3,,\"W.O, W.O ,W.O\",OK\n"
+       "4,Day 1,9:45,Kisumu Boys,LADIES,POOL,LADIES B,Meximed,VS,Ngiya,1,0,\"GRACE,Alice\",,OK\n"
+       "5,Day 1,9:30,Kisumu Simba,MEN,POOL,MEN C,Heha,VS,Fishers,0,1,<b>x</b>,Victor,OK\n")
+rows, probs = sf.parse_csv(CSV)
+check("scorer columns read, 'SCORER CHECK' ignored", rows[0]["home_scorers"] == ["Orlando", "Willis"] and rows[0]["away_scorers"] == [])
+check("names trimmed; ALL-CAPS longer names turned into normal case", rows[2]["away_scorers"] == ["W.O", "W.O", "W.O"] and rows[3]["home_scorers"] == ["Grace", "Alice"])
+check("angle brackets stripped from names", rows[4]["home_scorers"] == ["bx/b"])
+stored = {}
+res = sf.sync(rows, db.load_tournament_matches(SC), db.save_tournament_match, save_scorers=lambda mid, ev: stored.__setitem__(mid, ev), scorers_now={})
+check("scores saved as before", (games_sc := {m["match_id"]: m for m in db.load_tournament_matches(SC)})["sc-2026-m01"]["home_score"] == 2)
+check("scorers stored per game, one event per goal", [e["player"] for e in stored["sc-2026-m01"]] == ["Orlando", "Willis"])
+check("fewer names than goals is fine (K-KAS 3, two named)", len(stored["sc-2026-m02"]) == 2)
+check("sheet order flipped to ours: Fishers' goals are KHU Live's home side", all(e["team"] == "home" for e in stored["sc-2026-m03"]) and len(stored["sc-2026-m03"]) == 3)
+check("more names than goals: left out and reported", "sc-2026-m04" not in stored and any("more scorers named than goals" in p for p in res["problems"]))
+for mid, ev in stored.items():
+    db.save_sheet_scorers(mid, ev)
+check("saved and loaded back from the database", db.load_sheet_scorers(SC)["sc-2026-m01"][0]["player"] == "Orlando")
+calls = []
+sf.sync(rows, db.load_tournament_matches(SC), db.save_tournament_match, save_scorers=lambda mid, ev: calls.append(mid), scorers_now=db.load_sheet_scorers(SC))
+check("unchanged scorers aren't written again", calls == [])
+db.link_match_detail("sc-2026-m05", "sr:sport_event:12345")
+db.save_sheet_scorers("sc-2026-m05", [{"team": "away", "kind": "goal", "player": "Victor", "time": ""}])
+check("a game linked to FIH's match centre is never overwritten", "sc-2026-m05" not in db.load_sheet_scorers(SC))
+d = c.get(f"/api/tournaments/{SC}").json()
+top = d.get("top_scorers") or []
+check("top scorers in the tournament page: W.O first with 3", top and top[0] == {"player": "W.O", "team": "Fishers", "division": "Men", "goals": 3})
+check("top scorers keep team and division", any(r["player"] == "Nagide" and r["team"] == "K-KAS" and r["division"] == "Men" for r in top))
+m1 = c.get(f"/api/tournaments/{SC}/match/sc-2026-m01").json()["details"]
+check("the game sheet gets the scorers, marked as from the sheet", m1["source"] == "sheet" and len(m1["events"]) == 2)
+
 if fails:
     print(f"FAILED {len(fails)}:", *fails, sep="\n  ")
     sys.exit(1)

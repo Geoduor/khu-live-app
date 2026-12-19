@@ -4584,6 +4584,12 @@ def get_tournament_detail(tournament_id: str):
         if lv:
             m["live"] = lv; live_n += 1
     detail["live_count"] = live_n
+    # Goal scorers named in the organisers' sheet (where the tournament reads one).
+    try:
+        detail["top_scorers"] = tn.top_scorers(detail["matches"], db.load_sheet_scorers(tournament_id))
+    except Exception as e:  # never let scorers break the tournament page
+        logger.warning("Top scorers failed: %s", type(e).__name__)
+        detail["top_scorers"] = []
     hl = {h["match_id"]: h for h in db.load_highlights(tournament_id)}
     for m in detail["matches"]:
         h = hl.get(m["match_id"])

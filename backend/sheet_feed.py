@@ -94,7 +94,7 @@ def _h(s) -> str:
 
 def _find_columns(header: list):
     """Header cells -> column numbers, or None if this isn't the header row."""
-    cols = {"no": None, "a": None, "b": None, "cat": None, "score": [], "so": []}
+    cols = {"no": None, "a": None, "b": None, "cat": None, "score": [], "so": [], "scorers": []}
     for i, cell in enumerate(header):
         h = _h(cell)
         if not h:
@@ -107,6 +107,8 @@ def _find_columns(header: list):
             cols["b"] = i
         elif cols["cat"] is None and re.fullmatch(r"(category|division|competition|pool|group)", h):
             cols["cat"] = i
+        elif re.fullmatch(r"(home|away|team a|team b|team 1|team 2|a|b)? ?(goal ?)?scorers?", h):
+            cols["scorers"].append(i)
         elif re.search(r"\b(so|shoot ?out|shootout|pens?|penalt(y|ies)|strokes?)\b", h):
             cols["so"].append(i)
         elif re.search(r"\b(score|goals?|result|res|ft|full time)\b", h):
@@ -137,6 +139,16 @@ def _int(v):
     return None
 
 
+def _names(cell) -> list:
+    """'Mary W, Mary W, Jane K' -> one name per goal. Untrusted text: plain names only, capped."""
+    out = []
+    for n in str(cell or "")[:600].split(","):
+        n = re.sub(r"[\x00-\x1f<>]", "", n).strip()[:40]
+        if n:
+            out.append(n.title() if n.isupper() and len(n) > 3 else n)
+    return out[:20]
+
+
 def parse_csv(text: str) -> tuple:
     """CSV text -> (rows, problems). A row: {no, a, b, cat, home_score, away_score, home_so, away_so}."""
     reader = list(csv.reader(io.StringIO(text)))[:MAX_ROWS]
@@ -152,6 +164,7 @@ def parse_csv(text: str) -> tuple:
     one = cols["score"][0] if len(cols["score"]) == 1 else None
     so2 = _side(header, cols["so"]) if len(cols["so"]) == 2 else (None, None)
     so1 = cols["so"][0] if len(cols["so"]) == 1 else None
+    sc2 = _side(header, cols["scorers"]) if len(cols["scorers"]) == 2 else (None, None)
     rows, problems = [], []
     if not cols["score"]:
         problems.append("No score column yet (add 'Score A' and 'Score B', or one 'Score' column like 2-1).")
@@ -186,7 +199,9 @@ def parse_csv(text: str) -> tuple:
             if m:
                 hso, aso = int(m.group(1)), int(m.group(2))
         rows.append({"no": no, "a": a, "b": b, "cat": get(cols["cat"]), "home_score": hs, "away_score": as_,
-                     "home_so": hso, "away_so": aso})
+                     "home_so": hso, "away_so": aso,
+                     "home_scorers": _names(r[sc2[0]] if sc2[0] is not None and sc2[0] < len(r) else ""),
+                     "away_scorers": _names(r[sc2[1]] if sc2[1] is not None and sc2[1] < len(r) else "")})
     return rows, problems[:20]
 
 
@@ -241,8 +256,10 @@ def _cat_division(cat: str) -> str:
 
 # ---------------------------------------------------------------- applying
 
-def sync(rows: list, matches: list, save) -> dict:
-    """Apply parsed sheet rows to one tournament's games. Returns counts and problems."""
+def sync(rows: list, matches: list, save, save_scorers=None, scorers_now=None) -> dict:
+    """Apply parsed sheet rows to one tournament's games. Returns counts and problems.
+    save_scorers(match_id, events) stores the goal scorers the sheet names; scorers_now is
+    {match_id: events} already stored, so unchanged games aren't written again."""
     by_no = {}
     for m in matches:
         k = re.search(r"-m0*(\d{1,3})$", m["match_id"])
@@ -254,7 +271,7 @@ def sync(rows: list, matches: list, save) -> dict:
         for t in (m["home_team"], m["away_team"]):
             if t and not is_slot(t):
                 teams_by_div.setdefault(d, set()).add(t)
-    saved = filled = 0
+    saved = filled = scorers = 0
     problems = []
     done = set()
     for r in rows:
@@ -323,7 +340,20 @@ def sync(rows: list, matches: list, save) -> dict:
                 saved += 1
             save(upd)
             game.update(upd)
-    return {"saved": saved, "teams_filled": filled, "seen": len(rows), "problems": problems[:20]}
+        # Goal scorers, one name per goal, only while they fit the score KHU Live shows.
+        if save_scorers and game.get("home_score") is not None:
+            hn, an = (r.get("home_scorers") or []), (r.get("away_scorers") or [])
+            if not sheet_order:
+                hn, an = an, hn
+            if len(hn) <= game["home_score"] and len(an) <= game["away_score"]:
+                events = [{"team": "home", "kind": "goal", "player": n, "time": ""} for n in hn] + \
+                         [{"team": "away", "kind": "goal", "player": n, "time": ""} for n in an]
+                if events != (scorers_now or {}).get(game["match_id"], []):
+                    save_scorers(game["match_id"], events)
+                    scorers += 1
+            elif hn or an:
+                problems.append(f"Game {r['no'] or ''} {game['home_team']} v {game['away_team']}: more scorers named than goals; scorers left out.")
+    return {"saved": saved, "teams_filled": filled, "seen": len(rows), "scorers": scorers, "problems": problems[:20]}
 
 
 def fetch(url: str) -> str:
@@ -373,7 +403,8 @@ def run_once(db, force=False, env=None):
             out[tid] = st
             continue
         rows, problems = parse_csv(text)
-        res = sync(rows, db.load_tournament_matches(tid), db.save_tournament_match)
+        res = sync(rows, db.load_tournament_matches(tid), db.save_tournament_match,
+                   save_scorers=db.save_sheet_scorers, scorers_now=db.load_sheet_scorers(tid))
         st.update(res, problems=(problems + res["problems"])[:20], last_ok=st["last_run"], last_error="")
         if res["saved"] or res["teams_filled"]:
             log.info("Sheet feed %s: saved %s score(s), filled %s knockout game(s)", tid, res["saved"], res["teams_filled"])

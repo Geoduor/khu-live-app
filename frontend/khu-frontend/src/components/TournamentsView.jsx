@@ -461,10 +461,40 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
           </div>
         )}
         <div className="ms-foot">
-          <span>{det ? "Match data: FIH match centre" : "Score entered by KHU Live"}</span>
+          <span>{det?.source === "sheet" ? "Goal scorers: organisers' sheet" : det ? "Match data: FIH match centre" : "Score entered by KHU Live"}</span>
           {m.highlight && <button type="button" className="cx-hl-link" onClick={() => onWatch(m)}><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>Highlights</button>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Top scorers from the organisers' sheet: rank, player, team, goals (players level on goals share a rank). */
+function ScorersTable({ rows, pick }) {
+  let rank = 0, last = null;
+  const ranked = rows.map((r, i) => { if (r.goals !== last) { rank = i + 1; last = r.goals; } return { ...r, rank }; });
+  const goals = rows.reduce((n, r) => n + r.goals, 0);
+  return (
+    <div className="tn-pools">
+      <section className="cx-pool tn-table tn-scorers" aria-label="Top scorers">
+        <div className="cx-pool-h tn-table-h">
+          <h3>Top scorers</h3>
+          <span className="tn-count">{goals} {goals === 1 ? "goal" : "goals"} with a scorer named</span>
+        </div>
+        <table className="cx-table">
+          <thead><tr><th className="cx-tl">Player</th><th className="cx-tl">Team</th><th className="cx-pts">Goals</th></tr></thead>
+          <tbody>
+            {ranked.map((r) => (
+              <tr key={`${r.player}|${r.team}`} className={pick && r.team === pick ? "cx-row-ke" : ""}>
+                <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.rank}</span><span className="cx-tn">{r.player}</span></span></td>
+                <td className="cx-tl"><span className="cx-tcell"><FlagIf name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
+                <td className="cx-pts">{r.goals}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <p className="tn-key">From the scorers the organisers write in their results sheet. A goal with no scorer named isn't counted.</p>
     </div>
   );
 }
@@ -549,7 +579,7 @@ function PoolTable({ pool, formOf, pick, onShare }) {
 function TournamentDetail({ id, onBack, place, onPlace }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [tab, setTabState] = useState(place?.view === "tables" ? "tables" : place?.view === "matches" ? "matches" : "");
+  const [tab, setTabState] = useState(["tables", "matches", "scorers"].includes(place?.view) ? place.view : "");
   const [catSlug, setCatSlug] = useState(place?.cat || ""); // "men" / "women" — kept in the address
   const setTab = (v) => { setTabState(v); onPlace && onPlace({ cat: catSlug || null, view: v }); };
   const setCat = (c) => { const sl = (c || "").toLowerCase(); setCatSlug(sl); onPlace && onPlace({ cat: sl || null, view: tab || null }); };
@@ -657,7 +687,10 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const pools = useMemo(() => (exhibition ? [] : buildPools(active, confDiv, data?.group_tables, mine)), [exhibition, active, confDiv, data, mine]);
   const poolWord = pools.some((p) => /^group/i.test(p.name)) ? "Groups" : pools.some((p) => p.name) ? "Pools" : "Teams";
   // Without games yet, open on the pools; the address can still ask for either.
-  const shownTab = !pools.length ? "matches" : tab || (mine.length ? "matches" : "tables");
+  // Goal scorers named in the organisers' sheet, for this division.
+  const scorers = useMemo(() => (data?.top_scorers || []).filter((r) => !cats.length || r.division === active), [data, cats, active]);
+  const shownTab = tab === "scorers" && scorers.length ? "scorers"
+    : !pools.length ? "matches" : tab === "scorers" ? "matches" : tab || (mine.length ? "matches" : "tables");
 
   const played = data?.totals?.played ?? matches.filter(hasScore).length;
   const total = data?.totals?.matches ?? matches.length;
@@ -744,12 +777,15 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
             </section>
           ) : (
             <>
-              {pools.length > 0 && (
+              {(pools.length > 0 || scorers.length > 0) && (
                 <div className="tv-tabs" role="tablist">
                   <button role="tab" aria-selected={shownTab === "matches"} className={shownTab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>Games</button>
-                  <button role="tab" aria-selected={shownTab === "tables"} className={shownTab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>{poolWord}</button>
+                  {pools.length > 0 && <button role="tab" aria-selected={shownTab === "tables"} className={shownTab === "tables" ? "on" : ""} onClick={() => setTab("tables")}>{poolWord}</button>}
+                  {scorers.length > 0 && <button role="tab" aria-selected={shownTab === "scorers"} className={shownTab === "scorers" ? "on" : ""} onClick={() => setTab("scorers")}>Scorers</button>}
                 </div>
               )}
+
+              {shownTab === "scorers" && <ScorersTable rows={scorers} pick={pick} />}
 
               {shownTab === "matches" && (
                 mine.length === 0 ? (

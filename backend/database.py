@@ -1167,6 +1167,39 @@ def save_match_detail(match_id: str, data: dict, is_final: bool):
     conn.close()
 
 
+def save_sheet_scorers(match_id: str, events: list):
+    """Goal scorers named in the organisers' sheet, stored as the game's details. Never touches a game
+    that is linked to FIH's match centre (those details come from FIH)."""
+    data = json.dumps({"events": events, "source": "sheet"}, ensure_ascii=False)
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO tournament_match_details (match_id, sr_id, data_json, is_final, updated_at)
+        VALUES (?, '', ?, 0, ?)
+        ON CONFLICT(match_id) DO UPDATE SET data_json=excluded.data_json, updated_at=excluded.updated_at
+        WHERE tournament_match_details.sr_id = ''
+    """, (match_id, data, datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def load_sheet_scorers(tournament_id: str) -> dict:
+    """{match_id: events} for one tournament's games whose scorers came from a sheet."""
+    conn = get_connection()
+    rows = conn.execute("""SELECT d.match_id, d.data_json FROM tournament_match_details d
+        JOIN tournament_matches m ON m.match_id = d.match_id
+        WHERE m.tournament_id = ? AND d.sr_id = ''""", (tournament_id,)).fetchall()
+    conn.close()
+    out = {}
+    for r in rows:
+        try:
+            data = json.loads(r["data_json"] or "{}")
+        except ValueError:
+            continue
+        if data.get("source") == "sheet":
+            out[r["match_id"]] = data.get("events") or []
+    return out
+
+
 def load_match_detail_links() -> list:
     conn = get_connection()
     rows = conn.execute("SELECT match_id, sr_id, is_final, updated_at FROM tournament_match_details").fetchall()
