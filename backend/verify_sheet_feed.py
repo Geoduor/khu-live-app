@@ -142,17 +142,36 @@ check("no number, pair played twice: nothing saved, asks for the number", any("g
 check("no game or team is ever created", len(db.load_tournament_matches(TID)) == before)
 
 print("Knockout slots")
-ko = "No.,Category,Team A,Team B,Score A,Score B\n81,Men QF,Basongo,Heha,,\n87,Men SF,Winner QF1,Winner QF2,,\n85,Ladies SF,Gorilla,Kisumu Queens,,\n"
+ko = "No.,Category,Team A,Team B,Score A,Score B\n81,Men QF,Basongo,Heha,,\n87,Men SF,Winner QF1,Winner QF2,,\n85,Ladies SF,Ngiya,Kisumu Queens,,\n"
 res7 = sf.sync(sf.parse_csv(ko)[0], db.load_tournament_matches(TID), db.save_tournament_match)
 check("QF1 slots take the real names from the sheet", (g(81)["home_team"], g(81)["away_team"]) == ("Basongo", "HEHA") and res7["teams_filled"] == 2)
 check("slot left alone while the sheet still has slots", (g(87)["home_team"], g(87)["away_team"]) == ("Winner QF1", "Winner QF2"))
 check("a team not in that competition is not added (Kisumu Queens isn't in this test)", g(85)["away_team"] == "2nd Pool B")
-check("...but the known one is (Gorilla, women)", g(85)["home_team"] == "Gorilla")
+check("...but the known one is (Ng'iya, women's Pool A)", g(85)["home_team"] == "Ng'iya")
 sf.sync(sf.parse_csv("No.,Team A,Team B,Score\n81,Basongo,Heha,2-0\n")[0], db.load_tournament_matches(TID), db.save_tournament_match)
 check("then the QF score lands", (g(81)["home_score"], g(81)["away_score"]) == (2, 0))
 m81 = g(81); m81.update(home_team="Basongo", away_team="AU", entered_by="admin"); db.save_tournament_match(m81)
 sf.sync(sf.parse_csv("No.,Team A,Team B,Score\n81,Basongo,Heha,2-0\n")[0], db.load_tournament_matches(TID), db.save_tournament_match)
 check("an admin's own knockout names are never overwritten", g(81)["away_team"] == "AU")
+
+# A sheet whose rows shift for a moment (pool games under knockout numbers) can't fill knockout slots.
+for no, st, h, a in [(76, "Men – Quarter-final", "1st Pool A", "2nd Pool C"), (77, "Men – Quarter-final", "1st Pool B", "2nd Pool D"),
+                     (82, "Men – Semi-final", "Winner QF1", "Winner QF2")]:
+    db.save_tournament_match({"match_id": f"gesoko-2026-m{no:02d}", "tournament_id": TID, "stage": st, "group_name": "",
+                              "home_team": h, "away_team": a, "home_score": None, "away_score": None,
+                              "date": "2026-12-20 11:00", "venue": "Kisumu Simba", "entered_by": "Fixtures sheet"})
+shift = "No.,Category,Team A,Team B,Score A,Score B\n76,Men QF,BMF HC,Bosongo,,\n77,Men QF,AU,Kisumu Vets,,\n"
+res8 = sf.sync(sf.parse_csv(shift)[0], db.load_tournament_matches(TID), db.save_tournament_match)
+check("two Pool A teams can't fill '1st Pool A v 2nd Pool C': BMF fits 1st Pool A, Basongo isn't Pool C so that slot stays",
+      (g(76)["home_team"], g(76)["away_team"]) == ("BMF", "2nd Pool C"))
+check("teams from the wrong pools are refused and reported", (g(77)["home_team"], g(77)["away_team"]) == ("1st Pool B", "2nd Pool D")
+      and sum("can't be" in p for p in res8["problems"]) == 3)
+check("'1st Pool A' only takes a Pool A team", sf.slot_fits("1st Pool A", "Basongo", g(76), db.load_tournament_matches(TID))
+      and not sf.slot_fits("1st Pool A", "AU", g(76), db.load_tournament_matches(TID)))
+check("'1st Ladies Pool B' reads as women's Pool B", sf.slot_fits("1st Ladies Pool B", "Tunza KE", g(85), db.load_tournament_matches(TID)))
+check("'Winner QF1' only takes a team from the first quarter-final",
+      sf.slot_fits("Winner QF1", "BMF", g(82), db.load_tournament_matches(TID))
+      and not sf.slot_fits("Winner QF1", "Chai-Na", g(82), db.load_tournament_matches(TID)))
 
 print("Fetching and running")
 class R:
