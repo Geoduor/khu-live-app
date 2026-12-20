@@ -243,6 +243,35 @@ def _division(stage: str) -> str:
     return st.split(" – ")[0].strip() if " – " in st else ""
 
 
+_POOL_SLOT = re.compile(r"^\d+(?:st|nd|rd|th)\s+(?:(?:ladies|women|men)\s+)?(?:pool|group)\s+([a-z])$", re.I)
+_WIN_SLOT = re.compile(r"^(?:winner|loser|runner[- ]?up)\s+[a-z]*?(qf|sf)\s*(\d+)$", re.I)
+
+
+def _no(m) -> int:
+    k = re.search(r"-m0*(\d{1,3})$", m.get("match_id") or "")
+    return int(k.group(1)) if k else 10**6
+
+
+def slot_fits(slot: str, team: str, game: dict, matches: list) -> bool:
+    """Can `team` really take knockout slot `slot` of `game`? '1st Pool A' takes a team from that
+    division's Pool A; 'Winner QF1' takes a team that played that division's first quarter-final.
+    A sheet whose rows shift for a moment can't put two pool games' teams into a knockout game."""
+    div = _division(game.get("stage"))
+    same_div = [m for m in matches if _division(m.get("stage")) == div]
+    p = _POOL_SLOT.match((slot or "").strip())
+    if p:
+        letter = p.group(1).lower()
+        pool = [m for m in same_div if re.search(rf"\bpool\s+{letter}$", (m.get("group_name") or m.get("stage") or "").strip(), re.I)]
+        return any(team in (m["home_team"], m["away_team"]) for m in pool)
+    w = _WIN_SLOT.match((slot or "").strip())
+    if w:
+        kind = "quarter" if w.group(1).lower() == "qf" else "semi"
+        stage_games = sorted((m for m in same_div if kind in (m.get("stage") or "").lower()), key=_no)
+        n = int(w.group(2))
+        return 1 <= n <= len(stage_games) and team in (stage_games[n - 1]["home_team"], stage_games[n - 1]["away_team"])
+    return True   # another kind of slot ('TBC'): the division check is all we have
+
+
 def _cat_division(cat: str) -> str:
     w = (cat or "").strip().split(" ")[0].lower()
     if w in ("men", "man", "boys", "m"):
@@ -298,6 +327,12 @@ def sync(rows: list, matches: list, save, save_scorers=None, scorers_now=None) -
         # Knockout slots take real names once the sheet shows them.
         if is_slot(gh) or is_slot(ga):
             if game.get("home_score") is None or (game.get("entered_by") or "") == SOURCE:
+                if is_slot(gh) and ra and not slot_fits(gh, ra, game, matches):
+                    problems.append(f"Game {r['no']}: {r['a']} can't be '{gh}'; slot kept.")
+                    ra = None
+                if is_slot(ga) and rb and not slot_fits(ga, rb, game, matches):
+                    problems.append(f"Game {r['no']}: {r['b']} can't be '{ga}'; slot kept.")
+                    rb = None
                 nh = ra if (is_slot(gh) and ra) else gh
                 na = rb if (is_slot(ga) and rb) else ga
                 if (not is_slot(gh) and ra and ra != gh) or (not is_slot(ga) and rb and rb != ga) or nh == na:
