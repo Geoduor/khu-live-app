@@ -139,12 +139,21 @@ def _int(v):
     return None
 
 
+# "W.O", "WO", "W/O", "walkover": a walkover's goals, not a player.
+WALKOVER = re.compile(r"(w\s*[./]?\s*o\.?|walk[\s-]?over)", re.I)
+
+
+def is_walkover(name) -> bool:
+    return bool(WALKOVER.fullmatch(str(name or "").strip()))
+
+
 def _names(cell) -> list:
-    """'Mary W, Mary W, Jane K' -> one name per goal. Untrusted text: plain names only, capped."""
+    """'Mary W, Mary W, Jane K' -> one name per goal. Untrusted text: plain names only, capped.
+    Walkover marks (W.O) are not players, so they are left out."""
     out = []
     for n in str(cell or "")[:600].split(","):
         n = re.sub(r"[\x00-\x1f<>]", "", n).strip()[:40]
-        if n:
+        if n and not is_walkover(n):
             out.append(n.title() if n.isupper() and len(n) > 3 else n)
     return out[:20]
 

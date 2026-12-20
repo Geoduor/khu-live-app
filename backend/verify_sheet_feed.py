@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import database as db
 if not os.environ.get("DATABASE_URL"):
     db.DB_PATH = os.path.join(tempfile.mkdtemp(), "t.db")
-import main, sheet_feed as sf
+import main, sheet_feed as sf, tournaments as tn
 from fastapi.testclient import TestClient
 fails = []
 def check(label, ok):
@@ -242,12 +242,16 @@ for no, st, h, a in [(1, "Men – Pool C", "AU", "Siaya Wazee"), (2, "Men – Po
 CSV = ("MATCH,DAY,TIME,PITCH,GENDER,STAGE,CATEGORY,HOME TEAM,,AWAY TEAM,HOME GOALS,AWAY GOALS,HOME SCORERS,AWAY SCORERS,SCORER CHECK\n"
        "1,Day 1,9:00,Kisumu Simba,MEN,POOL,MEN C,AU,VS,Siaya Wazee,2,0,\"Orlando,Willis\",,OK\n"
        "2,Day 1,9:00,Kisumu Boys,MEN,POOL,MEN D,K-KAS,VS,Gorilla,3,0,\"Nagide,Billy\",,OK\n"
-       "3,Day 1,9:15,Kisumu Simba,MEN,POOL,MEN C,The Boys,VS,Fishers,0,3,,\"W.O, W.O ,W.O\",OK\n"
+       "3,Day 1,9:15,Kisumu Simba,MEN,POOL,MEN C,The Boys,VS,Fishers,0,3,,\"Danskie, Danskie ,Danskie\",OK\n"
        "4,Day 1,9:45,Kisumu Boys,LADIES,POOL,LADIES B,Meximed,VS,Ngiya,1,0,\"GRACE,Alice\",,OK\n"
        "5,Day 1,9:30,Kisumu Simba,MEN,POOL,MEN C,Heha,VS,Fishers,0,1,<b>x</b>,Victor,OK\n")
 rows, probs = sf.parse_csv(CSV)
 check("scorer columns read, 'SCORER CHECK' ignored", rows[0]["home_scorers"] == ["Orlando", "Willis"] and rows[0]["away_scorers"] == [])
-check("names trimmed; ALL-CAPS longer names turned into normal case", rows[2]["away_scorers"] == ["W.O", "W.O", "W.O"] and rows[3]["home_scorers"] == ["Grace", "Alice"])
+check("walkover marks (W.O) are not taken as scorers", sf._names("W.O, W.O ,W.O") == [] and sf._names("Paul, W.O") == ["Paul"])
+check("names trimmed; ALL-CAPS longer names turned into normal case", rows[2]["away_scorers"] == ["Danskie"] * 3 and rows[3]["home_scorers"] == ["Grace", "Alice"])
+check("every walkover spelling is caught, real names kept",
+      all(sf.is_walkover(x) for x in ["W.O", "w.o.", "WO", "W/O", "W. O", "Walkover", "walk-over"])
+      and not any(sf.is_walkover(x) for x in ["Wole", "Owino", "Willis", "W.Otieno"]))
 check("angle brackets stripped from names", rows[4]["home_scorers"] == ["bx/b"])
 stored = {}
 res = sf.sync(rows, db.load_tournament_matches(SC), db.save_tournament_match, save_scorers=lambda mid, ev: stored.__setitem__(mid, ev), scorers_now={})
@@ -267,7 +271,10 @@ db.save_sheet_scorers("sc-2026-m05", [{"team": "away", "kind": "goal", "player":
 check("a game linked to FIH's match centre is never overwritten", "sc-2026-m05" not in db.load_sheet_scorers(SC))
 d = c.get(f"/api/tournaments/{SC}").json()
 top = d.get("top_scorers") or []
-check("top scorers in the tournament page: W.O first with 3", top and top[0] == {"player": "W.O", "team": "Fishers", "division": "Men", "goals": 3})
+check("top scorers in the tournament page leave walkovers out", top and not any(r["player"].upper().startswith("W.O") for r in top))
+check("top scorers skip walkover marks already stored",
+      tn.top_scorers([{"match_id": "x", "stage": "Men – Pool C", "home_team": "A", "away_team": "B"}],
+                     {"x": [{"team": "home", "kind": "goal", "player": "W.O", "time": ""}] * 3}) == [])
 check("top scorers keep team and division", any(r["player"] == "Nagide" and r["team"] == "K-KAS" and r["division"] == "Men" for r in top))
 m1 = c.get(f"/api/tournaments/{SC}/match/sc-2026-m01").json()["details"]
 check("the game sheet gets the scorers, marked as from the sheet", m1["source"] == "sheet" and len(m1["events"]) == 2)
