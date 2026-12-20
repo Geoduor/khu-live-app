@@ -169,6 +169,9 @@ def build_tournament_detail(tournament: dict, matches: list) -> dict:
     }
 
 
+_WALKOVER = re.compile(r"(w\s*[./]?\s*o\.?|walk[\s-]?over)", re.I)
+
+
 def top_scorers(matches: list, scorers: dict) -> list:
     """Goals per player from stored scorer lists: [{player, team, division, goals}], most goals first.
     The same name in two teams counts as two players; case doesn't split a player."""
@@ -182,6 +185,8 @@ def top_scorers(matches: list, scorers: dict) -> list:
         div = st.split(" – ")[0].strip() if " – " in st else ""
         for e in events or []:
             if e.get("kind") != "goal" or not e.get("player"):
+                continue
+            if _WALKOVER.fullmatch(e["player"].strip()):  # a walkover's goals, not a player
                 continue
             team = m["home_team"] if e.get("team") == "home" else m["away_team"]
             key = (e["player"].strip().lower(), team, div)
