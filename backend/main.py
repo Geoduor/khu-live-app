@@ -5372,6 +5372,7 @@ def get_season(label: str):
 
 # ── Search-engine pages (seo_pages.py) ───────────────────────────────────────
 import seo_pages as _seo
+import seo_tournaments as _seot
 
 SEO_API_BASE = os.environ.get("PUBLIC_API_BASE", "https://khu-edge.geoduor.workers.dev").rstrip("/")
 _SEO_HEADERS = {"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"}
@@ -5706,6 +5707,48 @@ def seo_season(label: str):
         body="".join(body), app_link="/#/tournaments/past", kicker="Past season", lead=lead))
 
 
+def _seo_tournaments() -> list:
+    """[(tournament, matches)], newest first."""
+    every = db.load_tournament_matches()
+    items = [(t, [m for m in every if m["tournament_id"] == t["id"]]) for t in db.load_tournaments()]
+    return sorted(items, key=lambda x: (x[0].get("start_date") or ""), reverse=True)
+
+
+def _seo_today():
+    return datetime.now(_seo.EAT).date()
+
+
+@app.get("/api/seo/tournaments")
+def seo_tournaments_index():
+    return _seo_html(_seo.page(**_seot.index_page(_seo_tournaments(), _seo_today())))
+
+
+@app.get("/api/seo/tournaments/{tournament_id}")
+def seo_tournament(tournament_id: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", tournament_id or ""):
+        return _seo_not_found("Tournament")
+    try:
+        detail = get_tournament_detail(tournament_id)
+    except HTTPException:
+        return _seo_not_found("Tournament")
+    others = [t for t, _ in _seo_tournaments() if t["id"] != tournament_id][:5]
+    kw = _seot.tournament_page(detail["tournament"], detail["matches"], detail["group_tables"], detail.get("top_scorers") or [],
+                               _seo_today(), others)
+    # While it is on, the page is as fresh as this moment; once it is over, no made-up "updated" time.
+    if _seot.phase(detail["tournament"], detail["matches"], _seo_today()) == "ongoing":
+        kw["updated"] = datetime.now(timezone.utc)
+    return _seo_html(_seo.page(**kw))
+
+
+@app.get("/api/seo/results")
+def seo_results():
+    res, fix = _seo_matches()
+    leagues = {LEAGUES[k]["short"].upper(): (i, LEAGUES[k]["name"], _seo.league_slug(k)) for i, k in enumerate(LEAGUES)}
+    team_slugs = {t["name"]: s for s, t in _seo_teams().items()}
+    kw = _seot.results_page(res, fix, _parse_match_date, leagues, team_slugs, [t for t, _ in _seo_tournaments()], _seo_today())
+    return _seo_html(_seo.page(**kw, updated=_seo_updated()))
+
+
 @app.get("/api/seo/llms.txt")
 def seo_llms_txt():
     """A plain summary of the site for AI answer tools (the llms.txt convention): what KHU Live is, who leads
@@ -5726,6 +5769,10 @@ def seo_llms_txt():
         top = blk["standings"][0] if blk.get("standings") else {}
         lead = f": {top.get('team')} lead with {top.get('points')} points from {top.get('played')} games" if top.get("team") else ""
         lines.append(f"- [{name}]({S}/leagues/{_seo.league_slug(k)}){lead}")
+    lines += ["", "## Results and tournaments", "", f"- [Latest results]({S}/results/): scores from every league, newest first"]
+    for t, ms in _seo_tournaments()[:5]:
+        won = " ".join(x for x in (_seot.title_sentence(d, f) for d, f in _seot.finals(ms)) if x)
+        lines.append(f"- [{_seot.full_name(t)}]({S}/tournaments/{t['id']})" + (f": {won}" if won else f": {_seot.date_range(t)}"))
     lines += ["", "## Teams", "", f"- [All teams]({S}/teams/): every club's position, results and next matches", "",
               "## Weekly round-ups", ""]
     rups = db.list_roundups(published_only=True, limit=5)
@@ -5772,12 +5819,16 @@ def seo_sitemap():
     news_urls = [(f"/news/{r['slug']}", "monthly", "0.7", (r.get("published_at") or r.get("created_at") or "")[:10] or None)
                  for r in db.list_roundups(published_only=True, limit=200)]
 
+    cup_urls = [(f"/tournaments/{t['id']}", "daily", "0.8", _seot.last_scored_day(ms, _seo_today()))
+                for t, ms in _seo_tournaments() if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", t["id"])]
+
     any_result = newest(*(d for _, d in played))
     urls = [("/", "hourly", "1.0", any_result),
             ("/leagues/", "hourly", "0.9", newest(*(u[3] for u in league_urls))),
             ("/teams/", "daily", "0.8", newest(*(u[3] for u in team_urls))),
             ("/seasons/", "weekly", "0.6", newest(*(u[3] for u in season_urls)))]
-    urls += league_urls + team_urls + season_urls
+    urls += [("/results/", "hourly", "0.9", any_result), ("/tournaments/", "daily", "0.8", newest(*(u[3] for u in cup_urls)))]
+    urls += league_urls + cup_urls + team_urls + season_urls
     urls += [("/news/", "weekly", "0.8", newest(*(u[3] for u in news_urls)))] + news_urls
     urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),
              ("/terms.html", "yearly", "0.2"), ("/refunds.html", "yearly", "0.2")]
