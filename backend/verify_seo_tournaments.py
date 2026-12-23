@@ -1,4 +1,4 @@
-"""Search-engine pages for tournaments and latest results: who won (never guessed), how Kenya did, pool tables,
+"""Search-engine pages for tournaments, latest results and fixtures: who won (never guessed), how Kenya did, pool tables,
 shoot-outs, upcoming and live events, escaping, schema.org data, sitemap and safe 404s."""
 import os, sys, json, re, tempfile, logging
 from datetime import date, datetime, timedelta
@@ -124,17 +124,45 @@ main._filter_future_fixtures = lambda ms: ms
 main.cache["fixtures_results"]["fixtures"] = [{"date": "20-12-2099 14:00", "home_team": "Kenya Police", "away_team": "Butali Warriors", "league_short": "PLM", "venue": "City Park"}]
 check("results: next fixture when there is one", "Kenya Police v Butali Warriors (Premier League Men) on Sun 20 Dec 2099, 14:00." in text(c.get("/api/seo/results").text))
 
+# --- fixtures by day and ground
+P = main._parse_match_date
+LG = {"PLM": (0, "Premier League Men", "premier-league-men"), "PLW": (1, "Premier League Women", "premier-league-women"), "NLM-EZ": (4, "National League Men", "x")}
+fx = lambda when, sh, h, a, v="", **k: {"date": when, "league_short": sh, "home_team": h, "away_team": a, "venue": v, **k}
+SET = [fx("2026-11-28 10:00", "NLM-EZ", "Gorillas", "TUK <b>Men</b>"), fx("2026-11-28 11:30", "PLW", "Blazers", "UoN Ladies", "Dashmesh Stadium"),
+       fx("2026-11-28 14:30", "PLM", "USIU – A", "Western Jaguars", "Dashmesh"), fx("2026-11-28 13:00", "PLM", "Sikh Union", "Parklands", "Chuka Uni"),
+       fx("2026-11-29", "PLM", "Butali Warriors", "Kenya Police", "Dashmesh Stadium"),
+       fx("05-12-2026 16:00", "PLM", "Wazalendo", "USIU – A", status_info={"status": "postponed"})]
+fp = lambda items, day, cups=(), last=None: st.fixtures_page(items, P, LG, {"Blazers": "blazers"}, list(cups), day, last)
+kw = fp(SET, date(2026, 11, 27)); b = text(kw["body"])
+check("fixtures: this weekend in two sentences", "Which Kenya hockey games are on this weekend? 5 league games are on this weekend, Saturday 28 and Sunday 29 November 2026. The first is Gorillas v TUK <b>Men</b> at 10:00 on Saturday." in b)
+check("fixtures: busiest ground first, one name for one ground, unknown ground last",
+      b.index("Dashmesh Stadium 11:30 Blazers v UoN Ladies Premier League Women 14:30 USIU – A v Western Jaguars") < b.index("Chuka Uni 13:00") < b.index("Ground to be confirmed 10:00"))
+check("fixtures: a game with no start time says so", "Time TBC Butali Warriors v Kenya Police" in b)
+check("fixtures: postponed games are listed apart, never as coming up", "Postponed or called off" in b and "Wazalendo v USIU – A Premier League Men, postponed" in b and kw["chips"] == [(5, "games coming up")])
+check("fixtures: start times at a ground are answered", ("What time are the games at Dashmesh Stadium?", "On Saturday 28 November 2026: 11:30 Blazers v UoN Ladies and 14:30 USIU – A v Western Jaguars.") in kw["faq"])
+check("fixtures: names are escaped, teams are linked, events are marked up", "<b>Men</b>" not in kw["body"].replace("TUK &lt;b&gt;Men", "") and 'href="/teams/blazers"' in kw["body"]
+      and len(kw["jsonld"]) == 5 and kw["jsonld"][2]["location"]["name"] in ("Dashmesh Stadium", "Chuka Uni"))
+check("fixtures: on Sunday, only what is left of the weekend", "One league game is on this weekend: Butali Warriors v Kenya Police (Premier League Men) on Sunday 29 November 2026 at Dashmesh Stadium." in text(fp(SET, date(2026, 11, 29))["body"]))
+check("fixtures: nothing this weekend gives the next game with its date", "When is the next Kenya hockey match? Gorillas v TUK <b>Men</b> (National League Men) on Saturday 28 November 2026 at 10:00." in text(fp(SET, date(2026, 11, 16))["body"]))
+kw = fp([], date(2026, 12, 23), [(JAC, []), (CUP, cup)], date(2026, 12, 13)); b = text(kw["body"])
+check("fixtures: a break says so, with the last match day and the next tournament", "No league games are scheduled right now. The last ones were played on Sunday 13 December 2026." in b
+      and "Junior Africa Cup 2027 , 22–30 Jan 2027, Sikh Union, Nairobi" in b and "Lake Cup" not in b and kw["chips"] == [] and kw["jsonld"] == [])
+r = c.get("/api/seo/fixtures"); p = text(r.text)
+check("fixtures: served with its own address and the app's fixtures link", r.status_code == 200 and '<link rel="canonical" href="https://khulive.co.ke/fixtures/">' in r.text and 'href="/#/fixtures"' in r.text
+      and "Kenya Police v Butali Warriors (Premier League Men) on Sunday 20 December 2099 at 14:00 at City Park." in p)
+
 # --- the sitemap, the AI summary and bad addresses
 x = c.get("/api/seo/sitemap.xml").text
 check("sitemap: tournaments dated by their last score", "<loc>https://khulive.co.ke/tournaments/lake-cup</loc><lastmod>2026-10-25</lastmod>" in x and "<loc>https://khulive.co.ke/results/</loc>" in x
       and "<loc>https://khulive.co.ke/tournaments/</loc><lastmod>2026-12-12</lastmod>" in x)
+check("sitemap and llms.txt list the fixtures page", "<loc>https://khulive.co.ke/fixtures/</loc>" in x and "[Fixtures](https://khulive.co.ke/fixtures/): Kenya Police v Butali Warriors" in c.get("/api/seo/llms.txt").text)
 check("llms.txt: who won, with the address", "https://khulive.co.ke/tournaments/u18-cup): India won the men's title, beating Spain 8–5 in the final." in c.get("/api/seo/llms.txt").text)
 for bad in ("nope", "..%2Fetc", "a" * 100, "%3Cscript%3E"):
     r = c.get(f"/api/seo/tournaments/{bad}")
     check(f"unknown tournament {bad[:12]!r}: 404 that is not indexed", r.status_code == 404 and ("noindex" in r.text or "Not Found" in r.text) and "<script>" not in r.text)
 for path in ("/api/seo/leagues/premier-league-men", "/api/seo/teams/butali-warriors"):
     f = c.get(path).text
-    check(f"{path}: still says its data comes from kenyahockeyunion.org, and links the new pages", 'kenyahockeyunion.org</a> website.' in f and 'href="/tournaments/"' in f and 'href="/results/"' in f)
+    check(f"{path}: still says its data comes from kenyahockeyunion.org, and links the new pages", 'kenyahockeyunion.org</a> website.' in f and all(f'href="/{x}/"' in f for x in ("tournaments", "results", "fixtures")))
 
 print("\nRESULT:", "all checks passed" if not fails else f"{len(fails)} FAILURE(S): {fails}")
 sys.exit(1 if fails else 0)

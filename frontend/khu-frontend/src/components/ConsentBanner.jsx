@@ -37,6 +37,7 @@ export function PrivacyLinks() {
       <nav className="site-foot-more" aria-label="More from KHU Live">
         <a href="/news/">Round-ups</a>
         <a href="/leagues/">Tables</a>
+        <a href="/fixtures/">Fixtures</a>
         <a href="/results/">Results</a>
         <a href="/tournaments/">Tournaments</a>
         <a href="/teams/">Teams</a>

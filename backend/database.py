@@ -1423,6 +1423,34 @@ def delete_home_video(youtube_id: str) -> bool:
         conn.close()
 
 
+def _ensure_indexnow_table(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS indexnow_sent (path TEXT PRIMARY KEY, lastmod TEXT NOT NULL, sent_at TEXT NOT NULL)")
+
+
+def indexnow_sent() -> dict:
+    """path -> the date it carried when Bing was last told about it (indexnow.py)."""
+    conn = get_connection()
+    try:
+        _ensure_indexnow_table(conn)
+        return {r["path"]: r["lastmod"] for r in conn.execute("SELECT path, lastmod FROM indexnow_sent").fetchall()}
+    finally:
+        conn.close()
+
+
+def save_indexnow_sent(rows: list) -> None:
+    """rows: [(path, day)]."""
+    conn = get_connection()
+    try:
+        _ensure_indexnow_table(conn)
+        now = datetime.now().isoformat()
+        for path, day in rows:
+            conn.execute("INSERT INTO indexnow_sent (path, lastmod, sent_at) VALUES (?, ?, ?) "
+                         "ON CONFLICT(path) DO UPDATE SET lastmod = excluded.lastmod, sent_at = excluded.sent_at", (path, day, now))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _ensure_roundup_table(conn):
     conn.execute("""
         CREATE TABLE IF NOT EXISTS roundups (

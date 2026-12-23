@@ -253,6 +253,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
 
   return (
     <div className="hm">
+      <h1 className="sr-only">Kenya hockey scores, fixtures and league tables</h1>
       {/* Top of the screen: highlight videos when there are any (a live match leads the
           carousel); otherwise the featured match card as before. */}
       {videos.length > 0 ? (

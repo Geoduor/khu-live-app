@@ -73,7 +73,7 @@ Reviewers: see `docs/REVIEWING_PRS.md`.
   missing match, first check whether it's actually two different teams
   (development squad, reserve team, different gender) before assuming
   it's a bug.
-- **Anything that must survive Render's cold starts** needs a
+- **Anything that must survive a Render restart** needs a
   git-committed seed file, not just a database row — see
   ARCHITECTURE.md §4. If you add a new persistent data type, follow the
   existing pattern (`pdf_fixtures_seed.json`,

@@ -15,7 +15,7 @@ guessed: a winner is only named from a score or a recorded shoot-out. The page
 shell, styles and escaping come from seo_pages.py.
 """
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import seo_pages as sp
 from tournaments import is_placeholder_team, parse_date
@@ -547,12 +547,13 @@ def results_page(results: list, fixtures: list, parse, leagues: dict, team_slugs
     if not shown:
         body.append(_qa("What are the latest Kenya hockey results?", "No results have been recorded yet this season."))
     nxt = [(parse(m.get("date", "")), m) for m in fixtures]
-    nxt = [(d, m) for d, m in nxt if d.year >= 2000 and d.date() >= today][:20]
+    nxt = [(d, m) for d, m in nxt if d.year >= 2000 and d.date() >= today]
     if nxt:
         d, m = nxt[0]
-        rows = [{**row(x, g), "label": f"{x:%a} {x.day} {x:%b}"} for x, g in nxt]
+        rows = [{**row(x, g), "label": f"{x:%a} {x.day} {x:%b}"} for x, g in nxt[:5]]
         body.append(_qa("When is the next Kenya hockey match?",
-                          f"{m['home_team']} v {m['away_team']} ({info(m)[1]}) on {sp._nice_date(d)}.", games_html(rows, wide=True)))
+                          f"{m['home_team']} v {m['away_team']} ({info(m)[1]}) on {sp._nice_date(d)}.", games_html(rows, wide=True))
+                    + '<ul class="links"><li><a href="/fixtures/">All fixtures by day and ground</a></li></ul>')
     else:
         body.append(_qa("When is the next Kenya hockey match?", "No league games are scheduled right now. New fixtures show here as soon as the Kenya Hockey Union publishes them."))
     if tournaments:
@@ -563,3 +564,116 @@ def results_page(results: list, fixtures: list, parse, leagues: dict, team_slugs
                 h1="Kenya hockey results", crumbs=[("KHU Live", "/"), ("Results", "/results/")], body="".join(body), app_link="/#/results",
                 kicker="Every league", lead="The latest scores from every Kenya Hockey Union league, newest first, and the next fixtures.",
                 chips=[(shown, "latest results")] if shown else None)
+
+
+# ── /fixtures/ ───────────────────────────────────────────────────────────────
+
+_GROUNDS = {"dashmesh": "Dashmesh Stadium"}  # the season calendar writes this one two ways
+FIXTURES_ABOUT = " Upcoming Kenya Hockey Union games by day and ground."
+
+
+def _ground(m: dict) -> str:
+    v = re.sub(r"\s+", " ", str(m.get("venue") or "")).strip()
+    return _GROUNDS.get(v.lower(), v)
+
+
+def _clock(d) -> str:
+    return f"{d.hour}:{d.minute:02d}" if d.hour or d.minute else ""
+
+
+def _full_day(d) -> str:
+    return f"{d:%A} {d.day} {d:%B %Y}"
+
+
+def fixtures_page(fixtures: list, parse, leagues: dict, team_slugs: dict, tournaments: list, today: date,
+                  last_played: date = None, enough: int = 40) -> dict:
+    """Upcoming league games by day, then by ground, with start times. fixtures: soonest first. leagues: SHORT ->
+    (order, name, slug). tournaments: [(tournament, matches)]. Whole match days are shown until there are `enough`
+    games. A game with no ground says so; nothing is filled in."""
+    ahead, off = [], []
+    for m in fixtures:
+        d, status = parse(m.get("date", "")), (m.get("status_info") or {}).get("status") or ""
+        if status in ("postponed", "cancelled", "abandoned", "suspended"):
+            off.append((d, m, status))
+        elif d.year >= 2000 and d.date() >= today:
+            ahead.append((d, m))
+    ahead.sort(key=lambda x: x[0])
+
+    def league(m):
+        short = (m.get("league_short") or "").upper()
+        return leagues.get(short, (99, short or "Kenya hockey", ""))
+
+    def row(d, m, note=""):
+        side = lambda n: f"/teams/{team_slugs[n]}" if n in team_slugs else ""
+        return {"label": _clock(d) or "Time TBC", "home": m["home_team"], "away": m["away_team"], "note": note or league(m)[1],
+                "home_href": side(m["home_team"]), "away_href": side(m["away_team"])}
+
+    def said(d, m, day=True):
+        clock = f" at {_clock(d)}" if _clock(d) else ""
+        at = f" at {_ground(m)}" if _ground(m) else ""
+        return f"{m['home_team']} v {m['away_team']}" + (f" ({league(m)[1]}) on {_full_day(d)}" if day else "") + clock + at
+
+    sat = today + timedelta(days=(5 - today.weekday()) % 7) if today.weekday() != 6 else today - timedelta(days=1)
+    weekend = [(d, m) for d, m in ahead if sat <= d.date() <= sat + timedelta(days=1)]
+    soon = [t for t, ms in tournaments if phase(t, ms, today) in ("upcoming", "ongoing")]
+    soon.sort(key=lambda t: t.get("start_date") or "")
+    body = []
+    if weekend:
+        d, m = weekend[0]
+        days = sorted({x.date() for x, _ in weekend})
+        when = " and ".join(f"{x:%A} {x.day}" + (f" {x:%B}" if x.month != days[-1].month else "") for x in days) + f" {days[-1]:%B %Y}"
+        n = len(weekend)
+        first = said(d, m, day=False) + (f" on {d:%A}" if len(days) > 1 else "")
+        answer = (f"{n} league games are on this weekend, {when}. The first is {first}." if n > 1
+                  else f"One league game is on this weekend: {said(d, m)}.")
+        body.append(_qa("Which Kenya hockey games are on this weekend?", answer))
+    elif ahead:
+        answer = f"{said(*ahead[0])}."
+        body.append(_qa("When is the next Kenya hockey match?", answer))
+    else:
+        last = f" The last ones were played on {_full_day(last_played)}." if last_played else ""
+        answer = f"No league games are scheduled right now.{last} New fixtures show here as soon as the Kenya Hockey Union publishes them."
+        body.append(_qa("When is the next Kenya hockey match?", answer))
+
+    shown, by_day, grounds = 0, {}, {}
+    for d, m in ahead:
+        by_day.setdefault(d.date(), []).append((d, m))
+    listed = []
+    for day in sorted(by_day):
+        if shown >= enough:
+            break
+        groups = {}
+        for d, m in by_day[day]:
+            groups.setdefault(_ground(m).lower(), []).append((d, m))
+        body.append(f"<h2>{e(_full_day(day))}</h2>")
+        # busiest ground first; games whose ground is not announced go last
+        for key, ms in sorted(groups.items(), key=lambda g: (g[0] == "", -len(g[1]), g[0])):
+            name = _ground(ms[0][1]) or "Ground to be confirmed"
+            ms.sort(key=lambda x: (x[0], league(x[1])[0]))
+            body.append(f"<h3>{e(name)}</h3>{games_html([row(d, m) for d, m in ms])}")
+            if key:
+                grounds.setdefault(name, {}).setdefault(day, ms)
+        shown += len(by_day[day])
+        listed += by_day[day]
+    if off:
+        rows = [{**row(d, m, f"{league(m)[1]}, {status}"), "label": f"{d:%a} {d.day} {d:%b}" if d.year >= 2000 else ""} for d, m, status in off]
+        body.append(f"<h2>Postponed or called off</h2><p class=\"lead\">These games are not being played on the date shown.</p>{games_html(rows, wide=True)}")
+    if soon:
+        body.append('<h2>Tournaments coming up</h2><ul class="links">' + "".join(
+            f'<li><a href="/tournaments/{e(t["id"])}">{e(full_name(t))}</a>{e("".join(", " + x for x in (date_range(t), t.get("venue") or "") if x))}</li>'
+            for t in soon) + "</ul>")
+
+    faq = []
+    for name, days in sorted(grounds.items(), key=lambda g: -sum(len(ms) for ms in g[1].values()))[:3]:
+        day, ms = next(iter(sorted(days.items())))
+        faq.append((f"What time are the games at {name}?", f"On {_full_day(day)}: " + _join(
+            [f"{_clock(d) or 'time to be confirmed'} {m['home_team']} v {m['away_team']}" for d, m in ms]) + "."))
+    faq.append(("Where do these fixtures come from?", "The Kenya Hockey Union's season calendar and website. Dates and grounds can change, "
+                "so check again on match day."))
+    return dict(path="/fixtures/", title="Kenya hockey fixtures: KHU dates, times & grounds | KHU Live",
+                description=answer + FIXTURES_ABOUT,
+                h1="Kenya hockey fixtures", crumbs=[("KHU Live", "/"), ("Fixtures", "/fixtures/")], body="".join(body),
+                app_link="/#/fixtures", kicker="Every league",
+                lead="Upcoming Kenya Hockey Union league games by day and ground, with start times.",
+                chips=[(len(ahead), "games coming up" if len(ahead) != 1 else "game coming up")] if ahead else [],
+                jsonld=[sp.event_ld({**m, "venue": _ground(m)}, parse, league(m)[1]) for _, m in listed[:20]], faq=faq)

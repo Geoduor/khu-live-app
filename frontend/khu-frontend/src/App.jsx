@@ -72,7 +72,7 @@ function App() {
   const [isTabVisible, setIsTabVisible] = useState(!document.hidden);
 
   const [backendError, setBackendError] = useState(null);
-  const [wakeAttempt, setWakeAttempt] = useState(0); // >0 while the server is waking up
+  const [wakeAttempt, setWakeAttempt] = useState(0); // >0 while the first load is being retried
 
   // ── Navigation overlay: team profile / match detail ──
   // Kept as a simple stack so "Back" always returns to exactly where you were,
@@ -170,9 +170,8 @@ function App() {
   }, []);
 
   // ── Load leagues list on mount ──
-  // The backend runs on a free tier that sleeps when idle, so the first
-  // visit of the day can take up to a minute. Retry quietly with a
-  // friendly "waking up" screen instead of failing straight away.
+  // The first request can fail on a weak connection, or for a moment while a new
+  // version goes live. Retry quietly with a friendly screen instead of failing.
   useEffect(() => {
     let cancelled = false;
     const MAX_ATTEMPTS = 6;
@@ -345,7 +344,7 @@ function App() {
           <div className="spinner" />
           <div style={{ fontSize: "var(--fs-md)", fontWeight: 800, marginTop: 6 }}>Getting the latest scores…</div>
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", maxWidth: 300, lineHeight: 1.5 }}>
-            KHU Live is waking up. The first visit can take up to a minute — it will load by itself.
+            This is taking longer than usual. Trying again now, no need to refresh.
           </div>
         </div>
       </div>

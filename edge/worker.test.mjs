@@ -144,7 +144,7 @@ check("a different question is a different copy", hits["/api/team"] === 2);
 
 await get("/api/seo/leagues/premier-league-men"); const seo2 = await get("/api/seo/leagues/premier-league-men");
 check("search-engine pages are kept at the edge", state(seo2) === "HIT" && hits["/api/seo/leagues/premier-league-men"] === 1);
-for (const p of ["/api/seo/tournaments", "/api/seo/tournaments/nyota-hockey-fest-2026", "/api/seo/results"]) {
+for (const p of ["/api/seo/tournaments", "/api/seo/tournaments/nyota-hockey-fest-2026", "/api/seo/results", "/api/seo/fixtures"]) {
   await get(p); check(p + " is kept at the edge", state(await get(p)) === "HIT" && hits[p] === 1);
 }
 await get("/api/seo/sitemap.xml"); check("the sitemap is kept at the edge", state(await get("/api/seo/sitemap.xml")) === "HIT");

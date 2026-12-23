@@ -16,6 +16,7 @@ its own real address with the facts written into the HTML:
     https://khulive.co.ke/tournaments/              tournaments (seo_tournaments.py)
     https://khulive.co.ke/tournaments/gesoko-memorial-hockey-tournament-4th-edition
     https://khulive.co.ke/results/                  latest scores from every league (seo_tournaments.py)
+    https://khulive.co.ke/fixtures/                 upcoming league games by day and ground (seo_tournaments.py)
     https://khulive.co.ke/sitemap.xml               every address above
 
 Vercel forwards those addresses to /api/seo/... through the edge Worker,
@@ -218,7 +219,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <main class="wrap">
 {body}
 <a class="cta" href="{e(app_link)}">Open live in the KHU Live app</a>
-<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/results/">Results</a><a href="/tournaments/">Tournaments</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
+<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/fixtures/">Fixtures</a><a href="/results/">Results</a><a href="/tournaments/">Tournaments</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
 <footer>
 <p>KHU Live is an unofficial fan app. It is not affiliated with or endorsed by the Kenya Hockey Union. {from_html}</p>
 </footer></main></body></html>"""

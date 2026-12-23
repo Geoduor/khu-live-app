@@ -5749,6 +5749,20 @@ def seo_results():
     return _seo_html(_seo.page(**kw, updated=_seo_updated()))
 
 
+def _seo_fixtures_page() -> dict:
+    res, fix = _seo_matches()
+    leagues = {LEAGUES[k]["short"].upper(): (i, LEAGUES[k]["name"], _seo.league_slug(k)) for i, k in enumerate(LEAGUES)}
+    team_slugs = {t["name"]: s for s, t in _seo_teams().items()}
+    today = _seo_today()
+    played = [d for d in (_parse_match_date(m.get("date", "")).date() for m in res) if 2000 <= d.year and d <= today]
+    return _seot.fixtures_page(fix, _parse_match_date, leagues, team_slugs, _seo_tournaments(), today, max(played, default=None))
+
+
+@app.get("/api/seo/fixtures")
+def seo_fixtures():
+    return _seo_html(_seo.page(**_seo_fixtures_page(), updated=_seo_updated()))
+
+
 @app.get("/api/seo/llms.txt")
 def seo_llms_txt():
     """A plain summary of the site for AI answer tools (the llms.txt convention): what KHU Live is, who leads
@@ -5769,7 +5783,9 @@ def seo_llms_txt():
         top = blk["standings"][0] if blk.get("standings") else {}
         lead = f": {top.get('team')} lead with {top.get('points')} points from {top.get('played')} games" if top.get("team") else ""
         lines.append(f"- [{name}]({S}/leagues/{_seo.league_slug(k)}){lead}")
-    lines += ["", "## Results and tournaments", "", f"- [Latest results]({S}/results/): scores from every league, newest first"]
+    upcoming = _seo_fixtures_page()["description"].removesuffix(_seot.FIXTURES_ABOUT)
+    lines += ["", "## Fixtures, results and tournaments", "", f"- [Fixtures]({S}/fixtures/): {upcoming}",
+              f"- [Latest results]({S}/results/): scores from every league, newest first"]
     for t, ms in _seo_tournaments()[:5]:
         won = " ".join(x for x in (_seot.title_sentence(d, f) for d, f in _seot.finals(ms)) if x)
         lines.append(f"- [{_seot.full_name(t)}]({S}/tournaments/{t['id']})" + (f": {won}" if won else f": {_seot.date_range(t)}"))
@@ -5786,11 +5802,14 @@ def seo_llms_txt():
 
 @app.get("/api/seo/sitemap.xml")
 def seo_sitemap():
-    """Each <lastmod> is the day that page's content last changed: the newest result shown on a league or
-    team page, the day a past season was saved, the day a round-up was published. Pages with no such date
-    (static pages, or before the first scrape) get no <lastmod> rather than a made-up one."""
     from fastapi.responses import Response
+    return Response(_seo.sitemap(_seo_sitemap_urls()), media_type="application/xml", headers=_SEO_HEADERS)
 
+
+def _seo_sitemap_urls() -> list:
+    """Every public page. Each <lastmod> is the day that page's content last changed: the newest result shown on
+    a league or team page, the day a past season was saved, the day a round-up was published. Pages with no such
+    date (static pages, or before the first scrape) get no <lastmod> rather than a made-up one."""
     def day(dt):
         return dt.date().isoformat() if isinstance(dt, datetime) and dt.year >= 2000 else None
 
@@ -5827,12 +5846,27 @@ def seo_sitemap():
             ("/leagues/", "hourly", "0.9", newest(*(u[3] for u in league_urls))),
             ("/teams/", "daily", "0.8", newest(*(u[3] for u in team_urls))),
             ("/seasons/", "weekly", "0.6", newest(*(u[3] for u in season_urls)))]
-    urls += [("/results/", "hourly", "0.9", any_result), ("/tournaments/", "daily", "0.8", newest(*(u[3] for u in cup_urls)))]
+    urls += [("/fixtures/", "hourly", "0.9"), ("/results/", "hourly", "0.9", any_result), ("/tournaments/", "daily", "0.8", newest(*(u[3] for u in cup_urls)))]
     urls += league_urls + cup_urls + team_urls + season_urls
     urls += [("/news/", "weekly", "0.8", newest(*(u[3] for u in news_urls)))] + news_urls
     urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),
              ("/terms.html", "yearly", "0.2"), ("/refunds.html", "yearly", "0.2")]
-    return Response(_seo.sitemap(urls), media_type="application/xml", headers=_SEO_HEADERS)
+    return urls
+
+
+# ── Tell Bing about new and changed pages (indexnow.py) ──────────────────────
+import indexnow as _indexnow
+
+
+def _indexnow_job():
+    try:
+        _indexnow.run_once(_seo_sitemap_urls(), db)
+    except Exception as e:  # noqa: BLE001 - announcing pages must never disturb the app
+        logger.warning("IndexNow failed: %s", type(e).__name__)
+
+
+if os.environ.get("RENDER"):  # the live server only
+    scheduler.add_job(_indexnow_job, "interval", hours=1, id="indexnow", replace_existing=True, max_instances=1, coalesce=True)
 
 
 # ── Highlight videos for the home screen (home_videos.py) ────────────────────
