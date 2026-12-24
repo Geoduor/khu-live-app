@@ -13,6 +13,10 @@ its own real address with the facts written into the HTML:
     https://khulive.co.ke/seasons/                  past seasons
     https://khulive.co.ke/seasons/2023
     https://khulive.co.ke/news/                     weekly round-ups (roundups.py)
+    https://khulive.co.ke/tournaments/              tournaments (seo_tournaments.py)
+    https://khulive.co.ke/tournaments/gesoko-memorial-hockey-tournament-4th-edition
+    https://khulive.co.ke/results/                  latest scores from every league (seo_tournaments.py)
+    https://khulive.co.ke/fixtures/                 upcoming league games by day and ground (seo_tournaments.py)
     https://khulive.co.ke/sitemap.xml               every address above
 
 Vercel forwards those addresses to /api/seo/... through the edge Worker,
@@ -140,6 +144,13 @@ td.pts{font-weight:900}tr.lead1 td{background:rgba(224,165,38,.12)}tr.lead1 td:f
 .rl{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .rl a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-weight:800;line-height:1.3}
 .rl a span{display:block;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red);margin-bottom:3px}
+.rl a small{display:block;margin-top:3px;font-size:14px;font-weight:600;color:var(--muted)}
+.gl{list-style:none;margin:10px 0 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.gl li{display:grid;grid-template-columns:62px 1fr auto 1fr;gap:2px 8px;align-items:baseline;padding:9px 12px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.3}
+.gl.k li{grid-template-columns:78px 1fr auto 1fr}.gl li:last-child{border-bottom:0}.nb{white-space:nowrap}
+.gl small{font-size:12px;color:var(--muted)}.gl .h{text-align:right}.gl b{font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gl .w{font-weight:800}.gl em{grid-column:2/-1;text-align:center;font-style:normal;font-size:12.5px;color:var(--muted)}
+h3 a{text-decoration:underline;text-underline-offset:2px}
 ul.links{columns:2;padding-left:18px}ul.links li{margin:4px 0}ul.links a{text-decoration:underline;text-underline-offset:2px}
 .cta{display:inline-block;background:var(--red);color:#fff;font-weight:800;padding:12px 18px;border-radius:999px;margin:26px 0 6px;text-decoration:none!important}
 .more{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;font-weight:700;margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
@@ -150,7 +161,7 @@ footer{color:var(--muted);font-size:12.5px;margin:10px 0 30px}footer a{text-deco
 
 def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body: str,
          jsonld: list = None, app_link: str = "/", noindex: bool = False,
-         kicker: str = "", lead: str = "", chips: list = None, updated=None, faq: list = None) -> str:
+         kicker: str = "", lead: str = "", chips: list = None, updated=None, faq: list = None, source: str = "") -> str:
     """The shell every search-engine page shares: top bar, dark hero (crumbs,
     kicker, H1, lead, stat chips), the body, links and the unofficial notice."""
     url = SITE + path
@@ -175,6 +186,8 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
         (f'<a href="{e(href)}">{e(name)}</a>' if i < len(crumbs) - 1 else e(name))
         for i, (name, href) in enumerate(crumbs))
     ld = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
+    from_html = e(source) if source else ('Data comes from the public\n<a href="https://www.kenyahockeyunion.org/" rel="nofollow noopener">'
+                                          'kenyahockeyunion.org</a> website.')
     chip_html = ('<div class="chips">' + "".join(f"<span class=\"chip\"><b>{e(v)}</b>{e(k)}</span>" for v, k in chips) + "</div>") if chips else ""
     return f"""<!doctype html>
 <html lang="en-KE"><head>
@@ -206,10 +219,9 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <main class="wrap">
 {body}
 <a class="cta" href="{e(app_link)}">Open live in the KHU Live app</a>
-<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
+<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/fixtures/">Fixtures</a><a href="/results/">Results</a><a href="/tournaments/">Tournaments</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
 <footer>
-<p>KHU Live is an unofficial fan app. It is not affiliated with or endorsed by the Kenya Hockey Union. Data comes from the public
-<a href="https://www.kenyahockeyunion.org/" rel="nofollow noopener">kenyahockeyunion.org</a> website.</p>
+<p>KHU Live is an unofficial fan app. It is not affiliated with or endorsed by the Kenya Hockey Union. {from_html}</p>
 </footer></main></body></html>"""
 
 

@@ -163,6 +163,34 @@
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/news/:slug"
     },
     {
+      "source": "/tournaments",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/tournaments"
+    },
+    {
+      "source": "/tournaments/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/tournaments"
+    },
+    {
+      "source": "/tournaments/:slug",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/tournaments/:slug"
+    },
+    {
+      "source": "/fixtures",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/fixtures"
+    },
+    {
+      "source": "/fixtures/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/fixtures"
+    },
+    {
+      "source": "/results",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/results"
+    },
+    {
+      "source": "/results/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/results"
+    },
+    {
       "source": "/seasons",
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/seasons"
     },

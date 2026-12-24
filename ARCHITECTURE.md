@@ -138,8 +138,7 @@ git-committed JSON seed file (`pdf_fixtures_seed.json`,
 back into the database automatically. After adding new PDF fixtures or
 manual results, hit the matching `/api/admin/.../export-seed` endpoint,
 save its output over the seed file, and commit it — that's what makes
-the addition survive future cold starts permanently, not just until the
-next restart.
+the addition survive every restart.
 
 Seed files in use: `pdf_fixtures_seed.json`, `manual_results_seed.json`,
 `team_stats_seed.json`, `player_stats_seed.json`, `tournaments_seed.json`

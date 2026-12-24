@@ -33,7 +33,7 @@ export function teamLogoUrl(rawUrl) {
 
 const api = axios.create({
   baseURL: API_BASE,
-  timeout: 60000, // Render's free tier can take ~30-60s to wake from sleep
+  timeout: 60000, // generous, for slow mobile connections
 });
 
 // ── The last good answer, shown instantly next time ──
