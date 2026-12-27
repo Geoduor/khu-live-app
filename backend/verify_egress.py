@@ -59,6 +59,15 @@ db.delete_archive_unplayed(items[2][0])
 counts["sel"] = 0
 n = db.archive_matches(items[2:3])
 check("after delete_archive_unplayed: re-added", n == 1)
+# a correction's cleanup runs on every refresh, usually for keys that are already gone: the rest stays known
+db.delete_archive_matches(["PLM|nobody|none|2026-01-01"])
+counts["sel"] = 0
+db.archive_matches(items[4:10])
+check("cleanup of other keys keeps the copy (no read-back)", counts["sel"] == 0)
+db.delete_archive_matches([items[5][0]])
+counts["sel"] = 0
+n = db.archive_matches(items[4:10])
+check("a key it removed is read and added again; the others are not read", counts["sel"] == 1 and n == 1)
 # hand-edited data detected after daily expiry
 c = orig(); c.execute("UPDATE match_archive SET data_json=? WHERE match_key=?", (json.dumps({**items[3][1], "venue": "X"}), items[3][0])); c.commit(); c.close()
 db._archive_known["at"] -= 25*3600

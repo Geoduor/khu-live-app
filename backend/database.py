@@ -368,7 +368,7 @@ def delete_admin_fixture(match_key: str) -> bool:
 
 def delete_archive_unplayed(key: str) -> bool:
     """Remove an archive record only while it is still an unplayed fixture."""
-    _forget_archive()
+    _forget_archive([key])
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -588,7 +588,7 @@ def delete_archive_match_if_manual(key: str) -> bool:
     """Remove an archive record ONLY if it is still our manual stand-in (never
     a record KHU's own scrape has since replaced). Used when an admin deletes a
     manual result, so it does not linger in History."""
-    _forget_archive()
+    _forget_archive([key])
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -614,7 +614,7 @@ def delete_archive_matches(keys: list) -> int:
     permanent archive and keep showing the wrong match in History)."""
     if not keys:
         return 0
-    _forget_archive()
+    _forget_archive(keys)
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -1807,8 +1807,13 @@ _ARCHIVE_KNOWN_SECONDS = 24 * 3600
 _archive_known = {"at": 0.0, "rows": {}}
 
 
-def _forget_archive():
-    _archive_known.update(at=0.0, rows={})
+def _forget_archive(keys=None):
+    """Drop the copy of these rows (all rows when no keys are given)."""
+    if keys is None:
+        _archive_known.update(at=0.0, rows={})
+    else:
+        for k in keys:
+            _archive_known["rows"].pop(k, None)
 
 
 def archive_matches(items: list) -> int:
