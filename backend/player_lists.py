@@ -15,6 +15,8 @@ is saved in the database and wins over the file, so a finished season keeps its 
 
 A player the admin removes stays off the app (player_hidden) even though KHU goes on naming them.
 """
+import collections
+import difflib
 import json
 import logging
 import os
@@ -167,9 +169,30 @@ def refresh(db, leagues, season: str, fetch, pause) -> dict:
 
 
 # ── people ───────────────────────────────────────────────────────────────────
+def alike(a: str, b: str) -> bool:
+    """One name written two ways: "Eugine Sifuna" and "Sifuna Eugine Nyaranga", "Dismas Kimutai" and "Dismus Kimutai".
+    Every word of the shorter one is in the longer one, give or take a letter."""
+    short, long = sorted((a.lower().split(), b.lower().split()), key=len)
+    near = lambda v, w: v == w or (len(v) > 3 and difflib.SequenceMatcher(None, v, w).ratio() >= 0.8)
+    return len(short) > 1 and all(any(near(v, w) for w in long) for v in short)
+
+
+def _one_person(a: list, b: list) -> bool:
+    """Do two sets of rows of one club belong to one player? Two shirt numbers in one season are two people. One
+    number in one season is one person if the names share a word ("Faith Atieno", "Faith Osio")."""
+    shared = False
+    for x in a:
+        for y in b:
+            if x["season"] == y["season"] and x["jersey"] is not None and y["jersey"] is not None:
+                if x["jersey"] != y["jersey"]:
+                    return False
+                shared |= any(len(w) >= 3 and w in y["name"].lower().split() for w in x["name"].lower().split())
+    return shared or any(alike(m, n) for m in {x["name"] for x in a} for n in {y["name"] for y in b})
+
+
 def _build(every: dict) -> list:
-    """[{name, rows: [{season, short, club, jersey}]}], oldest season first. KHU often makes a second page for somebody
-    it already has ("festus-onyango-2"): the same name at the same club is taken as one person."""
+    """[{name, rows: [{season, short, club, name, names (every spelling), jersey}]}], oldest season first. KHU often makes a second page for
+    somebody it already has ("festus-onyango-2"), and spells the name another way: at one club that is one person."""
     groups, owner = {}, {}
     for (season, short), clubs in sorted(every.items()):
         for club, players in clubs.items():
@@ -183,33 +206,52 @@ def _build(every: dict) -> list:
                     owner.update({k: gid for k, v in owner.items() if v == other})
                 owner.update({k: gid for k in keys})
                 g["rows"].append({"season": season, "short": short, "club": club, "name": name, "jersey": number[0] if number else None})
+    at_club = collections.defaultdict(dict)  # {(side, club): {group: its rows there}}
+    for gid, g in groups.items():
+        for r in g["rows"]:
+            at_club[(league_gender(r["short"]), r["club"])].setdefault(gid, []).append(r)
+    now = {gid: gid for gid in groups}
+    for here in at_club.values():
+        ids_here = sorted(here)
+        for i, a in enumerate(ids_here):
+            for b in ids_here[i + 1:]:
+                if now[a] != now[b] and _one_person(here[a], here[b]):
+                    keep, gone = now[a], now[b]
+                    groups[keep]["rows"] += groups.pop(gone)["rows"]
+                    now = {k: keep if v == gone else v for k, v in now.items()}
     people = []
     for g in groups.values():
         women = sum(league_gender(r["short"]) == "women" for r in g["rows"])
         men = len(g["rows"]) - women
         # a woman filed once under a men's club (or the other way round) is a slip on KHU's page
         side = "" if women == men else "women" if women > men else "men"
-        rows, seen = [], set()
+        rows, seen = [], {}
         for r in sorted((r for r in g["rows"] if not side or league_gender(r["short"]) == side), key=lambda r: (r["season"], r["jersey"] is None)):
-            if (r["season"], r["club"]) not in seen:
-                seen.add((r["season"], r["club"]))
+            first = seen.setdefault((r["season"], r["club"]), r)
+            first.setdefault("names", set()).add(r["name"])
+            if first is r:
                 rows.append(r)
-        people.append({"name": tidy_name(rows[-1]["name"]), "rows": rows})
+        spelt = collections.Counter(r["name"] for r in rows)
+        name = max(reversed(rows), key=lambda r: spelt[r["name"]])["name"]  # KHU's usual spelling, else the latest
+        people.append({"name": tidy_name(name), "rows": rows})
     return people
 
 
-def ids(person: dict) -> set:
-    """The addresses this person's page can have: one per club."""
-    return {player_id(r["short"], r["club"], person["name"]) for r in person["rows"]}
-
-
 def people(db) -> list:
+    """Everybody on the lists who has not been removed, with `ids`: every address their page can have, one per club,
+    league the club has played in, and spelling."""
     global _people
     if _people is None:
         with _lock:
             if _people is None:
-                off = hidden(db)
-                _people = [p for p in _build(lists(db)) if not (off and off & ids(p))]
+                every, off, leagues = lists(db), hidden(db), collections.defaultdict(set)
+                for (_, short), clubs in every.items():
+                    for club in clubs:
+                        leagues[club].add(short)
+                found = _build(every)
+                for p in found:
+                    p["ids"] = {player_id(short, r["club"], n) for r in p["rows"] for short in leagues[r["club"]] for n in r["names"] | {p["name"]}}
+                _people = [p for p in found if not off & p["ids"]]
     return _people
 
 
@@ -234,13 +276,14 @@ def moves(db, season: str = "") -> list:
 
 
 def of_club(db, is_club, gender: str) -> list:
-    """Everybody ever listed for a club. is_club(name) -> bool; gender 'men', 'women' or '' (unknown).
-    [{name, person, season (when last listed for it), short, club, jersey}], newest season first."""
+    """Everybody ever listed for a club. is_club(name) -> bool; gender 'men', 'women' or '' (unknown). Newest first:
+    [{name, person, season (when last listed for it), short, club, jersey, jerseys (every number), spelt (every spelling, in words)}]"""
     out = []
     for p in people(db):
         rows = [r for r in p["rows"] if (not gender or league_gender(r["short"]) == gender) and is_club(r["club"])]
         if rows:
             last = rows[-1]
             out.append({"name": p["name"], "person": p, "season": last["season"], "short": last["short"], "club": last["club"],
-                        "jersey": next((r["jersey"] for r in reversed(rows) if r["jersey"] is not None), None)})
+                        "jersey": next((r["jersey"] for r in reversed(rows) if r["jersey"] is not None), None),
+                        "jerseys": {r["jersey"] for r in rows} - {None}, "spelt": [n.lower().split() for n in sorted({n for r in rows for n in r["names"]} | {p["name"]})]})
     return sorted(out, key=lambda x: (-int(x["season"][:4]), x["name"].lower()))

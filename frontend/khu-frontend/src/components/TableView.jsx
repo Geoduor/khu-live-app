@@ -8,7 +8,6 @@ import ErrorState from "./ErrorState";
 import LeaguePills from "./LeaguePills";
 import LeagueTable, { ColumnPicker } from "./LeagueTable";
 import LoadingState from "./LoadingState";
-import MatchRows from "./MatchRows";
 import ShareButton from "./ShareButton";
 import TopScorers from "./TopScorers";
 import Transfers from "./Transfers";
@@ -22,15 +21,13 @@ const withLevel = (l) => ({ ...l, gender: /^..W/.test(l.short || "") ? "women" :
  * The Table page. The season picker beside the title goes from this season back to the first one we know; the league
  * stays the same when the season changes. past: {season, short} of an old season, or null for this season.
  */
-export default function TableView({ leagues, selectedLeague, setSelectedLeague, past, setPast, standings, loading, results, onOpenTeam, onOpenPlayer, onOpenMatch, isFavorite }) {
+export default function TableView({ leagues, selectedLeague, setSelectedLeague, past, setPast, standings, loading, onOpenTeam, onOpenPlayer, onOpenMatch, isFavorite }) {
   const { seasons, failed } = useSeasons();
-  const [view, setView] = useState("table"); // "table" | "results" | "scorers" | "moves"
+  const [view, setView] = useState("table"); // "table" | "scorers" | "moves" (this season's results have their own page)
   const [cols, setCols] = useState("short"); // "short" | "full" | "form"
   const current = leagues.find((l) => l.key === selectedLeague);
   const season = past ? (seasons || []).find((s) => s.label === past.season) : null;
   const league = season ? season.leagues.find((l) => l.short === past.short) || season.leagues[0] : null;
-
-  const played = (results?.results || []).filter((m) => m.league_short === current?.short);
 
   // An address with a year we don't have (or no connection to find out) falls back to this season.
   useEffect(() => { if (past && !season && (seasons || failed)) setPast(null); }, [past, season, seasons, failed, setPast]);
@@ -68,7 +65,7 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
         <>
           <LeaguePills leagues={leagues.map((l) => ({ id: l.key, name: l.name, short: l.short }))} value={selectedLeague} onChange={setSelectedLeague} />
           <div className="tour-tabs sn-tabs">
-            {[["table", "Table"], ["results", "Results"], ["scorers", "Scorers"], ["moves", "Transfers"]].map(([k, label]) => (
+            {[["table", "Table"], ["scorers", "Top scorers"], ["moves", "Transfers"]].map(([k, label]) => (
               <button key={k} type="button" className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>{label}</button>
             ))}
           </div>
@@ -76,10 +73,6 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
             <TopScorers leagueShort={current?.short || ""} leagueName={current?.name || standings?.league || "League"} onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} />
           ) : view === "moves" ? (
             <Transfers leagueShort={current?.short || ""} leagueName={current?.name || "league"} onOpenPlayer={onOpenPlayer} />
-          ) : view === "results" ? (
-            played.length ? <MatchRows matches={played} newestFirst oneLeague unit="results" onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
-              : results && !results.partial ? <EmptyState title="No results yet" message={`No finished games in the ${current?.name || "league"} yet this season.`} />
-                : <LoadingState message="Loading results..." />
           ) : loading ? (
             <LoadingState message="Loading the table..." />
           ) : standings?.error ? (

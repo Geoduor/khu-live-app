@@ -3889,36 +3889,60 @@ def _listed_record(short: str, club: str, name: str, jersey) -> dict:
             "position": "", "nationality": "", "captain": False, "bio": "", "has_photo": False}
 
 
-def _same_player(rec: dict, name: str, jersey) -> bool:
-    """Is this record the player KHU lists as `name`? The profiles and KHU's lists spell some names differently
-    ("Evanson Alulu", "Evason Alulu"), so a shared shirt number with a similar name is enough."""
-    a, b = rec["player_name"].lower().split(), name.lower().split()
-    if a == b:
-        return True
-    if rec["jersey"] is None or rec["jersey"] != jersey:
-        return False
-    return any(len(w) >= 3 and w in b for w in a) or difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() >= 0.75
+def _same_name(rec: dict, seen: dict) -> bool:
+    return rec["player_name"].lower().split() in seen["spelt"]
 
 
-def _listed_for(team_name: str, league_short: str) -> list:
-    """Everybody KHU ever listed for a club (player_lists.of_club), told apart from its namesakes: Wazalendo is not Wazalendo Masters."""
-    same = functools.lru_cache(maxsize=None)(lambda other: _th_same_team(team_name, other))
-    return _plists.of_club(db, same, _th_gender(league_short))
+def _same_shirt(rec: dict, seen: dict) -> bool:
+    """One shirt number and a similar name: KHU's "Evason Alulu", number 23, is our "Evanson Alulu"."""
+    words = rec["player_name"].lower().split()
+    return rec["jersey"] in seen["jerseys"] and any(
+        any(len(w) >= 3 and w in name for w in words) or difflib.SequenceMatcher(None, " ".join(words), " ".join(name)).ratio() >= 0.75
+        for name in seen["spelt"])
+
+
+def _near_name(rec: dict, seen: dict) -> bool:
+    return any(_plists.alike(rec["player_name"], " ".join(name)) for name in seen["spelt"])
+
+
+def _club_players(team_name: str, league_short: str, recs: dict) -> tuple:
+    """([(who KHU lists for the club, the records we hold of them, best first)], records of the club on no list of KHU's).
+    KHU's entries are player_lists.of_club; Wazalendo is not Wazalendo Masters. The surest matches are made first."""
+    league_short, by_hand = (league_short or "").strip().upper(), _pp.added_by_hand()
+    in_team = functools.lru_cache(maxsize=None)(lambda other: _team_matches_fixture_side(team_name, "", other, ""))
+    same_team = functools.lru_cache(maxsize=None)(lambda other: _th_same_team(team_name, other))
+    left = [r for r in recs.values() if (not league_short or r["league_short"].upper() in ("", league_short)) and in_team(r["team_name"])]
+    pairs = [(seen, []) for seen in _plists.of_club(db, same_team, _th_gender(league_short))]
+    for same in (_same_name, _same_shirt, _near_name):
+        for seen, mine in pairs:
+            found = [r for r in left if same(r, seen)]
+            mine += found
+            left = [r for r in left if r not in found]
+    for _, mine in pairs:
+        mine.sort(key=lambda r: (r["goals"], r["player_id"] in by_hand, r["has_photo"]), reverse=True)
+    return pairs, left
+
+
+def _record_of(seen: dict, mine: list, recs: dict = None) -> dict:
+    """One player's record: ours if we hold one, with KHU's shirt number unless an admin or agent gave one. With recs,
+    somebody who changed clubs keeps the photo they had at the club before (any id of a player opens the same page)."""
+    rec = mine[0] if mine else _listed_record(seen["short"], seen["club"], seen["name"], None)
+    if seen["jersey"] is not None and (rec["jersey"] is None or rec["player_id"] not in _pp.added_by_hand()):
+        rec = {**rec, "jersey": seen["jersey"]}
+    photo = "" if rec["has_photo"] else next((i for i in sorted(seen["person"]["ids"]) if (recs or {}).get(i, {}).get("has_photo")), "")
+    return {**rec, "player_id": photo, "has_photo": True} if photo else rec
 
 
 def _squads(team_name: str, league_short: str = "") -> tuple:
     """(this season's players, players of earlier seasons) of a club. This season's are those on KHU's list, anyone
     added by hand and anyone with a goal recorded. Each says the `season` KHU last listed them for the club, and, when
     KHU's lists show it, the club they came `from` this season or the club they are `now_at`."""
-    league_short, season = (league_short or "").strip().upper(), _seo.current_year(LEAGUES)
-    in_team = functools.lru_cache(maxsize=None)(lambda other: _team_matches_fixture_side(team_name, "", other, ""))
-    recs = [r for r in _player_records().values()
-            if (not league_short or r["league_short"].upper() in ("", league_short)) and in_team(r["team_name"])]
-    listed, by_hand = _listed_for(team_name, league_short), _pp.added_by_hand()
-    has_list = any(x["season"] == season for x in listed)
+    season, by_hand, recs = _seo.current_year(LEAGUES), _pp.added_by_hand(), _player_records()
+    pairs, others = _club_players(team_name, league_short, recs)
+    has_list = any(seen["season"] == season for seen, _ in pairs)
     now, before = [], []
-
-    def add(rec, seen=None):
+    for seen, mine in pairs + [(None, [r]) for r in others]:
+        rec, added = _record_of(seen, mine, recs) if seen else mine[0], any(r["player_id"] in by_hand for r in mine)
         p = {k: rec[k] for k in ("player_id", "player_name", "jersey", "position", "captain", "has_photo", "goals")}
         p["season"] = seen["season"] if seen else ""
         if seen:
@@ -3928,34 +3952,30 @@ def _squads(team_name: str, league_short: str = "") -> tuple:
                 p["from"] = came["from"]
             elif went and seen["season"] != season:
                 p["now_at"] = went
-        here = p["season"] == season or rec["goals"] or rec["player_id"] in by_hand or not (seen or has_list)
+        here = p["season"] == season or rec["goals"] or (added and "now_at" not in p) or not (seen or has_list)
         (now if here else before).append(p)
-
-    for x in listed:
-        rec = next((r for r in recs if _same_player(r, x["name"], x["jersey"])), None)
-        if rec:
-            recs.remove(rec)
-        add(rec or _listed_record(x["short"], x["club"], x["name"], x["jersey"]), x)
-    for r in recs:
-        add(r)
     now.sort(key=lambda p: (p["jersey"] is None, p["jersey"] or 0, p["player_name"].lower()))
     before.sort(key=lambda p: (-int(p["season"] or 0), p["player_name"].lower()))
     return now, before
 
 
-def _find_player(pid: str):
-    """The record behind a player's page address, or None. A name on KHU's lists leads to that player's profile if there is one."""
+def _find_player(pid: str) -> tuple:
+    """(the record behind a player's page address, their entry on KHU's lists or None), or (None, None). It is the
+    player's club of today, also when the address is that of an earlier club or of another spelling."""
     recs = _player_records()
-    if pid in recs:
-        return recs[pid]
-    for person in _plists.people(db):
-        rows = [r for r in person["rows"] if _pp.player_id(r["short"], r["club"], person["name"]) == pid]
-        if rows:
-            short, club, name = rows[-1]["short"], rows[-1]["club"], person["name"]
-            jersey = next((r["jersey"] for r in reversed(rows) if r["jersey"] is not None), None)
-            return next((r for r in recs.values() if r["league_short"] == short and _th_same_team(club, r["team_name"])
-                         and _same_player(r, name, jersey)), None) or _listed_record(short, club, name, jersey)
-    return None
+    rec, person = recs.get(pid), next((p for p in _plists.people(db) if pid in p["ids"]), None)
+    if rec and not person:  # a name KHU does not have, or spells differently
+        person = next((seen["person"] for seen, mine in _club_players(rec["team_name"], rec["league_short"], recs)[0] if rec in mine), None)
+    if not person:
+        return rec, None
+    last = person["rows"][-1]
+    club, short = last["club"], last["short"]
+    if rec and last["season"] != _seo.current_year(LEAGUES) and pid in _pp.added_by_hand():
+        club, short = rec["team_name"], rec["league_short"]
+    for seen, mine in _club_players(club, short, recs)[0]:
+        if seen["person"]["ids"] & person["ids"]:
+            return _record_of(seen, mine, recs), seen
+    return rec, None
 
 
 def _badge_of(club: str, league_short: str = "") -> str:
@@ -3999,12 +4019,11 @@ def get_player_profile(player_id: str, request: Request):
     _rate_limit(request, "player", 90, 60)
     if not re.fullmatch(r"[0-9a-f]{12}", player_id):
         raise HTTPException(status_code=404, detail="Player not found.")
-    rec = _find_player(player_id)
+    rec, seen = _find_player(player_id)
     if not rec:
         raise HTTPException(status_code=404, detail="Player not found.")
     entry = _find_standings_entry_for_team(rec["team_name"], "", rec["league_short"])
     league = LEAGUES_BY_SHORT.get(rec["league_short"], {})
-    seen = next((x for x in _listed_for(rec["team_name"], rec["league_short"]) if _same_player(rec, x["name"], x["jersey"])), None)
     clubs = [{"season": r["season"], "team": r["club"], "team_logo_url": _badge_of(r["club"], r["short"])}
              for r in reversed(seen["person"]["rows"] if seen else [])]
     return {**rec, "league": league.get("name", rec["league_short"]),
@@ -4034,11 +4053,9 @@ def admin_list_players(league: str = "", team: str = "", x_admin_token: str = He
     if not team:
         return {"players": []}
     season = _seo.current_year(LEAGUES)
-    recs = [r for r in _player_records().values()
-            if (not league or not r["league_short"] or r["league_short"].upper() == league.upper())
-            and _team_matches_fixture_side(team[:120], "", r["team_name"], "")]
-    recs += [{**_listed_record(x["short"], x["club"], x["name"], x["jersey"]), "last_listed": "" if x["season"] == season else x["season"]}
-             for x in _listed_for(team[:120], league[:10]) if not any(_same_player(r, x["name"], x["jersey"]) for r in recs)]
+    pairs, recs = _club_players(team[:120], league[:10], _player_records())
+    for seen, mine in pairs:
+        recs += mine or [{**_record_of(seen, mine), "last_listed": "" if seen["season"] == season else seen["season"]}]
     recs.sort(key=lambda r: (r.get("last_listed", "") != "", r["player_name"].lower()))
     return {"players": recs}
 
@@ -4068,7 +4085,7 @@ def admin_delete_player_profile(player_id: str, x_admin_token: str = Header(defa
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     pid = player_id[:12]
-    listed = any(pid in _plists.ids(p) for p in _plists.people(db))
+    listed = any(pid in p["ids"] for p in _plists.people(db))
     if not _pp.delete_profile(pid) and not listed:
         raise HTTPException(status_code=404, detail="That player is not on the app.")
     _plists.set_hidden(db, pid, True)

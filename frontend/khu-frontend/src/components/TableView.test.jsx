@@ -38,7 +38,7 @@ function Page({ start = null, league = "premier_league_men", ...props }) {
     <>
       <output>{past ? `${past.season}/${past.short}` : selected}</output>
       <TableView leagues={LEAGUES} selectedLeague={selected} setSelectedLeague={setSelected} past={past} setPast={setPast} standings={NOW} loading={false}
-        results={{ results: [game({ date: "06-12-2026 15:00", home_team: "USIU – A" })] }} isFavorite={() => false} {...props} />
+        isFavorite={() => false} {...props} />
     </>
   );
 }
@@ -133,11 +133,11 @@ describe("Table page", () => {
     expect(screen.getByRole("button", { name: "Transfers" })).toBeInTheDocument();
   });
 
-  it("this season has the league's results too", () => {
+  it("leaves this season's results to the Results page; an old season keeps its own", async () => {
     render(<Page />);
-    fireEvent.click(screen.getByRole("button", { name: "Results" }));
-    expect(screen.getByText("USIU – A")).toBeInTheDocument();
-    expect(document.querySelector(".mr-lgh")).toBeNull(); // the league is already named above
+    expect([...document.querySelectorAll(".sn-tabs button")].map((b) => b.textContent)).toEqual(["Table", "Top scorers", "Transfers"]);
+    fireEvent.change(await screen.findByLabelText("Season"), { target: { value: "2018" } });
+    expect(await screen.findByRole("button", { name: "Results (122)" })).toBeInTheDocument();
   });
 });
 

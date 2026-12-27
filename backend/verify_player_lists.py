@@ -51,7 +51,7 @@ check("nobody twice in one club's list", not [k for k, n in collections.Counter(
 check("over 600 players this season", sum(1 for s, *_ in rows if s == "2026") == 632)
 
 print("3. Only certain moves")
-P = lambda name, *rows: {"name": name, "rows": [{"season": s, "short": l, "club": c, "name": name, "jersey": None} for s, l, c in rows]}
+P = lambda name, *rows: {"name": name, "rows": [{"season": s, "short": l, "club": c, "name": name, "names": {name}, "jersey": None} for s, l, c in rows]}
 build = lambda every: {p["name"]: p for p in pl._build(every)}
 mv = lambda p: [(c["from"], c["from_season"], c["to"], c["season"]) for c in pl.changes(p)]
 check("one club, then another: a move", mv(P("A", ("2025", "PLM", "X"), ("2026", "PLM", "Y"))) == [("X", "2025", "Y", "2026")])
@@ -63,8 +63,17 @@ b = pl._build({("2025", "PLM"): {"X": [["ann", "Ann"]]}, ("2026", "PLM"): {"Y": 
 check("the same name on two pages at two clubs may be two people: no move", len(b) == 2 and not any(pl.changes(p) for p in b))
 b = build({("2025", "PLM"): {"USIU – A": [["lynn", "Lynn"]]}, ("2025", "PLW"): {"USIU – A Ladies": [["lynn", "Lynn"]]}, ("2026", "PLW"): {"USIU – A Ladies": [["lynn", "Lynn"]]}})
 check("a woman filed once under the men's club: ignored", [r["club"] for r in b["Lynn"]["rows"]] == ["USIU – A Ladies"] * 2 and pl.changes(b["Lynn"]) == [])
+check("one name written two ways is one name", all(pl.alike(a, b) for a, b in (("Eugine Sifuna", "Sifuna Eugine Nyaranga"), ("Dismas Kimutai", "Dismus Kimutai"), ("Owiti Alice", "Alice Owiti")))
+      and not any(pl.alike(a, b) for a, b in (("John Odera", "JohnMark Odera"), ("Faith Atieno", "Faith Osio"), ("Singh", "Kabir Singh"), ("Erick Otieno", "Erick Ochieng"))))
+b = pl._build({("2025", "PLM"): {"X": [["g", "Erick Otieno", 29], ["h", "Lewis Omondi"]]},
+               ("2026", "PLM"): {"X": [["a", "Faith Atieno", 19], ["b", "Faith Osio", 19], ["c", "Stephany Achieng", 25], ["d", "Stephey Achieng", 24], ["e", "James Mwangi", 8], ["f", "Kabir Bhamra", 8],
+                                       ["i", "Erick Ochieng", 29], ["j", "Levis Omondi", 23]]}})
+check("at one club, two spellings or one shirt in one season are one player; two shirts, or names with nothing in common, are two",
+      sorted(p["name"] for p in b) == ["Erick Ochieng", "Erick Otieno", "Faith Atieno", "James Mwangi", "Kabir Bhamra", "Levis Omondi", "Stephany Achieng", "Stephey Achieng"], sorted(p["name"] for p in b))
+b = pl._build({("2024", "PLM"): {"W": [["s", "Sutcliffe Usagi"]]}, ("2025", "PLM"): {"S": [["t", "Sutlife Usagi"]]}, ("2026", "PLM"): {"S": [["s", "Sutcliffe Usagi"]]}})
+check("a move is dated by the first season at the new club, whatever the spelling", [mv(p) for p in b] == [[("W", "2024", "S", "2025")]], [mv(p) for p in b])
 real = pl.moves(db, "2026")
-check("this season's real moves", len(real) == 24 and any(m["name"] == "JohnMark Odera" and m["from"] == "Strathmore University" and m["to"] == "Butali Warriors" for m in real)
+check("this season's real moves", len(real) == 23 and any(m["name"] == "JohnMark Odera" and m["from"] == "Strathmore University" and m["to"] == "Butali Warriors" for m in real)
       and not any(m["name"] in ("Lynn Mwangi", "Valentine Akinyi") for m in real), len(real))
 check("nobody 'moves' between a men's and a women's side", all(meta[m["short"]]["gender"] == meta[m["from_short"]]["gender"] for m in pl.moves(db)))
 
@@ -122,13 +131,45 @@ check("a profile on no list is not called a current player", "Juma Emmanuel" in 
 w = team("Wazalendo", "PLM")
 check("Wazalendo's players do not include Wazalendo Masters'", "James Baraka" not in {p["player_name"] for p in w["squad"] + w["squad_before"]})
 check("women's and men's sides stay apart", not {p["player_name"] for p in team("USIU – A", "PLM")["squad"]} & {p["player_name"] for p in team("USIU – A Ladies", "PLW")["squad"]})
+on = lambda name, lg: [p["player_name"] for k in ("squad", "squad_before") for p in team(name, lg)[k]]
+check("nobody is on a club's page twice", all(len(set(x)) == len(x) for x in (on("Impala", "SLM"), on("Daystar University Ladies", "SLW"), on("Sliders Hockey Club", "PLW")))
+      and "Dismas Kimutai" in on("Impala", "SLM") and "Dismus Kimutai" not in on("Impala", "SLM") and "Maureen Kipchirchir" not in on("Daystar University Ladies", "SLW"))
+
+print("5b. Names loaded from a file")
+loaded = [{"league_short": "PLM", "team_name": "Butali Warriors", "player_name": n, "jersey": j} for n, j in (("Eugine Sifuna", 33), ("Kennedy Munialo", 32), ("Arif Shah", 20))]
+pp.import_all(loaded + [{"league_short": "PLM", "team_name": "Butali Warriors", "player_name": "Hand Made", "position": "Defender"},
+                        {"league_short": "PLM", "team_name": "Butali Warriors", "player_name": "By Agent", "updated_by": "Agent One"}])
+t2 = team("Butali Warriors", "PLM"); now2, was2 = ({p["player_name"]: p for p in t2[k]} for k in ("squad", "squad_before"))
+check("KHU's list of 2023 loaded from a file does not make them this season's players", set(now2) == set(sq) | {"Hand Made", "By Agent"} and was2["Eugine Sifuna"]["season"] == "2025" and was2["Eugine Sifuna"]["jersey"] == 33, sorted(set(now2) ^ set(sq)))
+check("two spellings of one earlier player are one line", sum("Shah" in n for n in was2) == 1 and not any("Nyaranga" in n for n in was2), [n for n in was2 if "Shah" in n or "Nyaranga" in n])
+saved = [p for p in pp.export_all() if p["player_name"] in ("By Agent", "Typed In", "Festus Onyango")]
+hand = pp.added_by_hand()
+for p in saved: pp.delete_profile(p["player_id"])
+pp.import_all(saved)
+check("a restored backup remembers who added each player", pp.added_by_hand() == hand and len(hand) >= 3)
+pp.save_profile("SLM", "Strathmore University", "JohnMark Odera", 9, "Forward", "", False, "", png, by="Agent Two")
+b2 = team("Strathmore University", "SLM")
+check("somebody KHU lists elsewhere now is not this season's player of the old club, even with a profile there",
+      "JohnMark Odera" not in {p["player_name"] for p in b2["squad"]} and next(p for p in b2["squad_before"] if p["player_name"] == "JohnMark Odera")["now_at"] == "Butali Warriors")
+o1, o2 = pp.player_id("SLM", "Strathmore University", "JohnMark Odera"), pp.player_id("PLM", "Butali Warriors", "JohnMark Odera")
+pages = [c.get(f"/api/players/{i}").json() for i in (o1, o2)]
+check("the address at the old club opens the same page, at the new club, with the photo they had", all(q["team_name"] == "Butali Warriors" and q["has_photo"] and q["player_id"] == o1 for q in pages)
+      and next(p for p in team("Butali Warriors", "PLM")["squad"] if p["player_name"] == "JohnMark Odera")["player_id"] == o1 and c.get(f"/api/players/{o1}/photo").status_code == 200)
+pp.delete_profile(o1)
+d1, d2 = (pp.player_id("SLM", "Impala", n) for n in ("Dismas Kimutai", "Dismus Kimutai"))
+check("either spelling opens the same page", d1 != d2 and c.get(f"/api/players/{d1}").json()["player_name"] == c.get(f"/api/players/{d2}").json()["player_name"] == "Dismas Kimutai")
+pl.set_hidden(db, d2, True)
+check("and removing one removes the player", c.get(f"/api/players/{d1}").status_code == 404 and not any("Kimutai" in p["player_name"] for p in team("Impala", "SLM")["squad"] if p["jersey"] == 21))
+pl.set_hidden(db, d2, False)
+for n in [x["player_name"] for x in loaded] + ["Hand Made", "By Agent"]: pp.delete_profile(pp.player_id("PLM", "Butali Warriors", n))
+
 pp.add_from_source("NLM-EZ", "Black Tigers", "Zone Player", 4)
 check("a club without a list of its own keeps the players it had", [p["player_name"] for p in team("Black Tigers", "NLM-EZ")["squad"]] == ["Zone Player"])
 
 print("6. Players and moves")
 r = c.get("/api/players/moves").json()
 m = next(x for x in r["moves"] if x["player_name"] == "JohnMark Odera")
-check("moves of this season, with both clubs' badges", r["season"] == "2026" and len(r["moves"]) == 24 and m["from_badge"].startswith(K) and m["to_badge"].startswith(K) and m["from_season"] == "2025")
+check("moves of this season, with both clubs' badges", r["season"] == "2026" and len(r["moves"]) == 23 and m["from_badge"].startswith(K) and m["to_badge"].startswith(K) and m["from_season"] == "2025")
 check("moves of an earlier season", {x["to"] for x in c.get("/api/players/moves", params={"season": "2023"}).json()["moves"]} == {"Sikh Union Nairobi"})
 check("odd seasons refused", c.get("/api/players/moves", params={"season": "20x6"}).status_code == 422)
 p = c.get(f"/api/players/{m['player_id']}").json()

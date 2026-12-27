@@ -175,8 +175,14 @@ def _load():
         finally:
             conn.close()
         _loaded.update(at=time.time(), profiles={r["player_id"]: _row_public(r) for r in rows},
-                       by_hand=frozenset(r["player_id"] for r in rows if r["updated_by"] != "khu-website"))
+                       by_hand=frozenset(r["player_id"] for r in rows if _by_hand(r)))
     return _loaded
+
+
+def _by_hand(r) -> bool:
+    """An admin or a club's agent added or completed this one. A restored file does not always say who did, but a
+    position, captain, nationality or bio is never on KHU's site."""
+    return r["updated_by"] not in ("khu-website", "restore") or bool(r["position"] or r["captain"] or r["nationality"] or r["bio"])
 
 
 def load_profiles() -> dict:
@@ -238,7 +244,7 @@ def import_all(items) -> int:
                             captain, bio, photo_mime, photo_b64, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                          (pid, str(r["league_short"]).upper()[:20], str(r["team_name"])[:120], str(r["player_name"])[:80], jersey, pos,
                           str(r.get("nationality", ""))[:40], 1 if r.get("captain") else 0, str(r.get("bio", ""))[:300],
-                          mime, b64, datetime.now().isoformat(), "restore"))
+                          mime, b64, datetime.now().isoformat(), str(r.get("updated_by") or "restore")[:60]))
             n += 1
         conn.commit()
     finally:
