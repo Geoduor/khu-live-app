@@ -3,6 +3,7 @@ import { getPlayer, playerPhotoUrl } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
+import { TrophyIcon } from "./Icons";
 import { shortDate } from "../utils/khuDate";
 
 function initials(name) {
@@ -20,8 +21,14 @@ export function PlayerAvatar({ id, name, hasPhoto, size = 44, version }) {
   return <div className="pl-avatar pl-avatar-fallback" style={style} aria-hidden="true">{initials(name)}</div>;
 }
 
-/** One player: photo, details, season stats and the goals they've scored. */
-export default function PlayerProfile({ playerId, onBack, onOpenTeam }) {
+/** "6 goals, 1 yellow" of one season, or "" when KHU's sheets name the player for nothing. */
+function record(s) {
+  const parts = [s?.goals && `${s.goals} ${s.goals === 1 ? "goal" : "goals"}`, ...["green", "yellow", "red"].map((c) => s?.[`${c}_cards`] && `${s[`${c}_cards`]} ${c}`)];
+  return parts.filter(Boolean).join(", ");
+}
+
+/** One player: photo, details, clubs, awards, and the goals and cards on record. */
+export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatch }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
 
@@ -68,44 +75,51 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam }) {
 
           {data.bio && <div className="profile-block"><div className="pl-bio">{data.bio}</div></div>}
 
-          {data.clubs?.length > 0 && (
+          {data.awards?.length > 0 && (
             <div className="profile-block">
-              <div className="profile-block-title">Clubs</div>
+              <div className="profile-block-title">Awards</div>
               <ul className="pl-clubs">
-                {data.clubs.map((c) => (
-                  <li key={`${c.season}|${c.team}`}><b>{c.season}</b><TeamLogo src={c.team_logo_url} name={c.team} className="mr-logo" /><span>{c.team}</span></li>
-                ))}
+                {data.awards.map((a) => <li key={`${a.season}|${a.award}`}><b>{a.season}</b><TrophyIcon size={18} className="sn-cup" /><span>{a.award}, {a.league}</span></li>)}
               </ul>
-              <div className="ts-note">Seasons in which KHU&apos;s website listed this player. Some may be missing.</div>
             </div>
           )}
 
-          {(data.goals > 0 || data.has_stat_line) && (
+          {(data.goals > 0 || data.green_cards > 0 || data.yellow_cards > 0 || data.red_cards > 0 || data.has_stat_line) && (
             <div className="profile-block">
               <div className="profile-block-title">This season</div>
               <div className="pl-stats">
                 <div><b>{data.goals}</b><span>Goals</span></div>
                 {data.has_stat_line && <div><b>{data.appearances}</b><span>Apps</span></div>}
-                {data.has_stat_line && <div><b>{data.green_cards}</b><span>Green</span></div>}
-                {data.has_stat_line && <div><b>{data.yellow_cards}</b><span>Yellow</span></div>}
-                {data.has_stat_line && <div><b>{data.red_cards}</b><span>Red</span></div>}
+                {["green", "yellow", "red"].map((c) => (data.has_stat_line || data[`${c}_cards`] > 0) && <div key={c}><b>{data[`${c}_cards`]}</b><span>{c}</span></div>)}
               </div>
-              <div className="ts-note">Based on what has been recorded in KHU Live. It may not include every game.</div>
+              <div className="ts-note">KHU&apos;s match sheets name players for some games only, so there may be more.</div>
             </div>
           )}
 
           {data.goals_log.length > 0 && (
             <div className="profile-block">
-              <div className="profile-block-title">Goals this season ({data.goals_log.length})</div>
-              <div className="match-list">
-                {data.goals_log.map((g, i) => (
-                  <div key={i} className="mini-match-row">
-                    <div className="mini-match-date">{shortDate(g.date)}</div>
-                    <div className="mini-match-opp">vs {g.opponent}</div>
-                    <div className="mini-match-result">{g.minute != null ? `${g.minute}'` : ""}</div>
-                  </div>
-                ))}
+              <div className="profile-block-title">Goals this season</div>
+              <div className="mr-lg">
+                <ul className="st-list">
+                  {data.goals_log.map((g, i) => {
+                    const inner = <><span className="st-who"><b>{g.opponent}</b><small>{shortDate(g.date)}</small></span><span className="st-value"><b>{g.minute != null ? `${g.minute}'` : ""}</b></span></>;
+                    return <li key={i}>{g.match_url && onOpenMatch ? <button type="button" className="st-row" onClick={() => onOpenMatch(g.match_url)}>{inner}</button> : <div className="st-row">{inner}</div>}</li>;
+                  })}
+                </ul>
               </div>
+            </div>
+          )}
+
+          {data.clubs?.length > 0 && (
+            <div className="profile-block">
+              <div className="profile-block-title">Clubs</div>
+              <ul className="pl-clubs">
+                {data.clubs.map((c, i) => {
+                  const did = data.clubs.findIndex((x) => x.season === c.season) === i && record(data.seasons?.find((s) => s.season === c.season));
+                  return <li key={`${c.season}|${c.team}`}><b>{c.season}</b><TeamLogo src={c.team_logo_url} name={c.team} className="mr-logo" /><span>{c.team}{did && <small>{did}</small>}</span></li>;
+                })}
+              </ul>
+              <div className="ts-note">Seasons in which KHU&apos;s website listed this player. Some may be missing.</div>
             </div>
           )}
         </>

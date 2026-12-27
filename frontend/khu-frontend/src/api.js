@@ -161,8 +161,9 @@ export const peekAllTeamsFlat = () => peek("/api/teams/all");
 export const updatePushFavorites = (endpoint, favoriteTeams) =>
   api.post("/api/push/update-favorites", { endpoint, favoriteTeams }).then(r => r.data);
 
-export const getTopScorers = (leagueShort = "") => kept("/api/players/top-scorers", leagueShort ? { league_short: leagueShort } : undefined);
-export const peekTopScorers = (leagueShort = "") => peek("/api/players/top-scorers", leagueShort ? { league_short: leagueShort } : undefined);
+/** Scorers, cards, clubs and standout games of a league, for a season ("" = this one). */
+export const getStats = (league, season = "") => kept("/api/stats", { league, season });
+export const peekStats = (league, season = "") => peek("/api/stats", { league, season });
 
 // ── Tournaments (separate from league data) ──
 export const getTournaments = () => kept("/api/tournaments");

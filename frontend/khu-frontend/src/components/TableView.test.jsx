@@ -4,7 +4,7 @@ import { render, screen, fireEvent, within, waitFor } from "@testing-library/rea
 
 const api = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
-  teamLogoUrl: (u) => u, getTopScorers: () => Promise.resolve({ players: [] }), peekTopScorers: () => null,
+  teamLogoUrl: (u) => u, getStats: (...a) => api.getStats(...a), peekStats: () => null,
   peekSeasons: () => null, peekSeason: () => null, peekMatchHistory: () => null, peekMoves: () => null,
   getMoves: (season) => Promise.resolve({ season: season || "2026", moves: [{ player_id: "p", player_name: "Moses Muigai", league_short: "PLM", from: "Strathmore University", from_season: "2017", to: "Western Jaguars" }] }),
   getSeasons: (...a) => api.getSeasons(...a), getSeason: (...a) => api.getSeason(...a), getMatchHistory: (...a) => api.getMatchHistory(...a),
@@ -34,10 +34,11 @@ const game = (o) => ({ home_team: "Kenya Police", away_team: "Butali Warriors", 
 function Page({ start = null, league = "premier_league_men", ...props }) {
   const [past, setPast] = useState(start);
   const [selected, setSelected] = useState(league);
+  const [view, setView] = useState("table");
   return (
     <>
       <output>{past ? `${past.season}/${past.short}` : selected}</output>
-      <TableView leagues={LEAGUES} selectedLeague={selected} setSelectedLeague={setSelected} past={past} setPast={setPast} standings={NOW} loading={false}
+      <TableView leagues={LEAGUES} selectedLeague={selected} setSelectedLeague={setSelected} past={past} setPast={setPast} view={view} setView={setView} standings={NOW} loading={false}
         isFavorite={() => false} {...props} />
     </>
   );
@@ -50,6 +51,7 @@ const pick = async (year) => {
 
 beforeEach(() => {
   api.getSeasons = vi.fn(() => Promise.resolve(SEASONS));
+  api.getStats = vi.fn(() => new Promise(() => {}));
   api.getSeason = vi.fn((label) => Promise.resolve({ label, data: { leagues: [
     { short: "PLM", standings: [row(1, "Butali Warriors", 60), row(2, "Kenya Police", 60)], groups: [], about: "Worked out from the 122 of 132 results we could find.", final: true },
     { short: "PLW", standings: [row(1, "Telkom Orange", 36)], groups: [], about: "", final: true }] } }));
@@ -80,7 +82,7 @@ describe("Table page", () => {
 
   it("shows the season's results of that league, with a page at a time", async () => {
     render(<Page start={{ season: "2018", short: "PLM" }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Results (122)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Results" }));
     expect(await screen.findByText("Sunday 9 Dec 2018")).toBeInTheDocument();
     expect(api.getMatchHistory).toHaveBeenCalledWith(expect.objectContaining({ season: "2018", league: "PLM", kind: "results", offset: 0 }));
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
@@ -135,9 +137,40 @@ describe("Table page", () => {
 
   it("leaves this season's results to the Results page; an old season keeps its own", async () => {
     render(<Page />);
-    expect([...document.querySelectorAll(".sn-tabs button")].map((b) => b.textContent)).toEqual(["Table", "Top scorers", "Transfers"]);
+    expect([...document.querySelectorAll(".sn-tabs button")].map((b) => b.textContent)).toEqual(["Table", "Stats", "Transfers"]);
     fireEvent.change(await screen.findByLabelText("Season"), { target: { value: "2018" } });
-    expect(await screen.findByRole("button", { name: "Results (122)" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Results" })).toBeInTheDocument();
+  });
+
+  it("stays on Stats when the season or the league changes, and asks for the right one", async () => {
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Stats" }));
+    expect(api.getStats).toHaveBeenLastCalledWith("PLM", "");
+    await pick("2018");
+    expect(await screen.findByRole("button", { name: "Stats" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith("PLM", "2018"));
+    fireEvent.click(screen.getByRole("tab", { name: "Premier Women" }));
+    await waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith("PLW", "2018"));
+    fireEvent.click(screen.getByRole("button", { name: /^Results/ }));
+    fireEvent.change(screen.getByLabelText("Season"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Table" })).toHaveAttribute("aria-pressed", "true"); // this season has no Results here
+  });
+
+  it("names the players honoured at the end of a season", async () => {
+    const open = vi.fn();
+    const from = { by: "Hockey Jamii 7", url: "https://k/jamii-7.pdf", season: "2018", short: "PLM" };
+    const honoured = [{ ...from, award: "MVP", player: "Griffins Okombe", club: "Wazalendo", player_id: "g1" }, { ...from, award: "Top scorer", player: "Denzel Rono", club: "", player_id: "" }];
+    api.getSeasons = () => Promise.resolve({ current: "2026", seasons: [{ label: "2018", title: "2018 season", note: "", leagues: [lg("PLM", "Premier League Men", "men", 1, { results: 122, awards: honoured }),
+      lg("NLM-EZ", "National League Men — Eastern Zone", "men", 3, { results: 9, awards: honoured.map((a) => ({ ...a, short: "NLM" })) })] }] });
+    render(<Page start={{ season: "2018", short: "PLM" }} onOpenPlayer={open} />);
+    const list = await screen.findByRole("region", { name: "Honours" });
+    expect(within(list).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["MVPGriffins OkombeWazalendo", "Top scorerDenzel Rono"]);
+    expect(within(list).getAllByRole("button")).toHaveLength(1); // a name on no list of KHU's has no page
+    fireEvent.click(within(list).getByText("Griffins Okombe"));
+    expect(open).toHaveBeenCalledWith("g1");
+    expect(screen.getByRole("link", { name: "Hockey Jamii 7" })).toHaveAttribute("href", "https://k/jamii-7.pdf");
+    fireEvent.click(screen.getByRole("tab", { name: "National · Eastern" }));
+    expect(screen.getByText("MVP, all zones")).toBeInTheDocument();
   });
 });
 

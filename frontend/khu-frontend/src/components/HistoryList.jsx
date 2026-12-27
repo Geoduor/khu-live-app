@@ -4,8 +4,8 @@ import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import { useMatchHistory } from "../hooks/useMatchHistory";
 
-/** Old games from the archive, newest first, a page at a time. count: say how many there are over the list. */
-export default function HistoryList({ kind = "results", season = "", league = "", team = "", count = true, unit = "results", empty, onOpenMatch, isFavorite }) {
+/** Old games from the archive, newest first, a page at a time, with how many there are over the list. */
+export default function HistoryList({ kind = "results", season = "", league = "", team = "", unit = "results", empty, onOpenMatch, isFavorite }) {
   const { rows, total, loading, failed, more, retry } = useMatchHistory({ kind, season, league, team });
   if (!rows.length) {
     if (failed) {
@@ -20,7 +20,7 @@ export default function HistoryList({ kind = "results", season = "", league = ""
   }
   return (
     <>
-      {count && <div className="archive-count">{total} {total === 1 ? unit.replace(/s$/, "") : unit}</div>}
+      <div className="archive-count">{total} {total === 1 ? unit.replace(/s$/, "") : unit}</div>
       <MatchRows matches={rows} onOpenMatch={onOpenMatch} isFavorite={isFavorite} newestFirst unit={unit} oneLeague={Boolean(league)} withYear />
       {rows.length < total && (
         <button type="button" className="archive-more" disabled={loading} onClick={more}>{loading ? "Loading..." : "Show more"}</button>

@@ -77,11 +77,22 @@ describe("A player's page", () => {
     expect(within(clubs).getAllByRole("listitem").map((l) => l.querySelector("b").textContent + " " + l.lastChild.textContent)).toEqual(["2026 Butali Warriors", "2025 Strathmore University"]);
     expect(screen.queryByText("This season")).toBeNull();
     expect(screen.queryByText(/Goals this season/)).toBeNull();
+    expect(screen.queryByText("Awards")).toBeNull();
   });
-  it("shows recorded goals when there are some", async () => {
-    api.getPlayer = () => Promise.resolve({ ...rec, goals: 1, goals_log: [{ date: "06-12-2026 15:00", opponent: "Kenya Police", minute: 12 }], clubs: [] });
-    render(<PlayerProfile playerId="a1" onBack={() => {}} />);
-    expect(await screen.findByText("Goals this season (1)")).toBeInTheDocument();
+  it("shows goals and cards on record, this season and before, and opens the game", async () => {
+    const open = vi.fn();
+    const none = { goals: 0, green_cards: 0, yellow_cards: 0, red_cards: 0 };
+    api.getPlayer = () => Promise.resolve({ ...rec, ...none, goals: 1, green_cards: 2, goals_log: [{ date: "2026-12-06 15:00", opponent: "Kenya Police", minute: 12, match_url: "https://k/m" }],
+      clubs: [{ season: "2026", team: "Butali Warriors" }, { season: "2025", team: "Strathmore University" }, { season: "2025", team: "Sailors" }, { season: "2024", team: "Sailors" }],
+      seasons: [{ season: "2026", ...none, goals: 1, green_cards: 2 }, { season: "2025", ...none, goals: 6, yellow_cards: 1 }],
+      awards: [{ season: "2025", award: "Top scorer", league: "Premier League Men" }] });
+    render(<PlayerProfile playerId="a1" onBack={() => {}} onOpenMatch={open} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Kenya Police/ }));
+    expect(open).toHaveBeenCalledWith("https://k/m");
     expect(screen.getByText("6 Dec 2026")).toBeInTheDocument();
+    expect([...document.querySelectorAll(".pl-stats > div")].map((d) => d.textContent)).toEqual(["1Goals", "2green"]); // no box for a colour never shown
+    expect(screen.getByText("Top scorer, Premier League Men")).toBeInTheDocument();
+    const clubs = screen.getByText("Clubs").parentElement.querySelectorAll("li");
+    expect([...clubs].map((l) => l.textContent)).toEqual([expect.stringMatching(/Warriors1 goal, 2 green$/), expect.stringMatching(/University6 goals, 1 yellow$/), expect.stringMatching(/Sailors$/), expect.stringMatching(/Sailors$/)]);
   });
 });

@@ -64,6 +64,7 @@ function App() {
   const [leagues, setLeagues] = useState(() => firstLook.leagues?.leagues || []);
   const [selectedLeague, setSelectedLeague] = useState(initialPlace.league || "premier_league_men");
   const [past, setPast] = useState(initialPlace.past); // Table tab on an old season: {season, short}; null = this season
+  const [tableView, setTableView] = useState(initialPlace.view); // Table tab: "table" | "stats" | "moves" | "results" (of an old season)
   const [standings, setStandings] = useState(null);
   const [fixtures, setFixtures] = useState(() => firstLook.fixtures);
   const [results, setResults] = useState(() => firstLook.results);
@@ -85,7 +86,7 @@ function App() {
   const [overlay, setOverlay] = useState(initialPlace.overlay); // { type: 'team'|'match'|..., url } | null — restored from the address after a refresh
   const [cups, setCups] = useState(initialPlace.cups); // Cups tab: champions / open tournament / Men-Women / Matches-Tables
   const openTeam = (url, name = "", league = "") => setOverlay({ type: "team", url, name, league });
-  const openMatch = (url) => setOverlay({ type: "match", url });
+  const openMatch = (url) => setOverlay((prev) => ({ type: "match", url, from: prev && prev.type !== "match" ? prev : null }));
   const openBracket = () => setOverlay({ type: "bracket" });
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
@@ -104,7 +105,7 @@ function App() {
     window.scrollTo(0, 0);
   }, []);
   // A year on the champions list opens that season on the Table page.
-  const openSeason = useCallback((season) => { setPast({ season, short: "" }); setTab("table"); window.scrollTo(0, 0); }, []);
+  const openSeason = useCallback((season) => { setPast({ season, short: "" }); setTableView("table"); setTab("table"); window.scrollTo(0, 0); }, []);
   // The Shop button only appears once at least one store has been set up.
   const [shopOpen, setShopOpen] = useState(false);
   useEffect(() => {
@@ -115,9 +116,9 @@ function App() {
   }, []);
 
   // Keep the address bar in step with the open tab so a refresh stays put, and follow manual address changes.
-  useEffect(() => { writeHash({ tab, league: selectedLeague, past, cups, overlay }); }, [tab, selectedLeague, past, cups, overlay]);
+  useEffect(() => { writeHash({ tab, league: selectedLeague, past, view: tableView, cups, overlay }); }, [tab, selectedLeague, past, tableView, cups, overlay]);
   useEffect(() => {
-    const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setPast(p.past); setCups(p.cups); setOverlay(p.overlay); };
+    const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setPast(p.past); setTableView(p.view); setCups(p.cups); setOverlay(p.overlay); };
     // Back and Forward between screens: some browsers report these as popstate only.
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onHash);
@@ -413,10 +414,10 @@ function App() {
           <TeamProfile teamUrl={overlay.url} teamName={overlay.name} league={overlay.league} onBack={closeOverlay} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenVersus={openVersus} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
         )}
         {overlay?.type === "player" && (
-          <PlayerProfile playerId={overlay.id} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} />
+          <PlayerProfile playerId={overlay.id} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenMatch={openMatch} />
         )}
         {overlay?.type === "match" && (
-          <MatchDetail matchUrl={overlay.url} onBack={closeOverlay} onOpenTeam={openTeam} onOpenVersus={openVersus} />
+          <MatchDetail matchUrl={overlay.url} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenVersus={openVersus} />
         )}
         {overlay?.type === "versus" && (
           <VersusView a={overlay.a} b={overlay.b} league={overlay.league} onBack={() => setOverlay(overlay.from || null)} />
@@ -430,7 +431,7 @@ function App() {
           <HomeView
             leagues={leagues}
             loadingLeagues={loadingLeagues}
-            onSelectLeague={(key) => { setSelectedLeague(key); setPast(null); setTab("table"); }}
+            onSelectLeague={(key) => { setSelectedLeague(key); setPast(null); setTableView("table"); setTab("table"); }}
             fixtures={fixtures}
             results={results}
             live={live}
@@ -456,6 +457,8 @@ function App() {
             setSelectedLeague={setSelectedLeague}
             past={past}
             setPast={setPast}
+            view={tableView}
+            setView={setTableView}
             standings={standings}
             loading={loadingStandings}
             onOpenTeam={openTeam}
@@ -487,7 +490,7 @@ function App() {
           const active = tab === t.id && !overlay;
           return (
             <AppLink key={t.id} className={`bnav-btn ${active ? "active" : ""}`} href={t.href} aria-current={active ? "page" : undefined}
-              onOpen={() => { setTab(t.id); closeOverlay(); }}>
+              onOpen={() => { if (t.id === "table") setTableView("table"); setTab(t.id); closeOverlay(); }}>
               <span className="bnav-icon-wrap"><span className="bnav-icon">{t.icon}</span></span>
               {t.label}
             </AppLink>

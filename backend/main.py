@@ -1907,8 +1907,9 @@ def apply_match_corrections(data: dict) -> int:
 #     is wrong; a person decides;
 #   * the agreement must hold for KHU_RETIRE_CYCLES refreshes in a row
 #     (default 2), so one odd page cannot delete anything;
-#   * a manual result carrying goal scorers or cards is kept: KHU does not
-#     publish those, so deleting the row would lose them for good;
+#   * a manual result carrying goal scorers or cards is kept: KHU names them
+#     for some games only, so deleting the row could lose them for good. They
+#     are shown on KHU's copy of the game (add_match_sheets);
 #   * KHU_AUTO_RETIRE=0 switches the whole thing off.
 # Everything it does is written to the log.
 
@@ -1967,7 +1968,7 @@ def retire_caught_up_manual_edits(data: dict, complete_shorts: set) -> dict:
             out["conflicts"] += 1
             continue
         if r.get("scorers") or r.get("cards"):
-            _manual_kept_for_scorers.add(mk)     # KHU agrees, but KHU has no scorers: keep ours
+            _manual_kept_for_scorers.add(mk)     # KHU agrees, and ours names the scorers: keep it
             continue
         _retire_streak[slot] = _retire_streak.get(slot, 0) + 1
         seen.add(slot)
@@ -2002,6 +2003,25 @@ def retire_caught_up_manual_edits(data: dict, complete_shorts: set) -> dict:
     if out["conflicts"]:
         logger.warning(f"{out['conflicts']} manual result(s) disagree with KHU's published score — kept, please review")
     return out
+
+
+def _with_sheet(m: dict) -> dict:
+    """A played game with its goal scorers and cards: those an admin or agent entered, else KHU's match sheet."""
+    if (m.get("scorers") or m.get("cards")) and m.get("scorers_from") != "khu":
+        return m
+    sheet = _sheets.of(db, m, _plists.by_page(db))
+    return {**m, **(sheet or {"scorers": [], "cards": []}), "scorers_from": "khu" if sheet else ""}
+
+
+def add_match_sheets(data: dict):
+    """Give every result of a fixtures/results snapshot its goal scorers and cards. Scorers entered by hand also show
+    when KHU has the result itself."""
+    by_hand = {_result_signature(r): r for r in db.load_manual_results() if r.get("scorers") or r.get("cards")}
+    results = []
+    for m in data.get("results") or []:
+        r = by_hand.get(_result_signature(m))
+        results.append({**m, "scorers": r.get("scorers") or [], "cards": r.get("cards") or [], "scorers_from": ""} if r else _with_sheet(m))
+    data["results"] = results
 
 
 def refresh_fixtures_results(only_team_names=None):
@@ -2141,6 +2161,9 @@ def refresh_fixtures_results(only_team_names=None):
             filled += backfill_match_logos(data.get("live", []), logo_lookup, fuzzy_records)
             if filled:
                 logger.info(f"Backfilled {filled} missing team logo(s) from standings data")
+
+        # ── Goal scorers and cards: those entered by hand, else KHU's match sheets ──
+        add_match_sheets(data)
 
         # Success means the LIVE SCRAPE produced something this cycle.
         # PDF/manual entries and carried-over data must not count — they
@@ -2334,6 +2357,7 @@ def load_from_cache_on_boot():
         _pristine_standings[key] = copy.deepcopy(data.get("standings", []))
     cached_fr = db.load_fixtures_results()
     if cached_fr:
+        add_match_sheets(cached_fr)
         cache["fixtures_results"] = cached_fr
 
     # ── Re-apply every overlay (manual-result effects + corrections)
@@ -2671,6 +2695,11 @@ def archive_current_matches():
         n = db.archive_matches(items)
         if n:
             logger.info(f"Match archive: {n} new/updated record(s)")
+        moved = _th.moved_copies(items)
+        if moved:
+            db.delete_archive_matches(moved)
+            _th.drop(moved)
+            logger.info(f"Match archive: {len(moved)} old copy(ies) of games KHU moved to another day removed")
     except Exception as e:  # noqa: BLE001
         logger.error(f"Match archive failed: {type(e).__name__}: {e}")
 
@@ -3757,25 +3786,25 @@ def set_player_stats(payload: PlayerStatsInput, x_admin_token: str = Header(defa
 
 def _derive_scorers_from_results() -> dict:
     """
-    Goals tallied from the goal scorers recorded on individual results
-    (manual entries). Key: (league_short, team, player) lower-cased.
+    Goals and cards tallied from this season's results (match sheets of KHU,
+    or entered by hand). Key: (league_short, team, player) lower-cased.
     """
     short_by_name = {lg["name"]: lg["short"] for lg in LEAGUES.values()}
-    fr = cache.get("fixtures_results") or {}
-    out: dict = {}
-    for m in fr.get("results", []) or []:
-        short = short_by_name.get(m.get("league", ""), "")
-        for sc in m.get("scorers", []) or []:
-            name = (sc.get("player_name") or "").strip()
-            team = m.get("home_team") if sc.get("team") == "home" else m.get("away_team")
-            if not name or not team:
-                continue
-            key = (short, team.lower(), name.lower())
-            row = out.setdefault(key, {"league_short": short, "team_name": team, "player_name": name,
-                                       "goals": 0, "appearances": 0, "yellow_cards": 0, "red_cards": 0,
-                                       "green_cards": 0, "derived": True})
-            row["goals"] += 1
-    return out
+    results = (cache.get("fixtures_results") or {}).get("results") or []
+    rows = _sstats.tally([{**m, "league_short": m.get("league_short") or short_by_name.get(m.get("league"), "")} for m in results])
+    return {(r["league_short"], r["team_name"].lower(), r["player_name"].lower()): {**r, "derived": True} for r in rows}
+
+
+def _season_people(league_short: str = "") -> list:
+    """This season's goals and cards by player, with player_id. A stat line an admin or agent entered stands for all we
+    know of that player, whichever way the name is spelt."""
+    person = {pid: i for i, p in enumerate(_plists.people(db)) for pid in p["ids"]}
+    rows = [{**r, "player_id": r.get("player_id") or _pp.player_id(r.get("league_short", ""), r.get("team_name", ""), r.get("player_name", ""))}
+            for r in [*db.load_player_stats(), *_derive_scorers_from_results().values()]
+            if not league_short or r.get("league_short", "").upper() == league_short]
+    who = lambda r: person.get(r["player_id"], r["player_id"])
+    by_hand = {who(r) for r in rows if not r.get("derived")}
+    return [r for r in rows if not r.get("derived") or who(r) not in by_hand]
 
 
 @app.get("/api/players/top-scorers")
@@ -3786,21 +3815,9 @@ def get_top_scorers(league_short: str = ""):
 
     Two sources, merged: season-to-date stat lines entered by admin/agents
     (authoritative — they win for the same player) and goals tallied from
-    the scorers recorded on individual results.
+    the scorers of individual results. The app itself now uses /api/stats.
     """
-    manual = db.load_player_stats()
-    manual_keys = {((s.get("league_short") or ""), (s.get("team_name") or "").lower(), (s.get("player_name") or "").lower())
-                   for s in manual}
-    stats = list(manual)
-    for key, row in _derive_scorers_from_results().items():
-        if key not in manual_keys:
-            stats.append(row)
-    if league_short:
-        stats = [s for s in stats if s.get("league_short", "").upper() == league_short.strip().upper()]
-    stats = [s for s in stats if (s.get("goals") or 0) > 0 or not s.get("derived")]
-    stats.sort(key=lambda s: (-(s.get("goals") or 0), (s.get("player_name") or "").lower()))
-    stats = [{**s, "player_id": _pp.player_id(s.get("league_short", ""), s.get("team_name", ""), s.get("player_name", ""))}
-             for s in stats]
+    stats = _sstats.by_goals(_season_people(league_short.strip().upper()))
     return {"players": stats, "count": len(stats)}
 
 
@@ -3982,24 +3999,25 @@ def _badge_of(club: str, league_short: str = "") -> str:
     return (_find_standings_entry_for_team(club, "", league_short) or {}).get("team_logo_url") or _pdata.badge(club)
 
 
-def _goals_log(rec: dict) -> list:
-    """Each goal this player is recorded as scoring, newest first."""
-    short_by_name = {lg["name"]: lg["short"] for lg in LEAGUES.values()}
-    fr = cache.get("fixtures_results") or {}
+def _player_events(rec: dict, seen: dict) -> list:
+    """Every goal and card on record for a player, in any season and for any club, newest first: [{what: goal, green,
+    yellow or red, season, date, opponent, minute, match_url}]. KHU's sheets give the player's page; anybody entered
+    by hand is found by name and club."""
+    rows = seen["person"]["rows"] if seen else []
+    pages = {page for r in rows for page in r["pages"]}
+    names = {n.lower() for r in rows for n in r["names"]} | {rec["player_name"].lower()}
+    clubs = {_normalize_team_name(c) for c in [rec["team_name"], *(r["club"] for r in rows)]}
     out = []
-    for m in fr.get("results", []) or []:
-        if short_by_name.get(m.get("league", ""), "") != rec["league_short"]:
-            continue
-        for sc in m.get("scorers", []) or []:
-            if (sc.get("player_name") or "").strip().lower() != rec["player_name"].lower():
-                continue
-            side_team = m.get("home_team") if sc.get("team") == "home" else m.get("away_team")
-            if (side_team or "").lower() != rec["team_name"].lower():
-                continue
-            opp = m.get("away_team") if sc.get("team") == "home" else m.get("home_team")
-            out.append({"date": m.get("date", ""), "opponent": opp or "", "minute": sc.get("minute")})
-    out.sort(key=lambda g: _parse_match_date(g["date"]), reverse=True)
-    return out
+    for g in {r["key"]: r for r in [*_th.games(db.load_played_archive), *_th_live_rows()]}.values():
+        by_name = lambda side, name: name.strip().lower() in names and _normalize_team_name(g[f"{side}_team"]) in clubs
+        if (g["scorers"] or g["cards"]) and g["scorers_from"] != "khu":
+            events = [(x["team"], x.get("card_type") or "goal", x.get("minute")) for x in g["scorers"] + g["cards"] if by_name(x["team"], x["player_name"])]
+        else:
+            events = [(side, what, minute) for side, what, minute, name, page in _sheets.events(db, g)
+                      if (page in pages if page else by_name(side, name))]
+        out += [{"what": what, "season": g["season"], "date": f"{g['date']} {g['time']}".strip(), "minute": minute, "match_url": g["match_url"],
+                 "opponent": g["away_team" if side == "home" else "home_team"]} for side, what, minute in events]
+    return sorted(out, key=lambda e: (e["date"], e["minute"] or 0), reverse=True)
 
 
 @app.get("/api/players/moves")
@@ -4026,10 +4044,18 @@ def get_player_profile(player_id: str, request: Request):
     league = LEAGUES_BY_SHORT.get(rec["league_short"], {})
     clubs = [{"season": r["season"], "team": r["club"], "team_logo_url": _badge_of(r["club"], r["short"])}
              for r in reversed(seen["person"]["rows"] if seen else [])]
+    events, this = _player_events(rec, seen), _seo.current_year(LEAGUES)
+    totals = collections.Counter((e["season"], "goals" if e["what"] == "goal" else f"{e['what']}_cards") for e in events)
+    count = lambda season: {k: totals[(season, k)] for k in ("goals", "green_cards", "yellow_cards", "red_cards")}
+    if not rec["has_stat_line"]:
+        rec = {**rec, **count(this)}
     return {**rec, "league": league.get("name", rec["league_short"]),
             "team_url": (entry or {}).get("team_url", "") or _pdata.page(rec["team_name"]),
             "team_logo_url": (entry or {}).get("team_logo_url", "") or _pdata.badge(rec["team_name"]),
-            "goals_log": _goals_log(rec), "clubs": clubs}
+            "goals_log": [e for e in events if e["what"] == "goal" and e["season"] == this], "clubs": clubs,
+            "seasons": [{"season": s, **count(s)} for s in sorted({e["season"] for e in events}, reverse=True)],
+            "awards": [{"season": a["season"], "award": a["award"], "league": _past.league_meta()[a["short"]]["name"]}
+                       for a in _awards() if seen and a["player_id"] in seen["person"]["ids"]]}
 
 
 @app.get("/api/players/{player_id}/photo")
@@ -4513,7 +4539,8 @@ def admin_merge_duplicate_players(x_admin_token: str = Header(default="")):
 def admin_export_player_profiles(x_admin_token: str = Header(default="")):
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    return {"player_profiles": _pp.export_all(), "player_lists": _plists.saved(db), "players_removed": sorted(_plists.hidden(db))}
+    return {"player_profiles": _pp.export_all(), "player_lists": _plists.saved(db), "players_removed": sorted(_plists.hidden(db)),
+            "match_sheets": _sheets.saved(db)}
 
 
 # ══════════════════════════════════════════════════════
@@ -5050,6 +5077,7 @@ async def admin_restore_backup(request: Request, x_admin_token: str = Header(def
     try:
         report["player_profiles"] = _pp.import_all(data.get("player_profiles"))
         report["player_lists"] = _plists.restore(db, data.get("player_lists"))
+        report["match_sheets"] = _sheets.restore(db, data.get("match_sheets"))
         for pid in data.get("players_removed") or []:
             if re.fullmatch(r"[0-9a-f]{12}", str(pid)):
                 _plists.set_hidden(db, pid, True)
@@ -5157,6 +5185,7 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
     today = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
     r = db.query_match_archive(league[:10], team[:60], date_from[:10], date_to[:10], season,
                                max(1, min(limit, 100)), max(0, min(offset, 100000)), kind, today)
+    r["matches"] = [_with_sheet(m) if m.get("home_score") is not None else m for m in r["matches"]]
     sts = _statuses()
     for m in r["matches"]:
         if m["match_key"] in sts:
@@ -5166,8 +5195,10 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
 
 
 # ── Team history (every season) and head-to-head (team_history.py) ───────────
+import match_sheets as _sheets
 import past_data as _pdata
 import player_lists as _plists
+import season_stats as _sstats
 import team_history as _th
 
 
@@ -5218,6 +5249,25 @@ def _player_lists_job():
         logger.warning(f"Player lists could not be read: {type(e).__name__}: {e}")
 
 
+def _match_sheets_job():
+    """Look for goal scorers and cards on KHU's pages of this season's finished games (match_sheets.py)."""
+    import scraper as _sc
+    if not db.should_attempt_scrape(cooldown_seconds=300):
+        return  # KHU's site is not answering
+    fr = cache.get("fixtures_results") or {}
+    try:
+        done = _sheets.refresh(db, [{**m, "played": _parse_match_date(m.get("date", ""))} for m in fr.get("results") or []],
+                               _sc.fetch_page, polite_delay)
+        if done["new"]:
+            add_match_sheets(cache["fixtures_results"])
+        if done["read"] or done["failed"]:
+            logger.info(f"Match sheets: {done}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Match sheets could not be read: {type(e).__name__}: {e}")
+
+
+scheduler.add_job(_match_sheets_job, "interval", minutes=15, id="match_sheets", replace_existing=True, max_instances=1,
+                  coalesce=True, next_run_time=datetime.now() + timedelta(minutes=8))
 scheduler.add_job(_player_lists_job, "cron", hour=1, minute=25, id="player_lists", replace_existing=True, max_instances=1,
                   coalesce=True, misfire_grace_time=3600)
 scheduler.add_job(_th_refresh_job, "interval", minutes=10, id="team_history", replace_existing=True,
@@ -5248,6 +5298,44 @@ def head_to_head(request: Request, a: str = "", b: str = "", league: str = "", b
         raise HTTPException(status_code=422, detail="before must be a date like 2026-12-19.")
     return _th.head_to_head(db.load_played_archive, a, b, _th_gender(league[:20]), _th_same_team,
                             before=before, extra=_th_live_rows(), aliases=_th_aliases(a))
+
+
+@app.get("/api/stats")
+def league_stats(request: Request, league: str = "", season: str = ""):
+    """What one league's results add up to in a season (this one by default): goals and cards by player, the clubs'
+    attack, defence, clean sheets and unbeaten runs, and the games that stand out."""
+    _rate_limit(request, "stats", 60, 60)
+    short, this = league.strip().upper()[:10], _seo.current_year(LEAGUES)
+    season = season or this
+    if not re.fullmatch(r"\d{4}", season):
+        raise HTTPException(status_code=422, detail="Season must be a year, e.g. 2026.")
+    if season == this:
+        games = [g for g in _th_live_rows() if g["league_short"] == short]
+        people, whole = _season_people(short), 0
+        table = next((b.get("standings") for b in cache["standings"].values() if b.get("short") == short), None) or []
+    else:
+        games = [_with_sheet(g) for g in _th.games(db.load_played_archive) if g["season"] == season and g["league_short"] == short]
+        people = [{"player_id": "", **p} for p in _sstats.tally(games)]
+        saved = [lg for lg in ((db.get_season_snapshot(season) or {}).get("data") or {}).get("leagues") or [] if lg.get("short") == short]
+        table, whole = [row for lg in saved for _, rows in _pdata.tables(lg) for row in rows], sum(lg.get("games") or 0 for lg in saved)
+    if not (games or table):
+        raise HTTPException(status_code=404, detail="Nothing on record for this league and season.")
+
+    club = functools.lru_cache(maxsize=None)(lambda name: {
+        "team_logo_url": next((r.get("team_logo_url") for r in table if r.get("team") == name), "") or _badge_of(name, short),
+        "team_url": next((r.get("team_url") for r in table if r.get("team") == name), "") or _pdata.page(name)})
+    teams = _sstats.team_figures(games, table, whole)
+    for key in ("attack", "defence", "clean_sheets", "unbeaten"):
+        teams[key] = [{**r, **club(r["team"])} for r in teams[key]]
+    figures = _sstats.game_figures(games)
+    for key in ("biggest_wins", "most_goals"):
+        figures[key] = [{**{k: g[k] for k in ("date", "home_team", "away_team", "home_score", "away_score", "match_url")},
+                         "home_logo_url": club(g["home_team"])["team_logo_url"], "away_logo_url": club(g["away_team"])["team_logo_url"]}
+                        for g in figures[key]]
+    line = lambda p: {**{k: p.get(k) or 0 for k in ("goals", "green_cards", "yellow_cards", "red_cards")},
+                      **{k: p[k] for k in ("player_id", "player_name", "team_name")}, "team_logo_url": club(p["team_name"])["team_logo_url"]}
+    return {"season": season, "league_short": short, "teams": teams, "games": figures, "named": _sstats.named(games),
+            "scorers": [line(p) for p in _sstats.by_goals(people)], "cards": [line(p) for p in _sstats.by_cards(people)]}
 
 
 # ══════════════════════════════════════════════════════
@@ -5507,15 +5595,28 @@ def admin_export_seasons(x_admin_token: str = Header(default="")):
 _season_index = {"at": 0.0, "seasons": []}
 
 
+def _awards() -> list:
+    """Season awards, with the winner's page in the app and the club KHU listed them for that season ("" if it did not)."""
+    clubs = {(page, r["season"]): r["club"] for p in _plists.people(db) for r in p["rows"] for page in {x for y in p["rows"] for x in y["pages"]}}
+    out = []
+    for a in _pdata.awards():
+        page = a.pop("page")
+        name, pid = _plists.by_page(db).get(page) or (a["player"], "")
+        out.append({**a, "player": name, "player_id": pid, "club": clubs.get((page, a["season"]), "")})
+    return out
+
+
 def _all_seasons() -> list:
     """Past seasons for the season picker and the champions list (past_data.index). They hardly ever change, so they
     are read once an hour, or straight after a season is saved (which sets `at` to 0)."""
     if time.time() - _season_index["at"] > 3600:
         seasons = _pdata.index(db.load_season_snapshots(), db.archive_counts())
-        moved = collections.Counter((m["season"], m["short"]) for m in _plists.moves(db))
+        moved, awards = collections.Counter((m["season"], m["short"]) for m in _plists.moves(db)), _awards()
         for s in seasons:
             for lg in s["leagues"]:
                 lg["moves"] = moved[(s["label"], lg["short"])]
+                # the National League's awards are for all its zones together
+                lg["awards"] = [a for a in awards if a["season"] == s["label"] and a["short"] in (lg["short"], lg["short"].split("-")[0])]
         _season_index.update(seasons=seasons, at=time.time())
     return _season_index["seasons"]
 
@@ -6722,6 +6823,19 @@ def get_team_profile(request: Request, url: str = "", name: str = "", league: st
     return {**data, "squad": squad, "squad_before": before}
 
 
+def _saved_match(url: str):
+    """A played game's page from what we hold, or None. Games of earlier seasons open this way: they never change."""
+    g = _th.game(db.load_played_archive, url)
+    if not g:
+        return None
+    out = {k: g[k] for k in ("match_url", "league", "league_short", "season", "home_team", "away_team", "home_score", "away_score",
+                             "home_team_url", "away_team_url", "venue", "scorers", "cards", "scorers_from")}
+    for side in ("home", "away"):
+        out[f"{side}_logo_url"] = _badge_of(g[f"{side}_team"], g["league_short"])
+        out[f"{side}_team_url"] = out[f"{side}_team_url"] or _pdata.page(g[f"{side}_team"])
+    return _with_sheet({**out, "date": f"{g['date']} {g['time']}".strip(), "score_note": g["note"], "matchday": "", "state": "FT", "is_live": False})
+
+
 def _known_match_urls() -> set:
     fr = cache.get("fixtures_results") or {}
     return {m.get("match_url") for key in ("results", "fixtures", "live")
@@ -6779,7 +6893,10 @@ def get_match_detail(url: str, request: Request):
     # results). Otherwise anyone could use this endpoint to make our server
     # request any URL on KHU's site, over and over.
     if url not in _known_match_urls():
-        raise HTTPException(status_code=404, detail="Unknown match.")
+        saved = _saved_match(url)
+        if not saved:
+            raise HTTPException(status_code=404, detail="Unknown match.")
+        return saved
 
     cached = _match_cache.get(url)
     # Live matches should never be served from cache — always fetch fresh
@@ -6787,7 +6904,11 @@ def get_match_detail(url: str, request: Request):
         return _enrich_match_detail(cached[0], url)
 
     data = scrape_match_detail(url)
-    if not data.get("error"):
+    if data.get("error"):  # KHU's site does not answer: a played game is in our own record
+        saved = _saved_match(url)
+        if saved:
+            return saved
+    else:
         _cache_put(_match_cache, url, (data, time.time()))
     return _enrich_match_detail(data, url)
 

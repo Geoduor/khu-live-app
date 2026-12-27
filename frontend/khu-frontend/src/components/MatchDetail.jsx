@@ -40,20 +40,21 @@ function HeroTeam({ name, logo, url, onOpen }) {
 /** Goals and cards merged into one list ordered by minute (no-minute last). */
 function buildEvents(scorers, cards) {
   const ev = [
-    ...(scorers || []).map((s) => ({ kind: "goal", team: s.team, player: s.player_name, minute: s.minute })),
-    ...(cards || []).map((c) => ({ kind: c.card_type || "yellow", team: c.team, player: c.player_name, minute: c.minute })),
+    ...(scorers || []).map((s) => ({ kind: "goal", team: s.team, player: s.player_name, id: s.player_id, minute: s.minute })),
+    ...(cards || []).map((c) => ({ kind: c.card_type || "yellow", team: c.team, player: c.player_name, id: c.player_id, minute: c.minute })),
   ];
   return ev
     .map((e, i) => ({ ...e, i }))
     .sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || a.i - b.i);
 }
 
-function EventRow({ e }) {
+/** A goal or card on its team's side; the name opens the player's page when there is one. */
+function EventRow({ e, onOpenPlayer }) {
   const label = (
     <span className="md-ev-text">
       <span className="md-ev-icon" aria-hidden="true"><i className={e.kind === "goal" ? "md-ball" : `md-cardmark md-cardmark-${CARD_NAME[e.kind] ? e.kind : "yellow"}`} /></span>
       <span className="sr-only">{e.kind === "goal" ? "Goal" : CARD_NAME[e.kind] || "Card"}: </span>
-      {e.player}
+      {e.id && onOpenPlayer ? <button type="button" className="md-ev-name" onClick={() => onOpenPlayer(e.id)}>{e.player}</button> : e.player}
       {e.minute != null && <span className="md-ev-min"> {e.minute}'</span>}
     </span>
   );
@@ -65,7 +66,7 @@ function EventRow({ e }) {
   );
 }
 
-export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus }) {
+export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer, onOpenVersus }) {
   // A finished match this phone has opened before shows at once (see api.js "last good answer").
   const [data, setData] = useState(() => peekMatchDetail(matchUrl));
   const [loading, setLoading] = useState(() => !peekMatchDetail(matchUrl));
@@ -101,6 +102,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus
               </span>
             </div>
             {data.matchday && <div className="mh-matchday">{data.matchday}</div>}
+            {data.score_note && <div className="mh-matchday">{data.score_note}</div>}
             <div className="mh-board">
               <HeroTeam name={data.home_team} logo={data.home_logo_url} url={data.home_team_url}
                 onOpen={() => onOpenTeam(data.home_team_url, data.home_team, data.league_short)} />
@@ -125,7 +127,8 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenVersus
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">
               <div className="md-events-title">Match events</div>
-              {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} />)}
+              {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} onOpenPlayer={onOpenPlayer} />)}
+              {data.scorers?.length < data.home_score + data.away_score && <p className="md-events-note">{data.scorers.length || "None"} of the {data.home_score + data.away_score} goals {data.scorers.length === 1 ? "is" : "are"} named{data.scorers_from === "khu" ? " on KHU's match sheet" : ""}.</p>}
             </div>
           )}
 

@@ -35,6 +35,7 @@ KEEP_SHARE = 0.6  # a new list much shorter than the last one is a page that did
 
 _lock = threading.Lock()
 _people = None  # built on first use, and again after a list has changed
+_by_page = {}  # built with it, see by_page()
 
 
 # ── reading KHU's page ───────────────────────────────────────────────────────
@@ -191,8 +192,9 @@ def _one_person(a: list, b: list) -> bool:
 
 
 def _build(every: dict) -> list:
-    """[{name, rows: [{season, short, club, name, names (every spelling), jersey}]}], oldest season first. KHU often makes a second page for
-    somebody it already has ("festus-onyango-2"), and spells the name another way: at one club that is one person."""
+    """[{name, rows: [{season, short, club, name, names (every spelling), page, pages (every one), jersey}]}], oldest
+    season first. KHU often makes a second page for somebody it already has ("festus-onyango-2"), and spells the name
+    another way: at one club that is one person."""
     groups, owner = {}, {}
     for (season, short), clubs in sorted(every.items()):
         for club, players in clubs.items():
@@ -205,7 +207,7 @@ def _build(every: dict) -> list:
                     g["rows"] += groups.pop(other)["rows"]
                     owner.update({k: gid for k, v in owner.items() if v == other})
                 owner.update({k: gid for k in keys})
-                g["rows"].append({"season": season, "short": short, "club": club, "name": name, "jersey": number[0] if number else None})
+                g["rows"].append({"season": season, "short": short, "club": club, "name": name, "page": page, "jersey": number[0] if number else None})
     at_club = collections.defaultdict(dict)  # {(side, club): {group: its rows there}}
     for gid, g in groups.items():
         for r in g["rows"]:
@@ -229,6 +231,7 @@ def _build(every: dict) -> list:
         for r in sorted((r for r in g["rows"] if not side or league_gender(r["short"]) == side), key=lambda r: (r["season"], r["jersey"] is None)):
             first = seen.setdefault((r["season"], r["club"]), r)
             first.setdefault("names", set()).add(r["name"])
+            first.setdefault("pages", set()).add(r["page"])
             if first is r:
                 rows.append(r)
         spelt = collections.Counter(r["name"] for r in rows)
@@ -240,7 +243,7 @@ def _build(every: dict) -> list:
 def people(db) -> list:
     """Everybody on the lists who has not been removed, with `ids`: every address their page can have, one per club,
     league the club has played in, and spelling."""
-    global _people
+    global _people, _by_page
     if _people is None:
         with _lock:
             if _people is None:
@@ -251,8 +254,17 @@ def people(db) -> list:
                 found = _build(every)
                 for p in found:
                     p["ids"] = {player_id(short, r["club"], n) for r in p["rows"] for short in leagues[r["club"]] for n in r["names"] | {p["name"]}}
+                _by_page = {page: None if off & p["ids"] else (p["name"], player_id(p["rows"][-1]["short"], p["rows"][-1]["club"], p["name"]))
+                            for p in found for r in p["rows"] for page in r["pages"]}
                 _people = [p for p in found if not off & p["ids"]]
     return _people
+
+
+def by_page(db) -> dict:
+    """{KHU player page: (the name the app uses for that player, the id of their page in the app), or None when the
+    admin took them off the app}."""
+    people(db)
+    return _by_page
 
 
 def changes(person: dict) -> list:

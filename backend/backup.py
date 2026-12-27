@@ -51,6 +51,7 @@ def build_backup() -> dict:
         "player_profiles": __import__("playerprofiles").export_all(),
         "player_lists": __import__("player_lists").saved(db),
         "players_removed": sorted(__import__("player_lists").hidden(db)),
+        "match_sheets": __import__("match_sheets").saved(db),
         "match_archive": db.load_match_archive(),
         "match_statuses": db.load_match_statuses(),
         **__import__("insights").export_all(),

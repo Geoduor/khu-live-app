@@ -43,7 +43,7 @@ export default function HeadToHead({ a, b, league = "", before = "", limit = 0, 
         {n > 0 && <span className="h2h-sub">{before ? "Before this match · " : ""}{n} meeting{n === 1 ? "" : "s"}</span>}
       </div>
       {n === 0 ? (
-        <p className="tp-note">No earlier meetings in the results we hold (every season since 2022).</p>
+        <p className="tp-note">No earlier meetings in the results we hold.</p>
       ) : (
         <>
           <div className="h2h-sum">

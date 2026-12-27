@@ -2447,7 +2447,7 @@
       ]);
       const out = { agents: ag.agents, results: rs.results, stats: ts.stats, match_corrections: mc.corrections, players: ps.players,
                     tournaments: tn.tournaments, matches: tn.matches, highlights: tn.highlights || [], player_profiles: pp.player_profiles, seasons: sn.seasons,
-                    player_lists: pp.player_lists || [], players_removed: pp.players_removed || [],
+                    player_lists: pp.player_lists || [], players_removed: pp.players_removed || [], match_sheets: pp.match_sheets || [],
                     match_archive: mh.match_archive, match_statuses: mh.match_statuses,
                     analytics_daily: mh.analytics_daily, sponsors: mh.sponsors, exported_at: new Date().toISOString() };
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });

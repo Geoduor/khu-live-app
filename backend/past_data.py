@@ -17,6 +17,10 @@ ground, round, note, KHU's match page]. Trailing blanks are left out.
 
 champions.json   who won the leagues of seasons that have no final table here,
                  each with the newspaper or KHU page that says so.
+awards.json      players who won a season's awards (with their page on KHU's
+                 site, if it has one), and where KHU named them.
+sheets.json, players.json   goals and cards (match_sheets.py) and player
+                 lists (player_lists.py) of 2022 to 2026.
 clubs.json       each club's page and badge on KHU's site, and the club it
                  became if it changed its name.
 
@@ -165,6 +169,12 @@ def champion_of(lg: dict):
     whole = final and lg.get("table_from") != "results"
     row = next((r for r in rows if r.get("team") == name), {}) if whole else {}
     return name, lg.get("champion_points") or row.get("points", "")
+
+
+def awards() -> list:
+    """Every season award on record: [{season, short, award, player, page (the player's on KHU's site, or ""), by, url}]."""
+    return [{"season": season, "short": short, "award": award, "player": player, "page": player_page, "by": doc["by"], "url": doc["url"]}
+            for season, doc in _read("awards.json").items() for short, rows in doc["leagues"].items() for award, player, player_page in rows]
 
 
 def about(lg: dict) -> str:

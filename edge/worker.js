@@ -165,7 +165,7 @@ const CACHE_RULES = [
   [/^\/api\/standings\/[A-Za-z0-9_-]+$/, 60],
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
-  [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|players\/top-scorers|players\/moves)$/, 120],
+  [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|stats|players\/top-scorers|players\/moves)$/, 120],
   [/^\/api\/seo\/(leagues|teams|seasons|news|tournaments|results|fixtures)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
   [/^\/api\/roundups\/latest$/, 300],
   [/^\/api\/highlights\/latest$/, 300],
