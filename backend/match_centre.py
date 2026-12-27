@@ -115,14 +115,13 @@ def run_once(db, live_ids=(), force=False):
     STATUS["last_run"] = datetime.now(EAT).isoformat(timespec="seconds")
     if os.environ.get("MATCH_CENTRE_ENABLED", "1") == "0":
         STATUS["last_error"] = "turned off (MATCH_CENTRE_ENABLED=0)"; return STATUS
-    links = db.load_match_detail_links()
-    if not links:
+    open_rows = db.load_open_match_details()  # only FIH-linked games whose details are not final yet
+    if not open_rows:
         return STATUS
-    games = {m["match_id"]: m for m in db.load_tournament_matches()}
     todo = []
-    for l in links:
-        m = games.get(l["match_id"])
-        if not m or not SR_RE.match(l["sr_id"] or ""):
+    for l in open_rows:
+        m = {k: l[k] for k in ("match_id", "home_team", "away_team", "home_score", "away_score")}
+        if not SR_RE.match(l["sr_id"] or ""):
             continue
         finished = m.get("home_score") is not None
         if l["match_id"] in live_ids or (finished and not l["is_final"]) or force and not l["is_final"]:
