@@ -458,7 +458,6 @@ function App() {
             setPast={setPast}
             standings={standings}
             loading={loadingStandings}
-            results={results}
             onOpenTeam={openTeam}
             onOpenPlayer={openPlayer}
             onOpenMatch={openMatch}
