@@ -67,6 +67,7 @@ jobs:
           node sw.test.mjs
           node ga.test.mjs
           node moved.test.mjs
+          node home.test.mjs
       - name: Edge Worker
         working-directory: edge
         run: node worker.test.mjs

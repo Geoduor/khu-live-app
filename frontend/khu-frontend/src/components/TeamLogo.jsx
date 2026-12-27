@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { teamLogoUrl } from "../api";
 
+const ON_SERVER = typeof window === "undefined";
+
 /**
  * TeamLogo — renders a team's crest image, falling back to a clean
  * initials avatar if the image URL is missing OR fails to actually
@@ -24,6 +26,10 @@ export default function TeamLogo({ src, name, className = "" }) {
   useEffect(() => {
     setFailed(false);
   }, [src]);
+
+  // In the page as the server draws it (docs/HOME_PAGE.md), an empty space of the right size: on a slow connection
+  // thirty crests would hold up the app itself. They load as soon as it is running.
+  if (ON_SERVER && src) return <span className={className} />;
 
   if (!src || failed) {
     const initials = (name || "?")

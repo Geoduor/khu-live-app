@@ -4,8 +4,10 @@ import TeamLogo from "./TeamLogo";
 import SponsorSlot from "./SponsorSlot";
 import { shortHeadline } from "./RoundupLink";
 import HighlightsCarousel from "./HighlightsCarousel";
+import AppLink from "./AppLink";
 import { parseKhuDate } from "../utils/khuDate";
-import { getAllStandings, getLatestRoundup, getHighlights, peekAllStandings, peekLatestRoundup, peekHighlights } from "../api";
+import { buildHash } from "../utils/tabHash";
+import { getAllStandings, getLatestRoundup, getHighlights, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights } from "../api";
 
 /*
  * Home screen: calm, few words, nothing in long lists.
@@ -17,6 +19,8 @@ import { getAllStandings, getLatestRoundup, getHighlights, peekAllStandings, pee
  *   3. Results and fixtures as small side-scrolling cards, so a busy weekend
  *      never makes the page longer.
  *   4. The top of the main tables, with all eight a tap away.
+ * Everything that opens a page is a real link (AppLink): this screen is also drawn on the server, so it can be
+ * read and used before the app has loaded (docs/HOME_PAGE.md).
  * Sharing, favourite stars and full match details stay on the match page and
  * in the Results / Fixtures tabs.
  */
@@ -69,6 +73,8 @@ function matchday(list, newestFirst) {
 }
 
 const LEAGUE_SHORTLIST = 4;
+/** The address that opens a match in the app ("/#/?o=match&…"); nothing for a game without a match page. */
+const matchLink = (url) => (url ? buildHash({ tab: "home", overlay: { type: "match", url } }) || "/results/" : undefined);
 
 function Crests({ list }) {
   const seen = new Set();
@@ -102,26 +108,26 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
     </span>
   );
   return (
-    <button type="button" className={`hm-mini ${mine ? "hm-mini-mine" : ""} ${mode === "live" ? "hm-mini-live" : ""}`}
-      onClick={() => m.match_url && onOpenMatch && onOpenMatch(m.match_url)} disabled={!m.match_url}
-      aria-label={`${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}`}>
+    <AppLink className={`hm-mini ${mine ? "hm-mini-mine" : ""} ${mode === "live" ? "hm-mini-live" : ""}`}
+      href={matchLink(m.match_url)} onOpen={() => onOpenMatch && onOpenMatch(m.match_url)}
+      aria-label={m.match_url ? `${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}` : undefined}>
       <span className="hm-mtop">
         <span className="hm-badge">{m.league_short}</span>
         <span className={`hm-mwhen ${mode === "fixtures" ? "hm-mwhen-fix" : ""} ${mode === "live" ? "hm-mwhen-live" : ""}`}>{when}</span>
       </span>
       {row(m.home_team, m.home_logo_url, m.home_score, hw, aw)}
       {row(m.away_team, m.away_logo_url, m.away_score, aw, hw)}
-    </button>
+    </AppLink>
   );
 }
 
-function Rail({ title, sub, more, onMore, items, mode, isMine, onOpenMatch }) {
+function Rail({ title, sub, more, moreHref, onMore, items, mode, isMine, onOpenMatch }) {
   if (!items.length) return null;
   return (
     <section className="hm-block" aria-label={title}>
       <div className="hm-shead">
         <h2 className="hm-h">{title}{sub && <small>{sub}</small>}</h2>
-        {more && <button className="hm-link" onClick={onMore}>{more}</button>}
+        {more && <AppLink className="hm-link" href={moreHref} onOpen={onMore}>{more}</AppLink>}
       </div>
       <div className="hm-rail">
         {items.map((x) => <MiniCard key={keyOf(x.m)} m={x.m} d={x.d} mode={mode} mine={isMine(x.m)} onOpenMatch={onOpenMatch} />)}
@@ -136,8 +142,8 @@ function Featured({ m, mode, onOpenMatch }) {
   const label = mode === "live" ? "Live now" : mode === "results" ? "Result of the weekend" : "Next up";
   const when = mode === "live" ? "" : [dayLabel(d), mode === "fixtures" && d && hasTime(d) ? hhmm(d) : ""].filter(Boolean).join(" · ");
   return (
-    <button type="button" className={`hm-hero ${mode === "live" ? "hm-hero-live" : ""}`}
-      onClick={() => m.match_url && onOpenMatch && onOpenMatch(m.match_url)} disabled={!m.match_url}>
+    <AppLink className={`hm-hero ${mode === "live" ? "hm-hero-live" : ""}`}
+      href={matchLink(m.match_url)} onOpen={() => onOpenMatch && onOpenMatch(m.match_url)}>
       <span className="hm-hero-top">
         <span className="hm-hero-k">{mode === "live" && <span className="pulse-dot" />}{label}</span>
         <span className="hm-hero-when">{mode === "results" ? `Full time${when ? ` · ${when}` : ""}` : when}</span>
@@ -156,11 +162,11 @@ function Featured({ m, mode, onOpenMatch }) {
         </span>
       </span>
       <span className="hm-hero-foot">{[m.league, m.venue].filter(Boolean).join(" · ")}</span>
-    </button>
+    </AppLink>
   );
 }
 
-export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live,
+export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live, loadingFixtures, loadingResults,
   onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onGoToResults, onGoToFixtures, onGoToCups, onFollowTeams }) {
   const liveList = useMemo(() => (live?.live || []).filter((m) => m.home_team), [live]);
   const resultList = useMemo(() => results?.most_recent || results?.results || [], [results]);
@@ -198,17 +204,9 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
 
   // League leaders, the latest round-up and the videos (one cached request each; the page works
   // without them). Each opens with this phone's last copy, then refreshes.
-  const leadersOf = (d) => {
-    const out = {};
-    Object.entries(d?.standings || {}).forEach(([k, v]) => {
-      const top = (v?.standings || [])[0];
-      if (top) out[k] = top;
-    });
-    return out;
-  };
   const roundupOk = (d) => (d && /^\/news\/[a-z0-9-]{1,90}$/.test(d.url || "") ? d : null);
   const videosOf = (d) => (Array.isArray(d?.videos) ? d.videos : []);
-  const [leaders, setLeaders] = useState(() => leadersOf(peekAllStandings()));
+  const [leaders, setLeaders] = useState(() => peekLeaders());
   const [roundup, setRoundup] = useState(() => roundupOk(peekLatestRoundup()));
   const [videos, setVideos] = useState(() => videosOf(peekHighlights()));
   useEffect(() => {
@@ -262,27 +260,27 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
       ) : featured && <Featured m={featured.m} mode={featured.mode} onOpenMatch={onOpenMatch} />}
 
       <div className="hm-tiles">
-        <button className="hm-tile" onClick={onGoToResults}>
+        <AppLink className="hm-tile" href="/results/" onOpen={onGoToResults}>
           <span className="hm-tk">Last matchday</span>
           {lastDay.length ? (
             <>
               <span className="hm-big">{lastDay.length}</span>
               <span className="hm-sub">{lastDay.length === 1 ? "match" : "matches"} · {lastGoals} goals</span>
             </>
-          ) : <span className="hm-sub hm-sub-top">No results yet</span>}
+          ) : <span className="hm-sub hm-sub-top">{loadingResults ? "Loading…" : "No results yet"}</span>}
           <span className="hm-tfoot">{lastDay.length > 0 && <Crests list={lastDay} />}<span className="hm-go">Results</span></span>
-        </button>
+        </AppLink>
 
-        <button className="hm-tile" onClick={onGoToFixtures}>
+        <AppLink className="hm-tile" href="/fixtures/" onOpen={onGoToFixtures}>
           <span className="hm-tk">Next matchday</span>
           {firstNext ? (
             <>
               <span className="hm-big">{DAYS[firstNext.d.getDay()]} {firstNext.d.getDate()}</span>
               <span className="hm-sub">{nextDay.length} {nextDay.length === 1 ? "match" : "matches"}{hasTime(firstNext.d) ? ` · first ${hhmm(firstNext.d)}` : ""}</span>
             </>
-          ) : <span className="hm-sub hm-sub-top">Fixtures not out yet</span>}
+          ) : <span className="hm-sub hm-sub-top">{loadingFixtures ? "Loading…" : "Fixtures not out yet"}</span>}
           <span className="hm-tfoot">{nextDay.length > 0 && <Crests list={nextDay} />}<span className="hm-go">Fixtures</span></span>
-        </button>
+        </AppLink>
 
         {roundup ? (
           <a className="hm-tile hm-tile-dark" href={roundup.url}>
@@ -291,11 +289,11 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
             <span className="hm-tfoot"><span className="hm-go">Read</span></span>
           </a>
         ) : (
-          <button className="hm-tile hm-tile-dark" onClick={onGoToCups}>
+          <AppLink className="hm-tile hm-tile-dark" href="/tournaments/" onOpen={onGoToCups}>
             <span className="hm-tk">Cups &amp; history</span>
             <span className="hm-ttitle">Tournaments and past seasons</span>
             <span className="hm-tfoot"><span className="hm-go">Open</span></span>
-          </button>
+          </AppLink>
         )}
 
         {myTeam ? (
@@ -309,19 +307,19 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
             <span className="hm-tfoot"><span className="hm-go">Team</span></span>
           </button>
         ) : (
-          <button className="hm-tile hm-tile-follow" onClick={onFollowTeams}>
+          <AppLink className="hm-tile hm-tile-follow" href="/teams/" onOpen={onFollowTeams}>
             <span className="hm-tk">Your team</span>
             <span className="hm-plus" aria-hidden="true">+</span>
             <span className="hm-sub">Follow your club to see its next match here</span>
             <span className="hm-tfoot"><span className="hm-go">Follow</span></span>
-          </button>
+          </AppLink>
         )}
       </div>
 
       <Rail title="Live now" items={liveRest} mode="live" isMine={isMine} onOpenMatch={onOpenMatch} />
-      <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" onMore={onGoToResults}
+      <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" moreHref="/results/" onMore={onGoToResults}
         items={byLeague(lastDay)} mode="results" isMine={isMine} onOpenMatch={onOpenMatch} />
-      <Rail title="Coming up" sub={spanLabel(nextDay.map((x) => x.d))} more="All fixtures" onMore={onGoToFixtures}
+      <Rail title="Coming up" sub={spanLabel(nextDay.map((x) => x.d))} more="All fixtures" moreHref="/fixtures/" onMore={onGoToFixtures}
         items={byLeague(nextDay)} mode="fixtures" isMine={isMine} onOpenMatch={onOpenMatch} />
 
       <section className="hm-block" aria-label="Top of the tables">
@@ -333,7 +331,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
             {shownLeagues.map((l) => {
               const top = leaders[l.key];
               return (
-                <button key={l.key} className="hm-league" onClick={() => onSelectLeague(l.key)}>
+                <AppLink key={l.key} className="hm-league" href={`/leagues/${l.key.replace(/_/g, "-")}`} onOpen={() => onSelectLeague(l.key)}>
                   <span className="hm-badge">{l.short}</span>
                   <span className="hm-league-txt">
                     <span className="hm-league-name">{l.name.replace("National League Men — ", "National League · ").replace(/ Zone$/, "")}</span>
@@ -345,7 +343,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
                     )}
                   </span>
                   {top && <span className="hm-pts">{top.points}<small>pts</small></span>}
-                </button>
+                </AppLink>
               );
             })}
             {allLeagues && nationals.length > 0 && (
@@ -355,15 +353,20 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
               </button>
             )}
             {leagues.length > LEAGUE_SHORTLIST && (
-              <button className="hm-league hm-league-more" onClick={() => setAllLeagues((v) => !v)} aria-expanded={allLeagues}>
+              <AppLink className="hm-league hm-league-more" href="/leagues/" role="button" aria-expanded={allLeagues} onOpen={() => setAllLeagues((v) => !v)}>
                 {allLeagues ? "Show fewer" : `See all ${leagues.length} leagues`}
-              </button>
+              </AppLink>
             )}
           </div>
         )}
       </section>
 
       <div className="hm-block"><SponsorSlot /></div>
+
+      <p className="hm-about">
+        KHU Live is a free fan app for Kenya hockey: live scores, results, fixtures and tables for the Premier League, Super League
+        and National League, men and women. It is unofficial and not run by the Kenya Hockey Union.
+      </p>
     </div>
   );
 }

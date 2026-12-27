@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import api from "../api";
 
 const STORAGE_KEY = "khu_favorite_teams";
-const ONBOARDING_SEEN_KEY = "khu_onboarding_seen";
 
 /**
  * useFavorites — device-local favorite teams (Finding 4 from research).
@@ -76,30 +75,4 @@ export function useFavorites() {
   const favoriteList = Object.entries(favorites).map(([team_url, team_name]) => ({ team_url, team_name }));
 
   return { favorites, favoriteList, isFavorite, toggleFavorite };
-}
-
-/**
- * useOnboarding — tracks whether the first-run "which teams do you follow?"
- * prompt has been shown (Finding 2 — passive stars alone under-deliver;
- * FotMob/TheScore/ESPN all show this prompt explicitly on first launch).
- */
-export function useOnboarding() {
-  const [hasSeenOnboarding, setHasSeenOnboarding] = useState(() => {
-    try {
-      return localStorage.getItem(ONBOARDING_SEEN_KEY) === "true";
-    } catch {
-      return true; // if storage is broken, don't force onboarding repeatedly
-    }
-  });
-
-  const markOnboardingSeen = useCallback(() => {
-    try {
-      localStorage.setItem(ONBOARDING_SEEN_KEY, "true");
-    } catch {
-      // ignore
-    }
-    setHasSeenOnboarding(true);
-  }, []);
-
-  return { hasSeenOnboarding, markOnboardingSeen };
 }

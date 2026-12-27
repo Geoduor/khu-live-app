@@ -9,7 +9,7 @@ import axios from "axios";
 
 // public/edge-config.js can point the app at the Cloudflare Worker without rebuilding (see docs/EDGE_SETUP.md).
 const EDGE = (typeof window !== "undefined" && window.KHU_EDGE) || {};
-const API_BASE = EDGE.apiBase || process.env.REACT_APP_API_URL || "http://localhost:8000";
+export const API_BASE = EDGE.apiBase || process.env.REACT_APP_API_URL || "http://localhost:8000";
 
 /**
  * teamLogoUrl — routes a KHU-hosted team logo through our own backend's
@@ -53,20 +53,45 @@ function lastKey(path, params) {
   return path + (p ? `?${p}` : "");
 }
 
-/** What this phone last got for this address (or null). Never throws. */
-export function peek(path, params) {
-  const key = lastKey(path, params);
-  const mem = lastMemory.get(key);
-  if (mem) return mem.data;
-  try {
-    const raw = localStorage.getItem(LAST_PREFIX + key);
-    if (!raw) return null;
-    const { at, data } = JSON.parse(raw);
-    if (!at || Date.now() - at > LAST_MAX_AGE_MS) return null;
-    lastMemory.set(key, { at, data });
-    return data;
-  } catch { return null; }
+// ── The scores that came inside the page ──
+// The home page is drawn on the server with the latest scores already in it (docs/HOME_PAGE.md) and carries
+// the same answers as JSON in <script id="first-data">: {at, data: {"/api/results": …}, leaders: {…}}.
+// On a phone with no saved copy (a first visit, or Google reading the page), or an older one, the app opens
+// with these, so nobody waits for the network to see the last results. Its lists are short (`partial`), so
+// they are only shown until the full answer arrives and are never saved over a full copy.
+let pageData; // undefined: not read yet; null: none in this page
+
+/** For the server, which draws the page from the answers it has just fetched. */
+export function setPageData(d) { pageData = d || null; lastMemory.clear(); }
+
+function inPage() {
+  if (pageData === undefined) {
+    pageData = null;
+    try {
+      const d = JSON.parse(document.getElementById("first-data").textContent);
+      if (d && d.at > 0 && d.data) pageData = d;
+    } catch { /* not in this page */ }
+  }
+  return pageData && Date.now() - pageData.at <= LAST_MAX_AGE_MS ? pageData : null;
 }
+
+/** {at, data} for an address: this phone's saved copy, or the one in the page if that is newer. Never throws. */
+function lastSeen(key) {
+  const mem = lastMemory.get(key);
+  if (mem) return mem;
+  let best = null;
+  try {
+    const { at, data } = JSON.parse(localStorage.getItem(LAST_PREFIX + key));
+    if (at && data && Date.now() - at <= LAST_MAX_AGE_MS) best = { at, data };
+  } catch { /* nothing saved, or storage blocked */ }
+  const page = inPage();
+  if (page?.data[key] && (!best || page.at > best.at)) best = { at: page.at, data: page.data[key] };
+  if (best) lastMemory.set(key, best);
+  return best;
+}
+
+/** What this phone last got for this address (or null). Never throws. */
+export const peek = (path, params) => lastSeen(lastKey(path, params))?.data ?? null;
 
 function remember(key, data) {
   if (!data || typeof data !== "object" || data.error) return; // never keep an error as "the last good answer"
@@ -101,6 +126,22 @@ export const getStandings = (leagueKey) => kept(`/api/standings/${leagueKey}`);
 
 export const getAllStandings = () => kept("/api/standings/all");
 export const peekAllStandings = () => peek("/api/standings/all");
+
+/** {leagueKey: top row} for the home screen, from full tables. */
+export function leadersOf(d) {
+  const out = {};
+  Object.entries(d?.standings || {}).forEach(([k, v]) => {
+    const top = (v?.standings || [])[0];
+    if (top) out[k] = top;
+  });
+  return out;
+}
+/** The same from what this phone has: its saved tables, or the leaders in the page if those are newer. */
+export function peekLeaders() {
+  const saved = lastSeen(lastKey("/api/standings/all"));
+  const page = inPage();
+  return page?.leaders && (!saved || page.at > saved.at) ? page.leaders : leadersOf(saved?.data);
+}
 
 // ── Fixtures & Results ──
 export const getFixtures = () => kept("/api/fixtures");

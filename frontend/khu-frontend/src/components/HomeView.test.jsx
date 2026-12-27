@@ -6,7 +6,8 @@ vi.mock("../api", () => ({
   getLatestRoundup: () => Promise.resolve({ title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 1–6 Ulinzi Patriots", url: "/news/kenya-hockey-round-up-2026-12-13" }),
   getSponsors: () => Promise.resolve({ sponsors: [] }),
   getHighlights: () => Promise.resolve({ videos: [] }),
-  peekAllStandings: () => null,
+  peekLeaders: () => ({}),
+  leadersOf: (d) => Object.fromEntries(Object.entries(d?.standings || {}).map(([k, v]) => [k, v.standings[0]])),
   peekLatestRoundup: () => null,
   peekHighlights: () => null,
   ytThumbUrl: (id) => `/thumb/${id}.jpg`,
@@ -23,7 +24,7 @@ const leagues = [
   { key: "national_league_men_ez", name: "National League Men — Eastern Zone", short: "NLM-EZ" },
 ];
 const m = (date, h, hs, a, as_, short, extra = {}) => ({ date, home_team: h, away_team: a, home_score: hs, away_score: as_, league_short: short,
-  league: short === "PLM" ? "Premier League Men" : "National League Men — Eastern Zone", match_url: `https://x/${h}-${a}`, ...extra });
+  league: short === "PLM" ? "Premier League Men" : "National League Men — Eastern Zone", match_url: `https://www.kenyahockeyunion.org/joomsport_match/${h}-${a}/`, ...extra });
 const results = { most_recent: [
   m("13-12-2026 11:00", "TUK Men", 1, "Ulinzi Patriots", 6, "NLM-EZ"),
   m("13-12-2026 09:00", "Black Tigers", 2, "Mombasa SC", 0, "NLM-EZ"),
@@ -56,19 +57,19 @@ describe("HomeView", () => {
     at(2026, 11, 14);
     render(<HomeView {...base} />);
     vi.useRealTimers();
-    const hero = screen.getByText("Result of the weekend").closest("button");
+    const hero = screen.getByText("Result of the weekend").closest("a");
     expect(within(hero).getByText("Butali Warriors")).toBeInTheDocument();
   });
   it("sums up the last and next matchdays in tiles", () => {
     at(2026, 11, 14);
     render(<HomeView {...base} />);
     vi.useRealTimers();
-    const last = screen.getByText("Last matchday").closest("button");
+    const last = screen.getByText("Last matchday").closest("a");
     expect(within(last).getByText("3")).toBeInTheDocument();
     expect(within(last).getByText("matches · 13 goals")).toBeInTheDocument();
     fireEvent.click(last);
     expect(base.onGoToResults).toHaveBeenCalled();
-    const next = screen.getByText("Next matchday").closest("button");
+    const next = screen.getByText("Next matchday").closest("a");
     expect(within(next).getByText("Sat 19")).toBeInTheDocument();
     expect(within(next).getByText("2 matches · first 13:00")).toBeInTheDocument();
   });
@@ -103,6 +104,35 @@ describe("HomeView", () => {
     render(<HomeView {...base} />);
     const link = await screen.findByText("TUK Men 1–6 Ulinzi Patriots");
     expect(link.closest("a")).toHaveAttribute("href", "/news/kenya-hockey-round-up-2026-12-13");
+  });
+  it("is made of real links, so it works before the app has loaded and for search engines", () => {
+    render(<HomeView {...base} onFollowTeams={vi.fn()} />);
+    const goesTo = (text, selector) => screen.getByText(text, selector ? { selector } : undefined).closest("a").getAttribute("href");
+    expect(goesTo("Last matchday")).toBe("/results/");
+    expect(goesTo("Next matchday")).toBe("/fixtures/");
+    expect(goesTo("All results")).toBe("/results/");
+    expect(goesTo("All fixtures")).toBe("/fixtures/");
+    expect(goesTo("Follow your club to see its next match here")).toBe("/teams/");
+    expect(goesTo("Premier League Men", ".hm-league-name")).toBe("/leagues/premier-league-men");
+    expect(goesTo("National League · Eastern", ".hm-league-name")).toBe("/leagues/national-league-men-ez");
+    expect(goesTo("Black Tigers")).toMatch(/^#\/\?o=match&u=https/);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+  it("opens a match inside the app", () => {
+    render(<HomeView {...base} />);
+    fireEvent.click(screen.getByText("Black Tigers"));
+    expect(base.onOpenMatch).toHaveBeenCalledWith("https://www.kenyahockeyunion.org/joomsport_match/Black Tigers-Mombasa SC/");
+  });
+  it("shows a game without a match page as plain text", () => {
+    render(<HomeView {...base} results={{ results: [m("13-12-2026 09:00", "Black Tigers", 2, "Mombasa SC", 0, "NLM-EZ", { match_url: "" })] }} fixtures={{ fixtures: [] }} />);
+    expect(screen.getAllByText("Black Tigers")[0].closest("a")).toBeNull();
+  });
+  it("says Loading, not \"no results\", while the first answer is on its way", () => {
+    const { rerender } = render(<HomeView {...base} results={null} fixtures={null} loadingResults loadingFixtures />);
+    expect(screen.getAllByText("Loading…")).toHaveLength(2);
+    rerender(<HomeView {...base} results={{ results: [] }} fixtures={{ fixtures: [] }} />);
+    expect(screen.getByText("No results yet")).toBeInTheDocument();
+    expect(screen.getByText("Fixtures not out yet")).toBeInTheDocument();
   });
   it("lists the top of the tables with the leader, all leagues a tap away", async () => {
     render(<HomeView {...base} />);

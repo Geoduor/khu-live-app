@@ -3,12 +3,14 @@ import "./App.css";
 import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, teamLogoUrl, getShopStores,
   peekLeagues, peekFixtures, peekResults } from "./api";
 import { usePushNotifications } from "./hooks/usePushNotifications";
-import { useFavorites, useOnboarding } from "./hooks/useFavorites";
+import { useFavorites } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
 import LeagueTable, { pillLabel } from "./components/LeagueTable";
 import MatchRows from "./components/MatchRows";
 import LoadingState from "./components/LoadingState";
 import ErrorState from "./components/ErrorState";
+import WaitScreen from "./components/WaitScreen";
+import AppLink from "./components/AppLink";
 import TeamProfile from "./components/TeamProfile";
 import PastMatches from "./components/PastMatches";
 import PlayerProfile from "./components/PlayerProfile";
@@ -42,15 +44,17 @@ const svg = (children) => (
   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
        strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
+// `href` is the web page with the same content, for a tap before the app has loaded (see AppLink).
 const TABS = [
-  { id: "home", label: "Home", icon: svg(<><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M10 20v-6h4v6" /></>) },
-  { id: "table", label: "Table", icon: svg(<><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-8" /><path d="M22 20H2" /></>) },
-  { id: "fixtures", label: "Fixtures", icon: svg(<><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18" /><path d="M8 3v4M16 3v4" /></>) },
-  { id: "results", label: "Results", icon: svg(<><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.5" /></>) },
-  { id: "tournaments", label: "Cups", icon: svg(<><path d="M8 4h8v5a4 4 0 0 1-8 0V4z" /><path d="M8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4" /><path d="M12 13v4M8 20h8M10 17h4" /></>) },
+  { id: "home", label: "Home", href: "/", icon: svg(<><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M10 20v-6h4v6" /></>) },
+  { id: "table", label: "Table", href: "/leagues/", icon: svg(<><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-8" /><path d="M22 20H2" /></>) },
+  { id: "fixtures", label: "Fixtures", href: "/fixtures/", icon: svg(<><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18" /><path d="M8 3v4M16 3v4" /></>) },
+  { id: "results", label: "Results", href: "/results/", icon: svg(<><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.5" /></>) },
+  { id: "tournaments", label: "Cups", href: "/tournaments/", icon: svg(<><path d="M8 4h8v5a4 4 0 0 1-8 0V4z" /><path d="M8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4" /><path d="M12 13v4M8 20h8M10 17h4" /></>) },
 ];
 
 const POLL_INTERVAL_MS = 45000; // 45s — matches FotMob/SofaScore live polling cadence
+const ON_SERVER = typeof window === "undefined"; // the home page is also drawn on the server (entry-server.jsx)
 
 function App() {
   const [initialPlace] = useState(() => readInitial()); // tab (and league) remembered in the address
@@ -69,7 +73,7 @@ function App() {
   const [loadingStandings, setLoadingStandings] = useState(true);
   const [loadingFixtures, setLoadingFixtures] = useState(() => !firstLook.fixtures);
   const [loadingResults, setLoadingResults] = useState(() => !firstLook.results);
-  const [isTabVisible, setIsTabVisible] = useState(!document.hidden);
+  const [isTabVisible, setIsTabVisible] = useState(() => ON_SERVER || !document.hidden);
 
   const [backendError, setBackendError] = useState(null);
   const [wakeAttempt, setWakeAttempt] = useState(0); // >0 while the first load is being retried
@@ -133,7 +137,6 @@ function App() {
   const { toggleTheme, isDark } = useTheme();
   const festive = isFestive();
   const installState = useInstallPrompt();
-  const { hasSeenOnboarding, markOnboardingSeen } = useOnboarding();
 
   const handleBellClick = async () => {
     if (isSubscribed) {
@@ -146,18 +149,13 @@ function App() {
     }
   };
 
-  // ── First-run onboarding: "which teams do you follow?" ──
-  // Only shown once ever per device (tracked via localStorage), and only
-  // once leagues have actually loaded so the picker has real teams to show.
-  // The home screen's "Follow a team" tile opens the same picker again later.
+  // ── "Which teams do you follow?" ──
+  // Opens only from the home screen's "Follow your club" tile, never by itself: a visitor should see
+  // the scores first, and Google marks pages down when something covers them on arrival.
   const [pickingTeams, setPickingTeams] = useState(false);
-  const showOnboarding = (pickingTeams || !hasSeenOnboarding) && !loadingLeagues && leagues.length > 0;
-
-  const handleOnboardingComplete = (chosenTeams) => {
-    // chosenTeams is [{team_url, team_name}, ...] from OnboardingPicker,
-    // or [] if the user tapped "Skip for now". Teams already followed stay followed.
+  const handleTeamsPicked = (chosenTeams) => {
+    // chosenTeams is [{team_url, team_name}, ...], or [] if the user tapped "Not now". Teams already followed stay followed.
     chosenTeams.forEach(({ team_url, team_name }) => { if (!isFavorite(team_url)) toggleFavorite(team_url, team_name); });
-    markOnboardingSeen();
     setPickingTeams(false);
   };
 
@@ -266,7 +264,7 @@ function App() {
       })
       .catch(err => {
         console.error("Failed to load fixtures:", err);
-        setFixtures((prev) => (prev && !prev.error ? prev : { error: "Could not load fixtures", fixtures: [] })); // keep the last copy if we have one
+        setFixtures((prev) => (prev && !prev.error ? { ...prev, partial: false } : { error: "Could not load fixtures", fixtures: [] })); // keep the last copy if we have one
         setLoadingFixtures(false);
       });
   }, []);
@@ -280,7 +278,7 @@ function App() {
       })
       .catch(err => {
         console.error("Failed to load results:", err);
-        setResults((prev) => (prev && !prev.error ? prev : { error: "Could not load results", results: [] }));
+        setResults((prev) => (prev && !prev.error ? { ...prev, partial: false } : { error: "Could not load results", results: [] }));
         setLoadingResults(false);
       });
   }, []);
@@ -333,34 +331,9 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isTabVisible]);
 
-  // ── If backend is completely unreachable, show a clear error screen ──
-  if (wakeAttempt > 0) {
-    return (
-      <div className="App">
-        <div className="flag-stripe">
-          <div className="s1" /><div className="s2" /><div className="s3" /><div className="s4" />
-        </div>
-        <div className="loading-wrap" style={{ padding: "64px 24px", textAlign: "center" }}>
-          <div className="spinner" />
-          <div style={{ fontSize: "var(--fs-md)", fontWeight: 800, marginTop: 6 }}>Getting the latest scores…</div>
-          <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", maxWidth: 300, lineHeight: 1.5 }}>
-            This is taking longer than usual. Trying again now, no need to refresh.
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (backendError) {
-    return (
-      <div className="App">
-        <div className="flag-stripe">
-          <div className="s1" /><div className="s2" /><div className="s3" /><div className="s4" />
-        </div>
-        <ErrorState title="Can't connect right now" message={backendError} />
-      </div>
-    );
-  }
+  // ── Nothing to show yet and the server isn't answering: say so, with the pages that still work ──
+  if (wakeAttempt > 0) return <WaitScreen />;
+  if (backendError) return <WaitScreen error={backendError} />;
 
   // The connection line under the header is only shown when something is wrong
   // (stale, cached or unreachable data); a healthy live feed needs no banner.
@@ -370,19 +343,19 @@ function App() {
   return (
     <OpenVersusContext.Provider value={openVersus}>
     <div className="App">
-      {showOnboarding && <OnboardingPicker onComplete={handleOnboardingComplete} />}
+      {pickingTeams && <OnboardingPicker onComplete={handleTeamsPicked} />}
 
-      {festive && <Snowfall />}
+      {festive && !ON_SERVER && <Snowfall />}
       {/* Header */}
       <div className={`header ${festive ? "header-festive" : ""}`}>
         <div className="flag-stripe">
           <div className="s1" /><div className="s2" /><div className="s3" /><div className="s4" />
         </div>
-        {festive && <FestiveLights />}
+        {festive && !ON_SERVER && <FestiveLights />}
         <div className="header-inner">
           <div className="logo">
             <span className="logo-crest-wrap">
-              <img src="/khu-crest.png" alt="KHU Logo" className="logo-shield-img" />
+              <img src="/khu-crest-small.png" alt="KHU Logo" className="logo-shield-img" width="38" height="38" />
               {festive && <SantaHat />}
             </span>
             <div className="logo-text">
@@ -534,14 +507,18 @@ function App() {
       <ScoreTicker live={live} results={results} fixtures={fixtures}
         onOpenMatch={tickerOpenMatch} onOpenTournament={tickerOpenTournament}
         hidden={Boolean(overlay) || (tab === "tournaments" && Boolean(cups.tid))} />
-      <div className="bnav">
-        {TABS.map(t => (
-          <button key={t.id} className={`bnav-btn ${tab === t.id && !overlay ? "active" : ""}`} onClick={() => { setTab(t.id); closeOverlay(); }}>
-            <span className="bnav-icon-wrap"><span className="bnav-icon">{t.icon}</span></span>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <nav className="bnav" aria-label="Main">
+        {TABS.map(t => {
+          const active = tab === t.id && !overlay;
+          return (
+            <AppLink key={t.id} className={`bnav-btn ${active ? "active" : ""}`} href={t.href} aria-current={active ? "page" : undefined}
+              onOpen={() => { setTab(t.id); closeOverlay(); }}>
+              <span className="bnav-icon-wrap"><span className="bnav-icon">{t.icon}</span></span>
+              {t.label}
+            </AppLink>
+          );
+        })}
+      </nav>
     </div>
     </OpenVersusContext.Provider>
   );
@@ -677,6 +654,8 @@ function FixturesView({ fixtures, leagues, loading, onOpenMatch, onOpenTeam, isF
         <ErrorState title="Could not load fixtures" message={fixtures.error} />
       ) : filtered.length > 0 ? (
         <MatchRows matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="matches" />
+      ) : fixtures?.partial ? (
+        <LoadingState message="Loading fixtures..." />
       ) : allFixtures.length > 0 ? (
         <ErrorState
           title="No upcoming fixtures"
@@ -730,6 +709,8 @@ function ResultsView({ results, leagues, loading, onOpenMatch, onOpenTeam, isFav
         <ErrorState title="Could not load results" message={results.error} />
       ) : filtered.length > 0 ? (
         <MatchRows newestFirst matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="results" />
+      ) : results?.partial ? (
+        <LoadingState message="Loading results..." />
       ) : allResults.length > 0 ? (
         <ErrorState
           title="No results yet"
