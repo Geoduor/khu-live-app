@@ -95,7 +95,10 @@ export default function HighlightsCarousel({ videos, lead = null }) {
         {list.map((v, i) => (
           <div key={v.youtube_id} className="hl-slide" aria-roledescription="slide" aria-label={`${i + 1 + (lead ? 1 : 0)} of ${count}`}>
             <button type="button" className="hl-card" onClick={() => { hold(); setPlaying(v); }} aria-label={`Play highlights: ${v.title}`}>
-              <img className="hl-thumb" src={ytThumbUrl(v.youtube_id)} alt="" loading={i < 2 ? "eager" : "lazy"} />
+              {/* The page as the server draws it loads only the picture in view; the app adds the others. */}
+              {(i === 0 || typeof window !== "undefined") && (
+                <img className="hl-thumb" src={ytThumbUrl(v.youtube_id)} alt="" loading={i < 2 ? "eager" : "lazy"} />
+              )}
               <span className="hl-shade" aria-hidden="true" />
               <span className="hl-tag"><i className="hl-tag-play" aria-hidden="true" />Highlights</span>
               <span className="hl-play" aria-hidden="true"><span /></span>

@@ -1,26 +1,31 @@
 import React, { useState, useEffect } from "react";
-import { getAllTeamsFlat } from "../api";
+import { getAllTeamsFlat, peekAllTeamsFlat } from "../api";
 
 /**
- * OnboardingPicker — "Which teams do you follow?" first-run prompt.
+ * OnboardingPicker — "Which teams do you follow?"
  *
- * Finding 2 from research: passive star icons buried in team pages
- * massively under-deliver vs. an explicit prompt on first launch.
- * FotMob, TheScore, and ESPN all show this exact pattern before
- * letting the user into the main app.
+ * Opens when someone taps "Follow your club" on the home screen. It used to cover the screen on a first
+ * visit; it no longer opens by itself, so a new visitor sees the scores first (see App.jsx).
+ * Closes with "Not now", the Escape key, or a tap outside the card.
  */
 export default function OnboardingPicker({ onComplete }) {
-  const [teams, setTeams] = useState([]);
+  const [teams, setTeams] = useState(() => peekAllTeamsFlat()?.teams || []);
   const [selected, setSelected] = useState([]); // array of team_url
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => teams.length === 0);
+  const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
     getAllTeamsFlat()
       .then((data) => setTeams(data.teams || []))
-      .catch(() => setTeams([]))
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onComplete([]); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onComplete]);
 
   const toggle = (team) => {
     const key = team.team_url || team.name;
@@ -39,10 +44,10 @@ export default function OnboardingPicker({ onComplete }) {
   };
 
   return (
-    <div className="onboarding-overlay">
-      <div className="onboarding-card">
+    <div className="onboarding-overlay" onClick={(e) => { if (e.target === e.currentTarget) onComplete([]); }}>
+      <div className="onboarding-card" role="dialog" aria-modal="true" aria-label="Which teams do you follow?">
         <div className="onboarding-header">
-          <img src="/khu-crest.png" alt="KHU" className="onboarding-logo-img" />
+          <img src="/khu-crest-small.png" alt="KHU" className="onboarding-logo-img" />
           <div className="onboarding-title">Which teams do you follow?</div>
           <div className="onboarding-sub">
             Pick your favorites — we'll show their matches first and can alert you only about them.
@@ -78,7 +83,7 @@ export default function OnboardingPicker({ onComplete }) {
               })}
               {filtered.length === 0 && (
                 <div style={{ textAlign: "center", padding: "20px", color: "var(--muted)", fontSize: "var(--fs-sm)" }}>
-                  No teams match "{search}"
+                  {teams.length ? `No teams match "${search}"` : failed ? "Couldn't load the teams. Check your connection and try again." : "No teams yet."}
                 </div>
               )}
             </div>
@@ -87,7 +92,7 @@ export default function OnboardingPicker({ onComplete }) {
 
         <div className="onboarding-actions">
           <button className="onboarding-skip" onClick={() => onComplete([])}>
-            Skip for now
+            Not now
           </button>
           <button
             className="onboarding-continue"

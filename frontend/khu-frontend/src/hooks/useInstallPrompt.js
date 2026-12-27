@@ -2,8 +2,10 @@ import { useState, useEffect, useCallback } from "react";
 
 const DISMISS_KEY = "khu_install_prompt_dismissed_at";
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // don't re-nag for 7 days after a dismissal
+const ON_SERVER = typeof window === "undefined"; // the home page is also drawn on the server (entry-server.jsx)
 
 function isStandaloneAlready() {
+  if (ON_SERVER) return false;
   // True if the app is already running installed (not in a browser tab) —
   // covers both the standard PWA check and iOS's older non-standard flag.
   return (
@@ -16,16 +18,19 @@ function isStandaloneAlready() {
 // mini-browser, which can NOT install web apps. Most of our shared links land
 // there, so we detect it and tell people to open the link in their real browser.
 function isInAppBrowser() {
+  if (ON_SERVER) return false;
   const ua = window.navigator.userAgent;
   return /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|musical_ly|TikTok|Line\/|Telegram|Twitter|; wv\)/i.test(ua);
 }
 
 function isIOSDevice() {
+  if (ON_SERVER) return false;
   const ua = window.navigator.userAgent;
   return (/iPad|iPhone|iPod/.test(ua) || (ua.includes("Mac") && "ontouchend" in document)) && !window.MSStream;
 }
 
 function isIOSSafari() {
+  if (ON_SERVER) return false;
   const ua = window.navigator.userAgent;
   const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
   // Exclude Chrome-on-iOS (CriOS) and Firefox-on-iOS (FxiOS) — they're
@@ -52,7 +57,7 @@ function isIOSSafari() {
  * Already-installed (standalone) sessions never show anything here.
  */
 export function useInstallPrompt() {
-  const [deferredPrompt, setDeferredPrompt] = useState(() => window.__khuInstallEvent || null);
+  const [deferredPrompt, setDeferredPrompt] = useState(() => (ON_SERVER ? null : window.__khuInstallEvent || null));
   const [dismissed, setDismissed] = useState(false);
   const [installed, setInstalled] = useState(false);
 

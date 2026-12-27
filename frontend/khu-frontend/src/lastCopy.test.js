@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const answers = {};
 vi.mock("axios", () => ({ default: { create: () => ({
@@ -68,5 +68,53 @@ describe("last good answer", () => {
   it("an old copy (over two weeks) is not shown", async () => {
     localStorage.setItem("khu_last:/api/fixtures", JSON.stringify({ at: Date.now() - 15 * 24 * 3600 * 1000, data: { fixtures: [] } }));
     expect(api.peekFixtures()).toBeNull();
+  });
+
+  // The page itself can carry the scores (home/page.jsx writes them into <script id="first-data">).
+  const inThePage = (at, extra = {}) => {
+    document.body.innerHTML = '<script type="application/json" id="first-data"></script>';
+    document.getElementById("first-data").textContent = JSON.stringify({ at, data: { "/api/results": { results: [{ home_team: "In the page" }], partial: true } }, leaders: { plm: { team: "Leader" } }, ...extra });
+  };
+  afterEach(() => { document.body.innerHTML = ""; });
+
+  it("a first visit opens with the scores that came in the page, and does not save the short list", () => {
+    inThePage(Date.now());
+    expect(api.peekResults().results[0].home_team).toBe("In the page");
+    expect(api.peekLeaders()).toEqual({ plm: { team: "Leader" } });
+    expect(localStorage.getItem("khu_last:/api/results")).toBeNull();
+    expect(api.peekAllStandings()).toBeNull(); // leaders are not full tables
+  });
+
+  it("uses whichever is newer, the phone's copy or the page's", async () => {
+    const saved = (ago) => localStorage.setItem("khu_last:/api/results", JSON.stringify({ at: Date.now() - ago, data: { results: [{ home_team: "Saved" }] } }));
+    inThePage(Date.now() - 3600e3);
+    saved(60e3);
+    expect(api.peekResults().results[0].home_team).toBe("Saved");
+    vi.resetModules();
+    saved(5 * 3600e3);
+    expect((await import("./api")).peekResults().results[0].home_team).toBe("In the page");
+  });
+
+  it("the full answer replaces the short list from the page", async () => {
+    inThePage(Date.now());
+    api.peekResults();
+    answers["/api/results"] = { results: [{ home_team: "Full" }] };
+    await api.getResults();
+    expect(api.peekResults().results[0].home_team).toBe("Full");
+  });
+
+  it("leaders come from saved tables when those are newer", async () => {
+    inThePage(Date.now() - 7200e3);
+    answers["/api/standings/all"] = { standings: { plm: { standings: [{ team: "New leader" }, { team: "Second" }] } } };
+    await api.getAllStandings();
+    expect(api.peekLeaders()).toEqual({ plm: { team: "New leader" } });
+  });
+
+  it("ignores scores in the page that are weeks old, or damaged", async () => {
+    inThePage(Date.now() - 15 * 24 * 3600e3);
+    expect(api.peekResults()).toBeNull();
+    vi.resetModules();
+    document.getElementById("first-data").textContent = "{broken";
+    expect((await import("./api")).peekResults()).toBeNull();
   });
 });

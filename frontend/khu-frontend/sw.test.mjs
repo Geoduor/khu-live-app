@@ -5,7 +5,7 @@ let fails = 0;
 const check = (label, ok) => { console.log(`  [${ok ? "PASS" : "FAIL"}] ${label}`); if (!ok) fails++; };
 const listeners = {};
 const self_ = { location: { origin: "https://app.test" }, addEventListener: (t, f) => { listeners[t] = f; }, skipWaiting() {}, clients: { claim() {} }, registration: {} };
-const ctx = vm.createContext({ self: self_, caches: { open: async () => ({ addAll: async () => {}, put: async () => {} }), keys: async () => [], match: async () => undefined, delete: async () => true }, fetch: async () => new Response("x"), URL, Response, console });
+const ctx = vm.createContext({ self: self_, caches: { open: async () => ({ addAll: async () => {}, put: async () => {} }), keys: async () => [], match: async () => undefined, delete: async () => true }, fetch: async () => new Response("x"), URL, Response, console, setTimeout, clearTimeout });
 vm.runInContext(fs.readFileSync(new URL("./public/service-worker.js", import.meta.url), "utf8"), ctx);
 const handled = (url, method = "GET") => {
   let took = false;
@@ -20,5 +20,18 @@ check("the API on the Worker address still gets the offline fallback", handled("
 check("the API on the Render address still gets the offline fallback", handled("https://khu-backend.onrender.com/api/fixtures"));
 check("orders are never touched", !handled("https://khu-edge.x.workers.dev/api/shop/orders/1"));
 check("POST requests are never touched", !handled("https://app.test/api/analytics/hit", "POST"));
+// The page itself: the site's answer, unless the site is failing or unreachable, then the copy saved last time.
+async function openPage(answer, saved) {
+  ctx.caches.match = async () => (saved ? new Response(saved) : undefined);
+  ctx.fetch = async () => { if (answer instanceof Error) throw answer; return answer; };
+  let given;
+  listeners.fetch({ request: { url: "https://app.test/", method: "GET", mode: "navigate" }, respondWith: (p) => { given = p; } });
+  const r = await given;
+  return `${r.status} ${await r.text()}`;
+}
+check("the page comes from the site", await openPage(new Response("new"), "saved") === "200 new");
+check("if the site answers with a server error, the saved page is shown", await openPage(new Response("oops", { status: 503 }), "saved") === "200 saved");
+check("a server error with nothing saved is passed on", await openPage(new Response("oops", { status: 503 }), "") === "503 oops");
+check("with no connection, the saved page is shown", await openPage(new Error("offline"), "saved") === "200 saved");
 console.log(fails ? `\n${fails} FAILED` : "\nall checks passed");
 process.exit(fails ? 1 : 0);

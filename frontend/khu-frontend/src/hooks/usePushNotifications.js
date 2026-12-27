@@ -31,8 +31,9 @@ export function usePushNotifications(favoriteTeamUrls = []) {
   );
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Drawn on the server (entry-server.jsx) the bell is there, as on nearly every phone that opens the app.
   const [supported] = useState(
-    "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined"
+    typeof window === "undefined" || ("serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined")
   );
 
   // ── Check existing subscription on mount ──

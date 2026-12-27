@@ -32,13 +32,17 @@
  * A saved old page only ever points at old /assets/ files that are also saved,
  * so it still works, and the next visit gets the new build.
  *
+ * The page now arrives with the latest scores drawn into it (docs/HOME_PAGE.md), so the
+ * saved copy also opens with the scores of the last visit when there is no connection.
+ * (v12) If the site answers with a server error, the saved page is shown instead of it.
+ *
  * We also bump CACHE_VERSION on every meaningful change to this file,
  * which forces old cache buckets to be deleted on activate — the
  * previous version never actually changed, so old caches never got
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v11"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v12"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count
@@ -133,7 +137,7 @@ function pageNetworkFirst(event, request, key = "/index.html") {
     let done = false;
     const finish = (r) => { if (!done && r) { done = true; resolve(r); } };
     const timer = setTimeout(() => { saved().then(finish); }, NAV_TIMEOUT_MS);
-    network.then((r) => { clearTimeout(timer); finish(r); })
+    network.then((r) => { clearTimeout(timer); if (r.status < 500) finish(r); else saved().then((s) => finish(s || r)); })
       .catch(() => { clearTimeout(timer); saved().then((r) => (r ? finish(r) : finish(Response.error()))); });
   }));
 }

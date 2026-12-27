@@ -129,9 +129,12 @@ khu-app/
         │   ├── admin.html         Admin portal (tabs: results, matches, cups, stats, people, sponsors, backups)
         │   ├── agent.html         Agent portal (results, notices, player profiles)
         │   ├── khu-crest.png       KHU crest (transparent background; icons are generated from it)
+        │   ├── khu-crest-small.png The same, small, for the top bar
         │   ├── manifest.json
         │   └── service-worker.js
+        ├── home/                  Draws the home page on the server with the latest scores in it (docs/HOME_PAGE.md)
         ├── scripts/
+        │   ├── build-home.mjs     Second half of `npm run build`: bundles home/ and writes the site for Vercel
         │   └── generate_icons.py  Regenerates PWA icons from the real logo (kept out of public/ so it is never served)
         └── src/
             ├── App.js
@@ -143,13 +146,13 @@ khu-app/
             │   ├── MatchDetail.js
             │   ├── TournamentsView.js
             │   ├── ShareButton.js
-            │   └── OnboardingPicker.js
+            │   └── OnboardingPicker.js  Team picker (opens from "Follow your club" on the home screen)
             ├── utils/
             │   └── shareCard.js        Canvas share-image generator
             └── hooks/
                 ├── useDiffedStandings.js
                 ├── usePushNotifications.js
-                └── useFavorites.js      (also exports useOnboarding)
+                └── useFavorites.js
 ```
 
 ## Setup
@@ -222,7 +225,7 @@ cd .. && node edge/worker.test.mjs # Worker rate-limit keys, cache and retry (ru
 cd frontend/khu-frontend && node sw.test.mjs   # service worker rules
 cd ../../backend
 cd ../frontend/khu-frontend
-npm run build                  # Vite production build into frontend/khu-frontend/build
+npm run build                  # Vite production build into frontend/khu-frontend/build, plus the drawn home page
 npm test                       # Vitest (App render, consent, remembered-place address)
 ```
 

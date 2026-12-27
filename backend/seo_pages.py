@@ -211,7 +211,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <script type="application/ld+json">{ld}</script>
 </head><body>
 <header class="bar"><div class="wrap bar-in">
-<a class="brand" href="/"><img src="/khu-crest.png" alt="" width="32" height="32"><span>KHU Live<small>Unofficial fan app</small></span></a>
+<a class="brand" href="/"><img src="/khu-crest-small.png" alt="" width="32" height="32"><span>KHU Live<small>Unofficial fan app</small></span></a>
 <a class="bar-cta" href="{e(app_link)}">Open app</a></div></header>
 <div class="stripe"></div>
 <section class="hero"><div class="wrap">
