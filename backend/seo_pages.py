@@ -6,7 +6,7 @@ keeps its place in the "#" part of the address, which search engines ignore.
 So Google sees one page. These pages give every league, team and past season
 its own real address with the facts written into the HTML:
 
-    https://khulive.co.ke/leagues/                  all leagues
+    https://khulive.co.ke/leagues/                  the top of every league table
     https://khulive.co.ke/leagues/premier-league-men
     https://khulive.co.ke/teams/                    all teams
     https://khulive.co.ke/teams/butali-warriors
@@ -145,6 +145,12 @@ td.pts{font-weight:900}tr.lead1 td{background:rgba(224,165,38,.12)}tr.lead1 td:f
 .rl a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-weight:800;line-height:1.3}
 .rl a span{display:block;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red);margin-bottom:3px}
 .rl a small{display:block;margin-top:3px;font-size:14px;font-weight:600;color:var(--muted)}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 -10px}
+.jump a{display:flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14.5px;font-weight:800}
+h2[id]{scroll-margin-top:72px}
+.tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:18px 20px;align-items:start}
+.tops h3{margin:0 0 8px;font-size:16.5px;letter-spacing:0;text-transform:none;color:var(--ink)}.tops h3 a{text-decoration:none}.tops .x{display:none}
+.tops .all{display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .gl{list-style:none;margin:10px 0 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .gl li{display:grid;grid-template-columns:62px 1fr auto 1fr;gap:2px 8px;align-items:baseline;padding:9px 12px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.3}
 .gl.k li{grid-template-columns:78px 1fr auto 1fr}.gl li:last-child{border-bottom:0}.nb{white-space:nowrap}
@@ -270,8 +276,9 @@ def logo_img(raw: str, api_base: str, name: str = "", size: int = 22) -> str:
     return f'<span class="ini" aria-hidden="true">{e(initials)}</span>'
 
 
-def table_html(rows: list, team_slugs: dict, api_base: str) -> str:
-    out = ['<table><thead><tr><th>#</th><th class="t">Team</th><th>P</th><th>W</th><th>D</th><th>L</th>'
+def table_html(rows: list, team_slugs: dict, api_base: str, label: str = "") -> str:
+    named = f' aria-label="{e(label)}"' if label else ""
+    out = [f'<table{named}><thead><tr><th>#</th><th class="t">Team</th><th>P</th><th>W</th><th>D</th><th>L</th>'
            '<th class="x">GD</th><th>Pts</th></tr></thead><tbody>']
     for i, r in enumerate(rows):
         name = r.get("team", "")
@@ -283,6 +290,56 @@ def table_html(rows: list, team_slugs: dict, api_base: str) -> str:
                    f'<td>{e(r.get("played"))}</td><td>{e(r.get("won"))}</td><td>{e(r.get("drawn"))}</td><td>{e(r.get("lost"))}</td>'
                    f'<td class="x">{e(r.get("goal_diff"))}</td><td class="pts">{e(r.get("points"))}</td></tr>')
     out.append("</tbody></table>")
+    return "".join(out)
+
+
+TOP_ROWS = 5  # how much of each table the Leagues page shows
+
+
+def _leaders(group: list) -> str:
+    """Who is top of each table in one sentence: "Western Jaguars lead the men's table with 38 points and
+    Blazers Hockey Club the women's with 47." Tables with no points yet are left out."""
+    mixed = len({lg.get("gender") for lg in group}) > 1
+    said = []
+    for lg in group:
+        top = lg["rows"][0]
+        if not top.get("team") or str(top.get("points") or "0") == "0":
+            continue
+        whose = {"men": "men's", "women": "women's"}.get(lg.get("gender"), "")
+        if lg.get("zone"):
+            what = f"the {whose + ' ' if mixed and whose else ''}{lg['name'].split('—')[-1].strip()}"
+        else:
+            what = f"the {whose}{'' if said else ' table'}" if whose else f"the {lg['name']}"
+        pts = f"{top['points']}" + ("" if said else " point" if str(top["points"]) == "1" else " points")
+        said.append(f"{top['team']} {'' if said else 'lead '}{what} with {pts}")
+    if not said:
+        return ""
+    return (", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else said[0]) + "."
+
+
+def top_tables_html(leagues: list, team_slugs: dict, api_base: str) -> str:
+    """The Leagues page: the top of every table, Premier then Super then National League (its zones together),
+    each with a link to the full one. leagues: [{slug, name, tier, gender, zone, rows}] in the app's order."""
+    tiers = {}
+    for lg in leagues:
+        if lg.get("rows"):
+            tiers.setdefault(lg.get("tier") or 99, []).append(lg)
+    if not tiers:
+        return '<h2>All leagues</h2><p class="lead">Tables are loading, check back in a minute.</p>'
+    groups = [(re.split(r" (?:Men|Women)\b", g[0]["name"])[0], g) for _, g in sorted(tiers.items())]
+    out = ['<nav class="jump" aria-label="Jump to a league">'
+           + "".join(f'<a href="#{slug(name)}">{e(name.replace(" League", ""))}</a>' for name, _ in groups) + "</nav>"]
+    for name, group in groups:
+        said = _leaders(group)
+        out.append(f'<h2 id="{slug(name)}">{e(name)} tables</h2>' + (f'<p class="answer">{e(said)}</p>' if said else "") + '<div class="tops">')
+        for lg in group:
+            rows, href = lg["rows"], f"/leagues/{e(lg['slug'])}"
+            whole = len(rows) <= TOP_ROWS + 1      # never hide a single team
+            more = "Results and fixtures" if whole else f"All {len(rows)} teams, results and fixtures"
+            out.append(f'<section><h3><a href="{href}">{e(lg["name"])}</a></h3>'
+                       + table_html(rows if whole else rows[:TOP_ROWS], team_slugs, api_base, f'{lg["name"]} table')
+                       + f'<a class="all" href="{href}">{more}</a></section>')
+        out.append("</div>")
     return "".join(out)
 
 

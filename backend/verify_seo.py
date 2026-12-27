@@ -146,10 +146,32 @@ check("llms.txt: plain text summary with leaders and links", r.status_code == 20
 check("404 page has no quick answers, byline or update stamp", "Quick answers" not in c.get("/api/seo/teams/nobody").text
       and 'class="updated"' not in c.get("/api/seo/teams/nobody").text)
 
+# The Leagues page: the top of every table, the National League's zones together.
+t = c.get("/api/seo/leagues").text
+check("leagues page: team names are escaped", "Sailors &lt;b&gt;XI&lt;/b&gt;" in t and "Sailors <b>" not in t)
+lg = lambda key, n, **kw: {"league": main.LEAGUES[key]["name"], "short": main.LEAGUES[key]["short"],
+                           "standings": [row(i, f"{main.LEAGUES[key]['short']} team {i}.", 40 - i, **kw) for i in range(1, n + 1)]}
+main.cache["standings"] = {"premier_league_men": lg("premier_league_men", 10), "premier_league_women": lg("premier_league_women", 6),
+                           "national_league_men_ez": lg("national_league_men_ez", 7),
+                           "national_league_men_cz": {**lg("national_league_men_cz", 7), "standings": [row(1, "Not Started", 0, played=0)]}}
+t = c.get("/api/seo/leagues").text
+answers = re.findall(r'<p class="answer">(.*?)</p>', t)
+check("leagues page: one named table for every league", t.count("<table") == 4 and t.count('aria-label="Premier League Men table"') == 1)
+check("leagues page: the top five, with a link to the rest", "PLM team 5." in t and "PLM team 6." not in t
+      and '<a class="all" href="/leagues/premier-league-men">All 10 teams, results and fixtures</a>' in t)
+check("leagues page: never hides a single team", "PLW team 6." in t
+      and '<a class="all" href="/leagues/premier-league-women">Results and fixtures</a>' in t)
+check("leagues page: Premier first, then the National League zones under one heading",
+      0 < t.index('<h2 id="premier-league">') < t.index('<h2 id="national-league">') < t.index("Eastern Zone</a></h3>") < t.index("Central Zone</a></h3>")
+      and t.count("<h2 id=") == 2 and 'href="#national-league">National</a>' in t and "#super-league" not in t)
+check("leagues page: says who leads, and names nobody before a game is played",
+      answers == ["PLM team 1. lead the men&#x27;s table with 39 points and PLW team 1. the women&#x27;s with 39.",
+                  "NLM-EZ team 1. lead the Eastern Zone with 39 points."])
+
 main.cache["standings"] = {}
 main.cache["fixtures_results"] = None
 check("before the first scrape: llms.txt still answers", c.get("/api/seo/llms.txt").status_code == 200)
-check("before the first scrape: league index still answers", c.get("/api/seo/leagues").status_code == 200
+check("before the first scrape: league index still answers", "Tables are loading" in c.get("/api/seo/leagues").text
       and c.get("/api/seo/leagues/premier-league-men").status_code == 404)
 
 print("\nFAILED: " + ", ".join(fails) if fails else "\nAll SEO page checks passed.")
