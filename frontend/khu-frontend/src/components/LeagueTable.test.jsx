@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 vi.mock("../api", () => ({ teamLogoUrl: (u) => u }));
-import LeagueTable, { pillLabel } from "./LeagueTable";
+import LeagueTable from "./LeagueTable";
+import { pillLabel } from "./LeaguePills";
 
 const rows = [
   { position: "1", team: "Western Jaguars", team_url: "https://k/t/wj", played: "18", won: "12", drawn: "2", lost: "4", goal_diff: "24", points: "38", form: ["W", "W", "D", "L", "W"] },
@@ -44,6 +45,9 @@ describe("LeagueTable", () => {
     expect(pillLabel("Premier League Men", "PLM")).toBe("Premier Men");
     expect(pillLabel("Super League Women", "SLW")).toBe("Super Women");
     expect(pillLabel("National League Men — Central Zone", "NLM-CZ")).toBe("National · Central");
+    expect(pillLabel("National League Men — Pool A", "NLM-A")).toBe("National · Pool A");
+    expect(pillLabel("National League Men — Playoffs", "NLM-PO")).toBe("National · Playoffs");
+    expect(pillLabel("National League Women", "NLW")).toBe("National Women");
     expect(pillLabel("Some Cup", "SC")).toBe("SC");
   });
 });

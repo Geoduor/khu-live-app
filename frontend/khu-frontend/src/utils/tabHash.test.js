@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseHash, buildHash, readInitial, writeHash } from "./tabHash";
 
-const P = (tab, extra = {}) => ({ tab, league: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null, ...extra });
+const P = (tab, extra = {}) => ({ tab, league: null, past: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null, ...extra });
 
 describe("tabHash", () => {
   it("empty or unknown addresses open Home", () => {
@@ -13,6 +13,17 @@ describe("tabHash", () => {
   it("keeps a plain league key on the Table tab only", () => {
     expect(parseHash("#/table/premier_league_men").league).toBe("premier_league_men");
     expect(parseHash("#/results/premier_league_men").league).toBe(null);
+  });
+  it("remembers a past season and its league on the Table tab", () => {
+    expect(parseHash("#/table/2018/PLM").past).toEqual({ season: "2018", short: "PLM" });
+    expect(parseHash("#/table/2017/NLM-PO").past).toEqual({ season: "2017", short: "NLM-PO" });
+    expect(parseHash("#/table/2013").past).toEqual({ season: "2013", short: "" });
+    expect(parseHash("#/table/2018/PLM").league).toBe(null);
+    expect(parseHash("#/results/2018/PLM").past).toBe(null);
+    for (const bad of ["#/table/2018/<b>", "#/table/2018/../x"]) expect(parseHash(bad).past).toEqual({ season: "2018", short: "" });
+    expect(parseHash("#/table/18<script>").past).toBe(null);
+    expect(buildHash(P("table", { league: "premier_league_men", past: { season: "2018", short: "PLM" } }))).toBe("#/table/2018/PLM");
+    expect(buildHash(P("table", { league: "premier_league_men", past: { season: "x", short: "PLM" } }))).toBe("#/table/premier_league_men");
   });
   it("rejects hostile league values", () => {
     for (const bad of ["<script>alert(1)</script>", "a b", "x".repeat(80), "../../etc", "%3Cimg", "javascript:alert(1)"]) expect(parseHash(`#/table/${bad}`).league).toBe(null);
@@ -49,7 +60,7 @@ describe("tabHash", () => {
   });
   it("round-trips every kind of place", () => {
     const places = [
-      P("table", { league: "super_league_women" }), P("fixtures"),
+      P("table", { league: "super_league_women" }), P("table", { past: { season: "2018", short: "SLM" } }), P("table", { past: { season: "2013", short: "" } }), P("fixtures"),
       P("tournaments", { cups: { mode: "seasons", tid: null, cat: null, view: null } }),
       P("tournaments", { cups: { mode: "cups", tid: "fih-youth-hockey5s-world-cup-2026-cairo", cat: "women", view: "tables" } }),
       P("results", { overlay: { type: "team", url: "https://kenyahockeyunion.org/teams/x?id=3", name: "Kisumu Youngstars", league: "nlm_south" } }),
@@ -82,6 +93,13 @@ describe("tabHash", () => {
     writeHash(P("fixtures"), win);
     expect(log.slice(-1)).toEqual(["back"]);            // steps back rather than adding an entry
     expect(i).toBe(1);
+    writeHash(P("table", { league: "premier_league_men" }), win);
+    writeHash(P("table", { past: { season: "2018", short: "PLM" } }), win);  // an old season: Back returns to this one
+    expect(log.slice(-1)).toEqual(["push"]);
+    writeHash(P("table", { past: { season: "2017", short: "PLM" } }), win);  // another year: no new entry
+    expect(log.slice(-1)).toEqual(["replace"]);
+    win.history.back();
+    expect(parseHash(win.location.hash)).toEqual(P("table", { league: "premier_league_men" }));
     writeHash(P("home"), win);                          // tapping Home steps back to the first entry
     expect(i).toBe(0);
     expect(win.location.hash).toBe("");

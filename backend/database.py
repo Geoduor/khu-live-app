@@ -1579,7 +1579,7 @@ def save_season_snapshot(label: str, title: str, data: dict, source: str = "") -
         conn.close()
 
 
-_LEAGUE_ORDER = ["PLM", "PLW", "SLM", "SLW", "NLM", "NLM-EZ", "NLM-CZ", "NLM-WZ", "NLM-SZ", "NLM-PO"]
+_LEAGUE_ORDER = ["PLM", "PLW", "NLW", "SLM", "SLW", "NLM", "NLM-PO", "NLM-A", "NLM-B", "NLM-EZ", "NLM-CZ", "NLM-WZ", "NLM-SZ"]
 
 
 def add_imported_league(label: str, title: str, entry: dict, source: str = "khu-import") -> str:
@@ -1816,14 +1816,24 @@ def query_match_archive(league="", team="", date_from="", date_to="", season="",
         conn.close()
 
 
-def load_played_archive() -> list:
-    """Every archived match that has a score: [(match_key, season, league_short, match_date, data)].
-    Read into memory by team_history.py for team pages and head-to-head."""
+def count_played_archive() -> int:
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
-        rows = conn.execute("SELECT match_key, season, league_short, match_date, data_json FROM match_archive WHERE played = 1").fetchall()
-        return [(r["match_key"], r["season"], r["league_short"], r["match_date"], json.loads(r["data_json"])) for r in rows]
+        return conn.execute("SELECT COUNT(*) FROM match_archive WHERE played = 1").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def load_played_archive(since: str = "") -> list:
+    """Archived matches that have a score: [(match_key, season, league_short, match_date, data, last_seen)], all of
+    them or only those written since a last_seen. Read into memory by team_history.py for team pages and head-to-head."""
+    conn = get_connection()
+    try:
+        _ensure_archive_tables(conn)
+        rows = conn.execute("""SELECT match_key, season, league_short, match_date, data_json, last_seen FROM match_archive
+                               WHERE played = 1 AND last_seen >= ?""", (since,)).fetchall()
+        return [(r["match_key"], r["season"], r["league_short"], r["match_date"], json.loads(r["data_json"]), r["last_seen"]) for r in rows]
     finally:
         conn.close()
 
@@ -1834,6 +1844,17 @@ def archive_seasons() -> list:
         _ensure_archive_tables(conn)
         rows = conn.execute("SELECT season, COUNT(*) AS n FROM match_archive WHERE season <> '' GROUP BY season ORDER BY season DESC").fetchall()
         return [{"season": r["season"], "matches": r["n"]} for r in rows]
+    finally:
+        conn.close()
+
+
+def archive_counts() -> dict:
+    """{(season, league code): results we hold}, for the season picker."""
+    conn = get_connection()
+    try:
+        _ensure_archive_tables(conn)
+        rows = conn.execute("SELECT season, league_short, COUNT(*) AS n FROM match_archive WHERE played = 1 GROUP BY season, league_short").fetchall()
+        return {(r["season"], r["league_short"]): r["n"] for r in rows}
     finally:
         conn.close()
 
@@ -1948,6 +1969,45 @@ def import_past_matches(items: list) -> dict:
             out["completed"] += 1
         conn.commit()
         return out
+    finally:
+        conn.close()
+
+
+def sync_past_matches(season: str, items: list) -> int:
+    """Bring the archive in step with one season kept in the repository (past_data.py). items = [(match_key, match)].
+    Adds the matches it does not have, and updates or removes only rows those files brought earlier ("source":
+    "past-data"), so correcting a file corrects the app. Rows from KHU's site or entered by hand keep everything but
+    their season: KHU lists a few games of 2024 under 2023 as well. Returns how many rows changed."""
+    want, changed = dict(items), 0
+    conn = get_connection()
+    try:
+        _ensure_archive_tables(conn)
+        have = {r["match_key"]: json.loads(r["data_json"]) for r in
+                conn.execute("SELECT match_key, data_json FROM match_archive WHERE season = ?", (season,)).fetchall()}
+        ours = {k: m for k, m in have.items() if m.get("source") == "past-data"}
+        missing = [k for k in want if k not in have]
+        for i in range(0, len(missing), 200):
+            some = missing[i:i + 200]
+            for r in conn.execute(f"SELECT match_key FROM match_archive WHERE match_key IN ({','.join('?' * len(some))})", tuple(some)).fetchall():
+                conn.execute("UPDATE match_archive SET season = ? WHERE match_key = ?", (season, r["match_key"]))
+                have[r["match_key"]] = None
+                changed += 1
+        for key in ours.keys() - want.keys():
+            conn.execute("DELETE FROM match_archive WHERE match_key = ?", (key,))
+            changed += 1
+        now = datetime.now().isoformat()
+        for key, m in want.items():
+            if key in have and (key not in ours or have[key] == m):
+                continue
+            if key in ours:
+                conn.execute("DELETE FROM match_archive WHERE match_key = ?", (key,))
+            conn.execute("""INSERT INTO match_archive (match_key, league_short, season, match_date, home_team, away_team,
+                            data_json, first_seen, last_seen, played) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                         (key, m["league_short"], season, key.rsplit("|", 1)[1], m["home_team"], m["away_team"],
+                          json.dumps(m, ensure_ascii=False), now, now, 1 if _HAS_SCORE(m) else 0))
+            changed += 1
+        conn.commit()
+        return changed
     finally:
         conn.close()
 

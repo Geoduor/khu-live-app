@@ -1,16 +1,6 @@
 import { useDiffedStandings } from "../hooks/useDiffedStandings";
 import TeamLogo from "./TeamLogo";
 
-/** League picker label: "Premier Men", "Super Women", "National · Central" (falls back to the code). */
-export function pillLabel(name, short) {
-  const n = String(name || "");
-  const zone = /—\s*([A-Za-z]+)\s+Zone/i.exec(n);
-  if (zone) return `${n.split(/\s+/)[0]} · ${zone[1]}`;
-  const m = /^([A-Za-z]+)\s+League\s+(Men|Women)\b/i.exec(n);
-  if (m) return `${m[1]} ${m[2]}`;
-  return short || n;
-}
-
 /** The columns of each view; "team" stretches. */
 const VIEWS = {
   short: ["played", "gd", "points"],
@@ -19,6 +9,18 @@ const VIEWS = {
 };
 const HEAD = { played: "P", won: "W", drawn: "D", lost: "L", gd: "GD", points: "Pts", form: "Last 5" };
 const SPOKEN = { played: "played", won: "won", drawn: "drawn", lost: "lost", gd: "goal difference", points: "points", form: "last five results" };
+
+const NAMES = { short: "Short", full: "Full", form: "Form" };
+/** Short / Full / Form: which columns the table shows. */
+export function ColumnPicker({ value, onChange, options }) {
+  return (
+    <div className="lt-views" role="tablist" aria-label="Columns">
+      {options.map((k) => (
+        <button key={k} type="button" role="tab" aria-selected={value === k} className={value === k ? "on" : ""} onClick={() => onChange(k)}>{NAMES[k]}</button>
+      ))}
+    </div>
+  );
+}
 
 /**
  * The league table. One line per team (no wrapping names): Short shows P, GD

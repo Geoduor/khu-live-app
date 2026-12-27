@@ -11,6 +11,7 @@ parent or guardian's) and can be removed at any time by an admin or agent.
 import base64
 import hashlib
 import threading
+import time
 from datetime import datetime
 
 import database as db
@@ -132,6 +133,7 @@ def save_profile(league_short, team_name, player_name, jersey, position, nationa
         return pid
     finally:
         conn.close()
+        _changed()
 
 
 def delete_profile(pid: str) -> bool:
@@ -143,24 +145,52 @@ def delete_profile(pid: str) -> bool:
         return bool(cur.rowcount)
     finally:
         conn.close()
+        _changed()
+
+
+def tidy_name(name: str) -> str:
+    """'NIRMAN SINGH MUDHER' and 'simon Odhiambo' as names are written; 'JohnMark', 'JB' and 'K.O' stay as they are."""
+    return " ".join(w.capitalize() if w.isalpha() and w.isupper() and len(w) > 2 else w[:1].upper() + w[1:] for w in (name or "").split())
 
 
 def _row_public(r) -> dict:
     return {"player_id": r["player_id"], "league_short": r["league_short"], "team_name": r["team_name"],
-            "player_name": r["player_name"], "jersey": r["jersey"], "position": r["position"] or "",
+            "player_name": tidy_name(r["player_name"]), "jersey": r["jersey"], "position": r["position"] or "",
             "nationality": r["nationality"] or "", "captain": bool(r["captain"]), "bio": r["bio"] or "",
-            "has_photo": bool(r["photo_b64"])}
+            "has_photo": bool(r["has_photo"])}
+
+
+_loaded = {"at": 0.0, "profiles": {}, "by_hand": frozenset()}
+
+
+def _load():
+    """Every profile without its photo (the photos are megabytes, and every team page asks for this), kept in memory
+    until one is changed here, or five minutes."""
+    if time.time() - _loaded["at"] > 300:
+        conn = db.get_connection()
+        try:
+            _ensure(conn)
+            rows = conn.execute("""SELECT player_id, league_short, team_name, player_name, jersey, position, nationality, captain, bio,
+                                   updated_by, CASE WHEN photo_b64 <> '' THEN 1 ELSE 0 END AS has_photo FROM player_profiles""").fetchall()
+        finally:
+            conn.close()
+        _loaded.update(at=time.time(), profiles={r["player_id"]: _row_public(r) for r in rows},
+                       by_hand=frozenset(r["player_id"] for r in rows if r["updated_by"] != "khu-website"))
+    return _loaded
 
 
 def load_profiles() -> dict:
     """{player_id: public profile dict} (no photo bytes)."""
-    conn = db.get_connection()
-    try:
-        _ensure(conn)
-        rows = conn.execute("SELECT * FROM player_profiles").fetchall()
-        return {r["player_id"]: _row_public(r) for r in rows}
-    finally:
-        conn.close()
+    return {pid: dict(p) for pid, p in _load()["profiles"].items()}
+
+
+def added_by_hand() -> frozenset:
+    """Profiles an admin or a club's agent added or edited, as opposed to those only read off KHU's site."""
+    return _load()["by_hand"]
+
+
+def _changed():
+    _loaded["at"] = 0.0
 
 
 def get_photo(pid: str):
@@ -213,6 +243,7 @@ def import_all(items) -> int:
         conn.commit()
     finally:
         conn.close()
+        _changed()
     return n
 
 
@@ -287,6 +318,7 @@ def add_from_source(league_short, team_name, player_name, jersey=None, photo_byt
         return "updated"
     finally:
         conn.close()
+        _changed()
 
 
 def merge_duplicate_jerseys() -> list:
@@ -322,4 +354,5 @@ def merge_duplicate_jerseys() -> list:
         conn.commit()
     finally:
         conn.close()
+        _changed()
     return merged

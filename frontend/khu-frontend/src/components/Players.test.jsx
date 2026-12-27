@@ -1,0 +1,87 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+
+const api = vi.hoisted(() => ({}));
+vi.mock("../api", () => ({
+  teamLogoUrl: (u) => u, playerPhotoUrl: (id) => `/photo/${id}`, peekMoves: () => null, peekTeamProfile: () => null, peekTeamHistory: () => null,
+  getMoves: (...a) => api.getMoves(...a), getPlayer: (...a) => api.getPlayer(...a), getTeamProfile: (...a) => api.getTeamProfile(...a), getTeamHistory: () => Promise.resolve({ seasons: [] }),
+}));
+import Transfers from "./Transfers";
+import TeamProfile from "./TeamProfile";
+import PlayerProfile from "./PlayerProfile";
+
+const move = (o) => ({ player_id: "p1", player_name: "JohnMark Odera", league_short: "PLM", from: "Strathmore University", from_season: "2025", from_badge: "", to: "Butali Warriors", to_badge: "", ...o });
+const player = (o) => ({ player_id: "a1", player_name: "Festus Onyango", jersey: 1, position: "Goalkeeper", captain: true, has_photo: false, goals: 0, season: "2026", ...o });
+
+describe("Transfers", () => {
+  beforeEach(() => {
+    api.getMoves = vi.fn(() => Promise.resolve({ season: "2026", moves: [move({}), move({ player_id: "p2", player_name: "Bonny Ndombi", from: "Wazalendo", from_season: "2022", to: "Daikyo Heroes" }),
+      move({ player_id: "p3", player_name: "Elsie Jemutai", league_short: "PLW", to: "Amira Sailors Hockey Club" })] }));
+  });
+  it("lists who joined each club of the league, and when they were last seen elsewhere", async () => {
+    const open = vi.fn();
+    render(<Transfers leagueShort="PLM" leagueName="Premier League Men" onOpenPlayer={open} />);
+    const butali = await screen.findByRole("region", { name: "Butali Warriors" });
+    expect(within(butali).getByText("1 new")).toBeInTheDocument();
+    expect(within(butali).getByText("from Strathmore University")).toBeInTheDocument(); // last season: no year needed
+    expect(screen.getByText("from Wazalendo, last listed in 2022")).toBeInTheDocument();
+    expect(screen.queryByText("Elsie Jemutai")).toBeNull(); // another league
+    expect(screen.getByText(/not an official transfer list/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("JohnMark Odera"));
+    expect(open).toHaveBeenCalledWith("p1");
+  });
+  it("says so when nobody moved, and asks for the season it is shown for", async () => {
+    render(<Transfers season="2025" leagueShort="SLW" leagueName="Super League Women" onOpenPlayer={() => {}} />);
+    expect(await screen.findByText("KHU's player lists show nobody new from another club in the Super League Women in 2025.")).toBeInTheDocument();
+    expect(api.getMoves).toHaveBeenCalledWith("2025");
+  });
+});
+
+describe("A club's players", () => {
+  const open = async (data) => {
+    api.getTeamProfile = () => Promise.resolve({ team_name: "Butali Warriors", league_short: "PLM", form: [], recent_results: [{ opponent: "Kenya Police", result: "2-1", outcome: "W", date: "06-12-2026" }], upcoming_fixtures: [], ...data });
+    render(<TeamProfile teamUrl="u" teamName="Butali Warriors" league="PLM" onBack={() => {}} onOpenPlayer={openPlayer} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Players/ }));
+  };
+  const openPlayer = vi.fn();
+  it("shows this season's players first, with who is new, then those of earlier seasons", async () => {
+    await open({ squad: [player({}), player({ player_id: "a2", player_name: "JohnMark Odera", jersey: null, position: "", captain: false, from: "Strathmore University" })],
+      squad_before: [player({ player_id: "a3", player_name: "Zack Aura", season: "2025" }), player({ player_id: "a4", player_name: "Griffins Okombe", season: "2024", now_at: "Kenya Police" }), player({ player_id: "a5", player_name: "Old Name", season: "" })] });
+    expect(screen.getByRole("tab", { name: "Players (2)" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("#1 · Goalkeeper")).toBeInTheDocument();
+    expect(screen.getByText("New, from Strathmore University")).toBeInTheDocument();
+    const before = screen.getByText("Players of earlier seasons (3)").closest("details");
+    expect(before.open).toBe(false);
+    expect(within(before).getByText("Last listed in 2024 · now at Kenya Police")).toBeInTheDocument();
+    expect(within(before).getByText("Earlier season")).toBeInTheDocument();
+    expect(before.textContent).not.toMatch(/left/i); // KHU's lists are not complete: nobody is said to have left
+    fireEvent.click(within(before).getByText("Zack Aura"));
+    expect(openPlayer).toHaveBeenCalledWith("a3");
+  });
+  it("works with a saved copy from before the change, and with no players at all", async () => {
+    await open({ squad: [player({})] });
+    expect(screen.queryByText(/earlier seasons/)).toBeNull();
+  });
+  it("says what to expect when KHU has no list", async () => {
+    await open({ squad: [] });
+    expect(screen.getByText("No players listed yet")).toBeInTheDocument();
+  });
+});
+
+describe("A player's page", () => {
+  const rec = { ...player({}), league: "Premier League Men", league_short: "PLM", team_name: "Butali Warriors", team_url: "u", team_logo_url: "", bio: "", nationality: "", has_stat_line: false, goals_log: [] };
+  it("lists the clubs, and leaves out boxes with nothing in them", async () => {
+    api.getPlayer = () => Promise.resolve({ ...rec, clubs: [{ season: "2026", team: "Butali Warriors", team_logo_url: "" }, { season: "2025", team: "Strathmore University", team_logo_url: "" }] });
+    render(<PlayerProfile playerId="a1" onBack={() => {}} />);
+    const clubs = await screen.findByRole("list");
+    expect(within(clubs).getAllByRole("listitem").map((l) => l.querySelector("b").textContent + " " + l.lastChild.textContent)).toEqual(["2026 Butali Warriors", "2025 Strathmore University"]);
+    expect(screen.queryByText("This season")).toBeNull();
+    expect(screen.queryByText(/Goals this season/)).toBeNull();
+  });
+  it("shows recorded goals when there are some", async () => {
+    api.getPlayer = () => Promise.resolve({ ...rec, goals: 1, goals_log: [{ date: "06-12-2026 15:00", opponent: "Kenya Police", minute: 12 }], clubs: [] });
+    render(<PlayerProfile playerId="a1" onBack={() => {}} />);
+    expect(await screen.findByText("Goals this season (1)")).toBeInTheDocument();
+    expect(screen.getByText("6 Dec 2026")).toBeInTheDocument();
+  });
+});

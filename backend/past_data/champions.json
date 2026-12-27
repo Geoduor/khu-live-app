@@ -1,0 +1,24 @@
+{
+  "champions": [
+    {"season": "2010", "short": "NLW", "club": "Telkom Orange", "by": "KHU", "url": "https://web.archive.org/web/20110613050726/http://kenyahockeyunion.org/"},
+    {"season": "2010", "short": "PLM", "club": "Strathmore University", "by": "KHU", "url": "https://web.archive.org/web/20110613050726/http://kenyahockeyunion.org/"},
+    {"season": "2011", "short": "NLW", "club": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/telkom-clinch-historic-league-title-110318"},
+    {"season": "2011", "short": "PLM", "club": "Kenya Police", "by": "The Standard", "url": "https://www.standardmedia.co.ke/amp/article/2000060061/students-shine"},
+    {"season": "2012", "short": "NLW", "club": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/telkom-clinch-historic-league-title-110318"},
+    {"season": "2012", "short": "PLM", "club": "Sikh Union Nairobi", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/strathmore-play-sikh-union-in-hockey-league-opener-372894"},
+    {"season": "2013", "short": "NLW", "club": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/telkom-clinch-historic-league-title-110318"},
+    {"season": "2013", "short": "PLM", "club": "Kenya Police", "by": "The Standard", "url": "https://www.standardmedia.co.ke/sports/article/2001265876/red-hot-police-reclaim-title-cops-march-on-to-khu-crown-with-matches-to-spare"},
+    {"season": "2014", "short": "NLW", "club": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/telkom-clinch-historic-league-title-110318"},
+    {"season": "2014", "short": "PLM", "club": "Butali Warriors", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/champs-butali-retain-hockey-crown-223746"},
+    {"season": "2015", "short": "NLW", "club": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/champions-telkom-orange-retain-title-after-walkover-1172200"},
+    {"season": "2015", "short": "PLM", "club": "Butali Warriors", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/champs-butali-retain-hockey-crown-223746"},
+    {"season": "2016", "short": "PLM", "club": "Strathmore University", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/strathmore-university-gladiators-claim-hockey-league-title-334022"},
+    {"season": "2016", "short": "PLW", "club": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/superb-telkom-orange-clinch-19th-title-326822"},
+    {"season": "2019", "short": "PLM", "club": "Butali Warriors", "by": "Citizen Digital", "url": "https://citizen.digital/article/butali-blazers-complete-invincible-seasons-306063"},
+    {"season": "2019", "short": "PLW", "club": "Blazers Hockey Club", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/blazers-seal-record-extending-22nd-title-225776"}
+  ],
+  "not_played": [
+    {"season": "2020", "note": "Stopped after one week (Covid-19)", "by": "Citizen Digital", "url": "https://www.citizen.digital/sports/khu-train-eyes-on-2021-after-lost-season-637963"},
+    {"season": "2021", "note": "Not played (Covid-19)", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/lethargic-displays-characterise-hockey-league-return-9447302"}
+  ]
+}

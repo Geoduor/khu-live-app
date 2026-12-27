@@ -78,7 +78,7 @@ for path in ("/api/seo/leagues", "/api/seo/teams", "/api/seo/seasons", "/api/seo
     r = c.get(path)
     check(f"{path}: 200 with canonical", r.status_code == 200 and 'rel="canonical"' in r.text)
 check("season page: champion in the lead", "Butali Warriors won the Premier League Men" in c.get("/api/seo/seasons/2023").text)
-check("seasons index lists the champion", "Premier League Men: Butali Warriors" in c.get("/api/seo/seasons").text)
+check("seasons index lists the champion", '<a href="/seasons/2023">2023</a></td><td class="t">Butali Warriors</td>' in c.get("/api/seo/seasons").text)
 
 for path in ("/api/seo/leagues/nope", "/api/seo/teams/nobody", "/api/seo/seasons/1999", "/api/seo/seasons/%3Cscript%3E"):
     r = c.get(path)

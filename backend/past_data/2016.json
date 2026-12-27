@@ -1,0 +1,14 @@
+{
+  "season": "2016",
+  "title": "2016 season",
+  "source": "https://web.archive.org/web/20180124185107/http://kenyahockeyunion.org/calendar/fixtures-results-2/",
+  "leagues": [
+    {"short": "PLM", "table_from": "none", "final": true, "champion": "Strathmore University", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/strathmore-university-gladiators-claim-hockey-league-title-334022", "note": "KHU's old site kept four results from this season."}
+  ],
+  "matches": [
+    ["PLM", "2016-07-03 16:00", "Kenya Police", 1, 1, "Wazalendo"],
+    ["PLM", "2016-07-03 16:00", "Sailors", 0, 0, "Greensharks"],
+    ["PLM", "2016-07-30 16:00", "Wazalendo", 0, 1, "KCA University"],
+    ["PLM", "2016-08-13 18:00", "Wazalendo", 0, 2, "Greensharks"]
+  ]
+}

@@ -359,6 +359,7 @@ check("backup carries sponsors and analytics", any(x["id"] == sid for x in bk2["
 check("sponsor removable", c.delete(f"/api/admin/sponsors/{sid}", headers=H).status_code == 200 and c.delete(f"/api/admin/sponsors/{sid}", headers=H).status_code == 404)
 import database as _dbh
 _dbh.save_season_snapshot("2018-test", "2018 Test", {"leagues": [{"league": "Premier League Men", "short": "PLM", "standings": [{"position": "2", "team": "Second", "points": "30"}, {"position": "1", "team": "First FC", "points": "40"}]}]}, "test")
+main._season_index["at"] = 0  # saved straight into the database, so the list kept in memory is an hour old
 hon = [x for x in c.get("/api/history/honours").json()["seasons"] if x["label"] == "2018-test"][0]
 check("roll of honour picks the team in position 1", hon["champions"] == [{"league": "Premier League Men", "short": "PLM", "champion": "First FC", "points": "40"}], str(hon))
 
@@ -389,7 +390,7 @@ check("player page links to the team", pr["team_url"] == "https://kenyahockeyuni
 ph = c.get(f"/api/players/{pid}/photo")
 check("photo served as an image with nosniff and sandbox", ph.status_code == 200 and ph.headers["content-type"] == "image/png" and ph.headers["x-content-type-options"] == "nosniff" and "sandbox" in ph.headers["content-security-policy"])
 check("bad player id is a 404, not an error", c.get("/api/players/zzzz").status_code == 404 and c.get("/api/players/" + "0" * 12).status_code == 404)
-check("no personal details beyond the allowed fields", set(pr) <= {"player_id","league_short","team_name","player_name","jersey","position","nationality","captain","bio","has_photo","goals","appearances","yellow_cards","green_cards","red_cards","has_stat_line","league","team_url","team_logo_url","goals_log"}, str(sorted(pr)))
+check("no personal details beyond the allowed fields", set(pr) <= {"player_id","league_short","team_name","player_name","jersey","position","nationality","captain","bio","has_photo","goals","appearances","yellow_cards","green_cards","red_cards","has_stat_line","league","team_url","team_logo_url","goals_log","clubs"}, str(sorted(pr)))
 tp = c.get("/api/team?name=Lakers%20Hockey%20Club&league=PLW").json()
 check("team profile lists the squad with the player", any(p["player_id"] == pid and p["jersey"] == 9 for p in tp.get("squad", [])), str(tp.get("squad"))[:200])
 ts = c.get("/api/players/top-scorers?league_short=PLW").json()["players"]

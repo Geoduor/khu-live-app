@@ -48,12 +48,18 @@ MAX_MATCHES_PER_SEASON = 400
 EXTRA_DELAY = float(os.environ.get("PAST_IMPORT_DELAY_SECONDS", "1.5"))
 
 # Leagues a past season can be filed under. Current leagues come from the
-# scraper; two extra kinds only existed in past seasons.
+# scraper; the extra kinds only existed in past seasons. Up to 2015 the women's
+# top league was called the National League (KHU's pages of 2009 to 2011, the
+# newspapers in 2014 and 2015); in 2017 the men's National League was played in
+# two pools.
 _EXTRA_LEAGUES = {
+    "NLW": {"name": "National League Women", "gender": "women", "tier": 1, "zone": None},
     "NLM": {"name": "National League Men", "gender": "men", "tier": 3, "zone": None},
+    "NLM-A": {"name": "National League Men — Pool A", "gender": "men", "tier": 3, "zone": None},
+    "NLM-B": {"name": "National League Men — Pool B", "gender": "men", "tier": 3, "zone": None},
     "NLM-PO": {"name": "National League Men — Playoffs", "gender": "men", "tier": 3, "zone": None},
 }
-ORDER = ["PLM", "PLW", "SLM", "SLW", "NLM", "NLM-EZ", "NLM-CZ", "NLM-WZ", "NLM-SZ", "NLM-PO"]
+ORDER = ["PLM", "PLW", "NLW", "SLM", "SLW", "NLM", "NLM-PO", "NLM-A", "NLM-B", "NLM-EZ", "NLM-CZ", "NLM-WZ", "NLM-SZ"]
 
 
 def league_meta() -> dict:

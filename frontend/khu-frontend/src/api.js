@@ -187,10 +187,9 @@ export const getSponsors = () => kept("/api/sponsors/active");
 export const peekSponsors = () => peek("/api/sponsors/active");
 export const sponsorLogoUrl = (id) => `${API_BASE}/api/sponsors/${encodeURIComponent(id)}/logo`;
 export const getSeasons = () => kept("/api/seasons");
+export const peekSeasons = () => peek("/api/seasons");
 export const getSeason = (label) => kept(`/api/seasons/${encodeURIComponent(label)}`);
 export const peekSeason = (label) => peek(`/api/seasons/${encodeURIComponent(label)}`);
-export const getHonours = () => kept("/api/history/honours");
-export const peekHonours = () => peek("/api/history/honours");
 export const getLatestRoundup = () => kept("/api/roundups/latest");
 export const peekLatestRoundup = () => peek("/api/roundups/latest");
 export const getHighlights = () => kept("/api/highlights/latest");
@@ -199,6 +198,9 @@ export const peekHighlights = () => peek("/api/highlights/latest");
 export const ytThumbUrl = (id) => `${API_BASE}/api/yt-thumb/${encodeURIComponent(id)}.jpg`;
 
 // ── Players ──
+/** Players at a new club, for a season ("" = this one). */
+export const getMoves = (season = "") => kept("/api/players/moves", { season });
+export const peekMoves = (season = "") => peek("/api/players/moves", { season });
 export const getPlayer = (id) => kept(`/api/players/${encodeURIComponent(id)}`);
 export const peekPlayer = (id) => peek(`/api/players/${encodeURIComponent(id)}`);
 export const playerPhotoUrl = (id, version = "") => `${API_BASE}/api/players/${encodeURIComponent(id)}/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;

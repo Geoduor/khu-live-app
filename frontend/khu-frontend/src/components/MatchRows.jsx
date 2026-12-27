@@ -137,6 +137,8 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
     off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? "live now" : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
   ].join(", ");
   const scorers = formatScorers(m.scorers);
+  // "Final", "Semi-final · Multimedia University won 3-2 on shoot-outs". KHU's other labels ("PLM Match Sheets 2023 ssn") say nothing.
+  const round = [/^(quarter|semi)?-?final$|^third place$/i.test(m.matchday || "") ? m.matchday : "", m.score_note].filter(Boolean).join(" · ");
   const fav = (url) => Boolean(url && isFavorite && isFavorite(url));
 
   return (
@@ -170,6 +172,7 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
           </div>
         )}
         {state === "NS" && !off && m.venue && <div className="mr-sub">{m.venue}</div>}
+        {round && <div className="mr-sub">{round}</div>}
         {scorers && <div className="mr-sub">Goals: {scorers}</div>}
       </div>
     </div>
@@ -178,22 +181,26 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
 
 const singular = (word) => (word.endsWith("ches") ? word.slice(0, -2) : word.slice(0, -1));
 
-export default function MatchRows({ matches, onOpenMatch, isFavorite, newestFirst = false, unit = "matches" }) {
+/** oneLeague: every match is from the league named above the list, so it is not repeated for each day.
+ *  withYear: old games, so every day says its year. */
+export default function MatchRows({ matches, onOpenMatch, isFavorite, newestFirst = false, unit = "matches", oneLeague = false, withYear = false }) {
   const openVersus = useContext(OpenVersusContext);
   const days = groupMatches(matches || [], newestFirst);
   return (
     <div className="mr">
       {days.map((day) => {
         const n = day.leagues.reduce((t, l) => t + l.matches.length, 0);
+        const played = !day.date && day.leagues.every((l) => l.matches.every((m) => m.home_score != null));
+        const heading = played ? "Dates not recorded" : dayHeading(day.date, new Date(), withYear);
         return (
-          <section key={day.key} className="mr-dayblock" aria-label={dayHeading(day.date)}>
+          <section key={day.key} className="mr-dayblock" aria-label={heading}>
             <div className="mr-day">
-              <h3>{dayHeading(day.date)}</h3>
+              <h3>{heading}</h3>
               <small>{n} {n === 1 ? singular(unit) : unit}</small>
             </div>
             {day.leagues.map((lg) => (
               <div key={`${lg.code}|${lg.name}`} className="mr-lg">
-                {(lg.code || lg.name) && (
+                {!oneLeague && (lg.code || lg.name) && (
                   <div className="mr-lgh">
                     {lg.code && <span className="mr-code">{lg.code}</span>}
                     {lg.name && <span className="mr-lname">{lg.name}</span>}

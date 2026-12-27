@@ -1,18 +1,20 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import "./App.css";
-import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, teamLogoUrl, getShopStores,
+import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, getShopStores,
   peekLeagues, peekFixtures, peekResults } from "./api";
 import { usePushNotifications } from "./hooks/usePushNotifications";
 import { useFavorites } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
-import LeagueTable, { pillLabel } from "./components/LeagueTable";
+import TableView, { PastSeason } from "./components/TableView";
+import LeaguePills from "./components/LeaguePills";
 import MatchRows from "./components/MatchRows";
 import LoadingState from "./components/LoadingState";
+import EmptyState from "./components/EmptyState";
 import ErrorState from "./components/ErrorState";
 import WaitScreen from "./components/WaitScreen";
 import AppLink from "./components/AppLink";
 import TeamProfile from "./components/TeamProfile";
-import PastMatches from "./components/PastMatches";
+import { PastResults, UnplayedGames } from "./components/PastMatches";
 import PlayerProfile from "./components/PlayerProfile";
 import SponsorSlot from "./components/SponsorSlot";
 import ScoreTicker from "./components/ScoreTicker";
@@ -32,13 +34,11 @@ import { lazyPage, preloadWhenIdle } from "./utils/lazyPage";
 const CupsTab = lazyPage(() => import("./components/CupsTab"));
 const ShopView = lazyPage(() => import("./components/ShopView"));
 import { VersusView } from "./components/HeadToHead";
-import TopScorers from "./components/TopScorers";
-import ShareButton from "./components/ShareButton";
 import HomeView from "./components/HomeView";
 import { BagIcon, InstallIcon, MoonIcon, SunIcon, BellIcon } from "./components/HeaderIcons";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
 import { isFestive } from "./utils/festive";
-import { renderTableCard, shareCanvas, slug, shareText } from "./utils/shareCard";
+import { statusText } from "./utils/statusText";
 
 const svg = (children) => (
   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
@@ -63,6 +63,7 @@ function App() {
   const [firstLook] = useState(() => ({ leagues: peekLeagues(), fixtures: peekFixtures(), results: peekResults() }));
   const [leagues, setLeagues] = useState(() => firstLook.leagues?.leagues || []);
   const [selectedLeague, setSelectedLeague] = useState(initialPlace.league || "premier_league_men");
+  const [past, setPast] = useState(initialPlace.past); // Table tab on an old season: {season, short}; null = this season
   const [standings, setStandings] = useState(null);
   const [fixtures, setFixtures] = useState(() => firstLook.fixtures);
   const [results, setResults] = useState(() => firstLook.results);
@@ -82,14 +83,14 @@ function App() {
   // Kept as a simple stack so "Back" always returns to exactly where you were,
   // same pattern FotMob uses for drill-down navigation without full page reloads.
   const [overlay, setOverlay] = useState(initialPlace.overlay); // { type: 'team'|'match'|..., url } | null — restored from the address after a refresh
-  const [cups, setCups] = useState(initialPlace.cups); // Cups tab: past seasons / open tournament / Men-Women / Matches-Tables
+  const [cups, setCups] = useState(initialPlace.cups); // Cups tab: champions / open tournament / Men-Women / Matches-Tables
   const openTeam = (url, name = "", league = "") => setOverlay({ type: "team", url, name, league });
   const openMatch = (url) => setOverlay({ type: "match", url });
   const openBracket = () => setOverlay({ type: "bracket" });
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
-  useEffect(() => preloadWhenIdle([CupsTab, ShopView]), []);
+  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, ShopView]), []);
   // Head-to-head page for two teams; Back returns to whatever was open before it.
   const openVersus = useCallback(({ a, b, league = "" }) => {
     if (!a || !b) return;
@@ -102,6 +103,8 @@ function App() {
     setOverlay(null); setTab("tournaments"); setCups({ mode: "cups", tid, cat: cat || null, view: "matches" });
     window.scrollTo(0, 0);
   }, []);
+  // A year on the champions list opens that season on the Table page.
+  const openSeason = useCallback((season) => { setPast({ season, short: "" }); setTab("table"); window.scrollTo(0, 0); }, []);
   // The Shop button only appears once at least one store has been set up.
   const [shopOpen, setShopOpen] = useState(false);
   useEffect(() => {
@@ -112,9 +115,9 @@ function App() {
   }, []);
 
   // Keep the address bar in step with the open tab so a refresh stays put, and follow manual address changes.
-  useEffect(() => { writeHash({ tab, league: selectedLeague, cups, overlay }); }, [tab, selectedLeague, cups, overlay]);
+  useEffect(() => { writeHash({ tab, league: selectedLeague, past, cups, overlay }); }, [tab, selectedLeague, past, cups, overlay]);
   useEffect(() => {
-    const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setCups(p.cups); setOverlay(p.overlay); };
+    const onHash = () => { const p = parseHash(window.location.hash); setTab(p.tab); if (p.league) setSelectedLeague(p.league); setPast(p.past); setCups(p.cups); setOverlay(p.overlay); };
     // Back and Forward between screens: some browsers report these as popstate only.
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onHash);
@@ -129,8 +132,8 @@ function App() {
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
     if (overlay) { const v = { team: "team", match: "match", bracket: "playoffs" }[overlay.type]; if (v) trackView(v); }
-    else if (tab !== "tournaments") trackView(tab);
-  }, [tab, overlay]);
+    else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
+  }, [tab, overlay, past]);
 
   const { favorites, favoriteList, isFavorite, toggleFavorite } = useFavorites();
   const { supported: pushSupported, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(Object.keys(favorites));
@@ -337,8 +340,7 @@ function App() {
 
   // The connection line under the header is only shown when something is wrong
   // (stale, cached or unreachable data); a healthy live feed needs no banner.
-  const statusProblem = Boolean(standings?._is_stale) || health?.circuit_breaker?.state === "OPEN"
-    || ["partial", "cached", "error", "unreachable"].includes(health?.status);
+  const problem = statusText(health, tab === "table" && !past && Boolean(standings?._is_stale));
 
   return (
     <OpenVersusContext.Provider value={openVersus}>
@@ -396,43 +398,14 @@ function App() {
             )}
           </div>
         </div>
-        {statusProblem && <div className="status-bar">
-          <div className={`status-dot ${
-            health?.circuit_breaker?.state === "OPEN" ? "error" :
-            health?.status === "live" ? "live" :
-            health?.status === "partial" ? "loading" :
-            health?.status === "cached" ? "loading" :
-            health?.status === "error" || health?.status === "unreachable" ? "error" :
-            "loading"
-          }`} />
-          <span style={{ color: "var(--muted)" }}>
-            {health?.circuit_breaker?.state === "OPEN"
-              ? "KHU site unreachable — showing cached data (auto-retry paused)"
-              : health?.status === "live"
-              ? `Connected to KHU live feed · ${health.leagues_cached || 0} leagues loaded`
-              : health?.status === "partial"
-              ? "Some leagues live, others showing last cached data"
-              : health?.status === "cached"
-              ? "Showing cached data from last successful sync"
-              : health?.status === "error"
-              ? "KHU site unreachable — showing last known data"
-              : health?.status === "unreachable"
-              ? "Backend server unreachable"
-              : "Connecting to backend..."}
-          </span>
-          {standings?._is_stale && (
-            <span style={{
-              marginLeft: "auto", fontSize: "var(--fs-xs)", fontWeight: 700, color: "var(--amber)",
-              background: "rgba(240,165,0,0.12)", padding: "2px 8px", borderRadius: 10,
-            }}>
-              Old data
-            </span>
-          )}
+        {problem && <div className="status-bar">
+          <div className={`status-dot ${problem.tone}`} />
+          <span className="status-words">{problem.text}</span>
         </div>}
       </div>
 
       {/* Content */}
-      <div className={`main ${statusProblem ? "" : "main-no-status"}`}>
+      <div className={`main ${problem ? "" : "main-no-status"}`}>
         {/* Inside .main (not above it): the header is position:fixed, so a banner placed before
             .main sat BEHIND the header and was invisible and untappable. */}
         {!overlay && <InstallBanner />}
@@ -457,7 +430,7 @@ function App() {
           <HomeView
             leagues={leagues}
             loadingLeagues={loadingLeagues}
-            onSelectLeague={(key) => { setSelectedLeague(key); setTab("table"); }}
+            onSelectLeague={(key) => { setSelectedLeague(key); setPast(null); setTab("table"); }}
             fixtures={fixtures}
             results={results}
             live={live}
@@ -481,23 +454,26 @@ function App() {
             leagues={leagues}
             selectedLeague={selectedLeague}
             setSelectedLeague={setSelectedLeague}
+            past={past}
+            setPast={setPast}
             standings={standings}
             loading={loadingStandings}
+            results={results}
             onOpenTeam={openTeam}
             onOpenPlayer={openPlayer}
+            onOpenMatch={openMatch}
             isFavorite={isFavorite}
-            toggleFavorite={toggleFavorite}
           />
         )}
 
         {!overlay && tab === "fixtures" && (
-          <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} onOpenTeam={openTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
+          <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} isFavorite={isFavorite} />
         )}
 
-        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} /></Suspense>}
+        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} onOpenSeason={openSeason} /></Suspense>}
 
         {!overlay && tab === "results" && (
-          <ResultsView results={results} leagues={leagues} loading={loadingResults} onOpenMatch={openMatch} onOpenTeam={openTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
+          <ResultsView results={results} leagues={leagues} loading={loadingResults} onOpenMatch={openMatch} isFavorite={isFavorite} />
         )}
         <PrivacyLinks />
       </div>
@@ -524,206 +500,80 @@ function App() {
   );
 }
 
-// ══════════════════════════════════════════════════
-// TABLE VIEW
-// ══════════════════════════════════════════════════
-function TableView({ leagues, selectedLeague, setSelectedLeague, standings, loading, onOpenTeam, onOpenPlayer, isFavorite }) {
-  const [view, setView] = useState("table"); // "table" | "scorers"
-  const [cols, setCols] = useState("short"); // "short" | "full" | "form"
-  const currentLeague = leagues.find((l) => l.key === selectedLeague);
-  return (
-    <div className="section">
-      <div className="sec-head"><span className="sec-title">{view === "table" ? "League table" : "Top scorers"}</span></div>
+const leagueButtons = (leagues) => leagues.map((l) => ({ id: l.short, name: l.name, short: l.short }));
 
-      <div className="tour-tabs" style={{ marginBottom: 10 }}>
-        <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>Standings</button>
-        <button className={view === "scorers" ? "on" : ""} onClick={() => setView("scorers")}>Top scorers</button>
-      </div>
-
-      <div className="lt-pills" role="tablist" aria-label="League">
-        {leagues.map((l) => (
-          <button
-            key={l.key}
-            role="tab"
-            aria-selected={selectedLeague === l.key}
-            className={`lt-pill ${selectedLeague === l.key ? "on" : ""}`}
-            onClick={() => setSelectedLeague(l.key)}
-            title={l.name}
-          >
-            {pillLabel(l.name, l.short)}
-          </button>
-        ))}
-      </div>
-
-      {view === "scorers" ? (
-        <TopScorers leagueShort={currentLeague?.short || ""} leagueName={currentLeague?.name || standings?.league || "League"} onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} />
-      ) : loading ? (
-        <LoadingState message="Fetching live standings from KHU..." />
-      ) : standings?.error ? (
-        <ErrorState title="Could not load standings" message={standings.error} />
-      ) : standings?.standings?.length > 0 ? (
-        <>
-          <div className="lt-bar">
-            <span className="lt-sub">{standings.league} · {standings.total_teams} teams</span>
-            <div className="lt-views" role="tablist" aria-label="Columns">
-              {[["short", "Short"], ["full", "Full"], ["form", "Form"]].map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={cols === k} className={cols === k ? "on" : ""} onClick={() => setCols(k)}>{label}</button>
-              ))}
-            </div>
-          </div>
-          <div className="lt-card">
-            <LeagueTable data={standings.standings} view={cols} leagueShort={currentLeague?.short || ""} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />
-          </div>
-          <div className="lt-foot">
-            <span>Source: kenyahockeyunion.org · Updated {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "recently"}</span>
-            <ShareButton
-              label="Share table"
-              onShare={async () => {
-                const canvas = await renderTableCard({
-                  title: standings.league,
-                  subtitle: `League table · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`,
-                  rows: standings.standings.map((t) => ({ ...t, logo: teamLogoUrl(t.team_logo_url) })),
-                });
-                return shareCanvas(canvas, `${slug(standings.league)}-table.png`, shareText(`${standings.league} — league table`));
-              }}
-            />
-          </div>
-        </>
-      ) : (
-        <ErrorState title="No standings data" message="This league returned no teams yet." />
-      )}
-    </div>
-  );
-}
-
-// ══════════════════════════════════════════════════
-// FIXTURES VIEW
-// ══════════════════════════════════════════════════
-
-/**
- * LeagueFilterSelect — dropdown shown above Fixtures/Results lists.
- * "All Leagues" (value "") shows every league's matches, grouped by
- * day and then by league (components/MatchRows.jsx). Selecting a specific league filters the list
- * down to just that league (still grouped by date).
- */
-function LeagueFilterSelect({ leagues, value, onChange }) {
-  return (
-    <select
-      className="league-filter-select"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="">All Leagues</option>
-      {leagues.map((l) => (
-        <option key={l.short || l.key} value={l.short}>{l.name}</option>
-      ))}
-    </select>
-  );
-}
-
-function FixturesView({ fixtures, leagues, loading, onOpenMatch, onOpenTeam, isFavorite, toggleFavorite }) {
-  const [leagueFilter, setLeagueFilter] = useState("");
-  const [mode, setMode] = useState("upcoming"); // "upcoming" | "past"
-
-  const allFixtures = fixtures?.fixtures || [];
-  const filtered = leagueFilter
-    ? allFixtures.filter((m) => m.league_short === leagueFilter)
-    : allFixtures;
-
-  const filteredLeagueName = leagueFilter
-    ? leagues.find((l) => l.short === leagueFilter)?.name
-    : null;
+/** Games to come, one league or all of them (by day, then by league). */
+function FixturesView({ fixtures, leagues, loading, onOpenMatch, isFavorite }) {
+  const [league, setLeague] = useState("");
+  const [mode, setMode] = useState("upcoming"); // "upcoming" | "unplayed"
+  const all = fixtures?.fixtures || [];
+  const shown = league ? all.filter((m) => m.league_short === league) : all;
+  const name = league && leagues.find((l) => l.short === league)?.name;
 
   return (
     <div className="section">
-      <div className="sec-head">
-        <span className="sec-title">{mode === "past" ? "Past Fixtures" : "Upcoming Fixtures"}</span>
-        {mode === "upcoming" && leagues?.length > 0 && (
-          <LeagueFilterSelect leagues={leagues} value={leagueFilter} onChange={setLeagueFilter} />
-        )}
-      </div>
+      <div className="sec-head"><span className="sec-title">Fixtures</span></div>
       <div className="seg" role="tablist">
         <button className={mode === "upcoming" ? "active" : ""} onClick={() => setMode("upcoming")}>Upcoming</button>
-        <button className={mode === "past" ? "active" : ""} onClick={() => setMode("past")}>Past fixtures</button>
+        <button className={mode === "unplayed" ? "active" : ""} onClick={() => setMode("unplayed")}>No score yet</button>
       </div>
-      {mode === "past" ? (
-        <PastMatches kind="fixtures" leagues={leagues} onOpenMatch={onOpenMatch} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
-      ) : loading ? (
-        <LoadingState message="Loading fixtures..." />
-      ) : fixtures?.error ? (
-        <ErrorState title="Could not load fixtures" message={fixtures.error} />
-      ) : filtered.length > 0 ? (
-        <MatchRows matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="matches" />
-      ) : fixtures?.partial ? (
-        <LoadingState message="Loading fixtures..." />
-      ) : allFixtures.length > 0 ? (
-        <ErrorState
-          title="No upcoming fixtures"
-          message={`No scheduled fixtures found for ${filteredLeagueName || "this league"} right now.`}
-          compact
-        />
+      {mode === "unplayed" ? (
+        <UnplayedGames leagues={leagues} onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
       ) : (
-        <ErrorState
-          title="No fixtures found"
-          message="No upcoming fixtures are available right now. Pull to refresh after the next schedule update from KHU."
-        />
+        <>
+          <LeaguePills all leagues={leagueButtons(leagues)} value={league} onChange={setLeague} />
+          {loading ? (
+            <LoadingState message="Loading fixtures..." />
+          ) : fixtures?.error ? (
+            <ErrorState title="Could not load the fixtures" message="Check your internet connection and try again." />
+          ) : shown.length > 0 ? (
+            <MatchRows matches={shown} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="matches" oneLeague={Boolean(league)} />
+          ) : fixtures?.partial ? (
+            <LoadingState message="Loading fixtures..." />
+          ) : (
+            <EmptyState title="No upcoming games" message={`KHU has not published the next games${name ? ` of the ${name}` : ""} yet.`} />
+          )}
+          <SponsorSlot />
+        </>
       )}
-      {mode === "upcoming" && <SponsorSlot />}
     </div>
   );
 }
 
-// ══════════════════════════════════════════════════
-// RESULTS VIEW
-// ══════════════════════════════════════════════════
-function ResultsView({ results, leagues, loading, onOpenMatch, onOpenTeam, isFavorite, toggleFavorite }) {
-  const [leagueFilter, setLeagueFilter] = useState("");
-  const [mode, setMode] = useState("recent"); // "recent" | "past"
-
-  const allResults = results?.results || [];
-  const filtered = leagueFilter
-    ? allResults.filter((m) => m.league_short === leagueFilter)
-    : allResults;
-
-  const filteredLeagueName = leagueFilter
-    ? leagues.find((l) => l.short === leagueFilter)?.name
-    : null;
+/** This season's results, one league or all of them, and the results of past seasons. */
+function ResultsView({ results, leagues, loading, onOpenMatch, isFavorite }) {
+  const [league, setLeague] = useState("");
+  const [mode, setMode] = useState("now"); // "now" | "past"
+  const all = results?.results || [];
+  const shown = league ? all.filter((m) => m.league_short === league) : all;
+  const name = league && leagues.find((l) => l.short === league)?.name;
 
   return (
     <div className="section">
-      <div className="sec-head">
-        <span className="sec-title">Results</span>
-        {mode === "recent" && leagues?.length > 0 && (
-          <LeagueFilterSelect leagues={leagues} value={leagueFilter} onChange={setLeagueFilter} />
-        )}
-      </div>
+      <div className="sec-head"><span className="sec-title">Results</span></div>
       <div className="seg" role="tablist">
-        <button className={mode === "recent" ? "active" : ""} onClick={() => setMode("recent")}>Latest</button>
-        <button className={mode === "past" ? "active" : ""} onClick={() => setMode("past")}>Past matches</button>
+        <button className={mode === "now" ? "active" : ""} onClick={() => setMode("now")}>This season</button>
+        <button className={mode === "past" ? "active" : ""} onClick={() => setMode("past")}>Past seasons</button>
       </div>
       {mode === "past" ? (
-        <PastMatches kind="results" leagues={leagues} onOpenMatch={onOpenMatch} onOpenTeam={onOpenTeam} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
-      ) : loading ? (
-        <LoadingState message="Loading results..." />
-      ) : results?.error ? (
-        <ErrorState title="Could not load results" message={results.error} />
-      ) : filtered.length > 0 ? (
-        <MatchRows newestFirst matches={filtered} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="results" />
-      ) : results?.partial ? (
-        <LoadingState message="Loading results..." />
-      ) : allResults.length > 0 ? (
-        <ErrorState
-          title="No results yet"
-          message={`No completed matches found for ${filteredLeagueName || "this league"} right now.`}
-          compact
-        />
+        <PastResults onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
       ) : (
-        <ErrorState
-          title="No results found"
-          message="No finished matches are available right now. Pull to refresh once results are published."
-        />
+        <>
+          <LeaguePills all leagues={leagueButtons(leagues)} value={league} onChange={setLeague} />
+          {loading ? (
+            <LoadingState message="Loading results..." />
+          ) : results?.error ? (
+            <ErrorState title="Could not load the results" message="Check your internet connection and try again." />
+          ) : shown.length > 0 ? (
+            <MatchRows newestFirst matches={shown} onOpenMatch={onOpenMatch} isFavorite={isFavorite} unit="results" oneLeague={Boolean(league)} />
+          ) : results?.partial ? (
+            <LoadingState message="Loading results..." />
+          ) : (
+            <EmptyState title="No results yet" message={`No finished games${name ? ` in the ${name}` : ""} yet this season.`} />
+          )}
+          <SponsorSlot />
+        </>
       )}
-      {mode === "recent" && <SponsorSlot />}
     </div>
   );
 }

@@ -2,7 +2,8 @@
 // friend) opens the same screen instead of Home. Examples:
 //   #/results                                   a tab
 //   #/table/premier_league_men                  the Table tab on a league
-//   #/tournaments/past                          Cups → Past seasons
+//   #/table/2018/PLM                            the Table tab on a past season and league
+//   #/tournaments/past                          Cups → Champions
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket
@@ -17,7 +18,8 @@ const CAT_RE = /^[a-z]{1,20}$/;
 const VIEWS = ["matches", "tables", "scorers"];
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
-const HOME = { tab: "home", league: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
+const SEASON_RE = /^\d{4}[A-Za-z0-9_-]{0,16}$/;
+const HOME = { tab: "home", league: null, past: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
 
 function khuUrl(u) {
   if (typeof u !== "string" || u.length > 400) return null;
@@ -58,7 +60,10 @@ export function parseHash(hash) {
   const parts = /^#\//.test(path) ? path.slice(2).split("/") : [];
   const tab = TAB_IDS.includes(parts[0]) ? parts[0] : "home";
   const out = { ...HOME, cups: { ...HOME.cups }, tab, overlay };
-  if (tab === "table" && parts[1] && KEY_RE.test(parts[1])) out.league = parts[1];
+  if (tab === "table" && parts[1]) {
+    if (SEASON_RE.test(parts[1])) out.past = { season: parts[1], short: parts[2] && SHORT_RE.test(parts[2]) ? parts[2] : "" };
+    else if (KEY_RE.test(parts[1])) out.league = parts[1];
+  }
   if (tab === "tournaments") {
     if (parts[1] === "past") out.cups.mode = "seasons";
     else if (parts[1] === "t" && parts[2] && TID_RE.test(parts[2])) {
@@ -75,7 +80,9 @@ export function buildHash(place) {
   let path = "";
   if (TAB_IDS.includes(p.tab) && p.tab !== "home") {
     path = `#/${p.tab}`;
-    if (p.tab === "table" && p.league && KEY_RE.test(p.league)) path += `/${p.league}`;
+    if (p.tab === "table" && p.past && SEASON_RE.test(p.past.season)) {
+      path += `/${p.past.season}${SHORT_RE.test(p.past.short || "") ? `/${p.past.short}` : ""}`;
+    } else if (p.tab === "table" && p.league && KEY_RE.test(p.league)) path += `/${p.league}`;
     if (p.tab === "tournaments" && p.cups) {
       const c = p.cups;
       if (c.mode === "seasons") path += "/past";
@@ -112,11 +119,12 @@ export function readInitial(win = typeof window !== "undefined" ? window : null)
 }
 
 // Does going from one address to the next open a new screen the phone's Back button should close?
-// Opening a team, match, player, shop, bracket or head-to-head does, and so does leaving Home for
-// another tab (so Back from any tab returns Home, like a native app). Moving between the other tabs,
-// or changing a league or a Cups view, just updates the address.
+// Opening a team, match, player, shop, bracket or head-to-head does, and so do opening a past season
+// and leaving Home for another tab (so Back from any tab returns Home, like a native app). Moving between
+// the other tabs, or changing a league, the past season's year or a Cups view, just updates the address.
 function opensScreen(from, to) {
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
+  if (to.past && !from.past && !to.overlay && !from.overlay) return true;
   return from.tab === "home" && !from.overlay && to.tab !== "home" && !to.overlay;
 }
 
