@@ -43,6 +43,12 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
   const hasMatches = upcoming.length > 0 || results.length > 0;
   // A team with a squad but no matches yet opens straight on the squad.
   const activeTab = tab === "matches" && !hasMatches && squad.length > 0 ? "squad" : tab;
+  // Tapping a game under Upcoming or Results opens every meeting with that opponent
+  // (the same page the All seasons tab opens), so the head-to-head is one tap away.
+  const me = data?.team_name || teamName || "";
+  const meLeague = data?.league_short || league || "";
+  const canVersus = (opp) => Boolean(onOpenVersus && me && String(opp || "").trim().length >= 2);
+  const openVersus = (opp) => onOpenVersus({ a: me, b: String(opp).trim(), league: meLeague });
 
   return (
     <div className="section tp">
@@ -138,17 +144,30 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
                   <div className="tp-list">
                     {upcoming.map((f, i) => {
                       const { day, time } = splitDateTime(f.date);
-                      return (
-                        <div key={i} className="tp-match">
-                          <div className="tp-when">
+                      const inner = (
+                        <>
+                          <span className="tp-when">
                             <b>{day}</b>
                             {time && <span>{time}</span>}
-                          </div>
-                          <div className="tp-opp">
+                          </span>
+                          <span className="tp-opp">
                             <span className="tp-opp-name">vs {f.opponent}</span>
                             {f.venue && <span className="tp-opp-sub">{f.venue}</span>}
-                          </div>
-                        </div>
+                          </span>
+                        </>
+                      );
+                      return canVersus(f.opponent) ? (
+                        <button
+                          type="button"
+                          key={i}
+                          className="tp-match th-row"
+                          onClick={() => openVersus(f.opponent)}
+                          aria-label={`${me} v ${f.opponent}, ${day}${time ? ` ${time}` : ""}. Open head-to-head.`}
+                        >
+                          {inner}
+                        </button>
+                      ) : (
+                        <div key={i} className="tp-match">{inner}</div>
                       );
                     })}
                   </div>
@@ -159,20 +178,35 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
                 <section className="tp-group">
                   <h3 className="tp-group-title">Results ({results.length})</h3>
                   <div className="tp-list">
-                    {results.map((r, i) => (
-                      <div key={i} className="tp-match">
-                        {r.outcome ? (
-                          <div className={`form-dot tp-outcome form-${r.outcome}`}>{r.outcome}</div>
-                        ) : (
-                          <div className="tp-outcome tp-outcome-none" />
-                        )}
-                        <div className="tp-opp">
-                          <span className="tp-opp-name">vs {r.opponent}</span>
-                          <span className="tp-opp-sub">{[friendlyDate(r.date), r.venue].filter(Boolean).join(" · ")}</span>
-                        </div>
-                        <div className="tp-score">{r.result}</div>
-                      </div>
-                    ))}
+                    {results.map((r, i) => {
+                      const inner = (
+                        <>
+                          {r.outcome ? (
+                            <span className={`form-dot tp-outcome form-${r.outcome}`}>{r.outcome}</span>
+                          ) : (
+                            <span className="tp-outcome tp-outcome-none" />
+                          )}
+                          <span className="tp-opp">
+                            <span className="tp-opp-name">vs {r.opponent}</span>
+                            <span className="tp-opp-sub">{[friendlyDate(r.date), r.venue].filter(Boolean).join(" · ")}</span>
+                          </span>
+                          <span className="tp-score">{r.result}</span>
+                        </>
+                      );
+                      return canVersus(r.opponent) ? (
+                        <button
+                          type="button"
+                          key={i}
+                          className="tp-match th-row"
+                          onClick={() => openVersus(r.opponent)}
+                          aria-label={`${me} v ${r.opponent}${r.result ? ` ${r.result}` : ""}, ${friendlyDate(r.date)}. Open head-to-head.`}
+                        >
+                          {inner}
+                        </button>
+                      ) : (
+                        <div key={i} className="tp-match">{inner}</div>
+                      );
+                    })}
                   </div>
                   {summary && summary.played_per_table > summary.matches_listed && (
                     <p className="tp-note">
