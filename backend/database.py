@@ -9,6 +9,7 @@ import json
 import logging
 import hashlib
 import secrets
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -333,6 +334,7 @@ def save_pdf_fixtures(matches: list, source_file: str = ""):
         """, (key, json.dumps(m), now, source_file, ADMIN_FIXTURE_SOURCE, ADMIN_FIXTURE_SOURCE))
     conn.commit()
     conn.close()
+    _forget_pdf_fixtures()
 
 
 # Fixtures typed into the admin "Add a fixture" form are stored in the same table
@@ -360,11 +362,13 @@ def delete_admin_fixture(match_key: str) -> bool:
     deleted = cur.rowcount > 0
     conn.commit()
     conn.close()
+    _forget_pdf_fixtures()
     return deleted
 
 
 def delete_archive_unplayed(key: str) -> bool:
     """Remove an archive record only while it is still an unplayed fixture."""
+    _forget_archive()
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -375,14 +379,30 @@ def delete_archive_unplayed(key: str) -> bool:
         conn.close()
 
 
+# Every refresh and every archive pass reads all stored fixtures. They only change through the functions in this
+# file, so a copy is kept in memory and dropped whenever one of them writes (and after an hour, to be safe). Reading
+# the whole table each time was one of the biggest parts of the database's monthly traffic (egress).
+_PDF_CACHE_SECONDS = 3600
+_pdf_cache = {"at": 0.0, "rows": None, "gen": 0}
+
+
+def _forget_pdf_fixtures():
+    _pdf_cache.update(at=0.0, rows=None, gen=_pdf_cache["gen"] + 1)
+
+
 def load_pdf_fixtures() -> list:
     """Load every PDF-sourced fixture ever uploaded. Returns [] if none."""
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("SELECT data_json FROM pdf_fixtures_store")
-    rows = cur.fetchall()
-    conn.close()
-    return [json.loads(row["data_json"]) for row in rows]
+    rows = _pdf_cache["rows"]
+    if rows is None or time.time() - _pdf_cache["at"] > _PDF_CACHE_SECONDS:
+        gen = _pdf_cache["gen"]
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT data_json FROM pdf_fixtures_store")
+        rows = [row["data_json"] for row in cur.fetchall()]
+        conn.close()
+        if gen == _pdf_cache["gen"]:  # nothing was written while we read
+            _pdf_cache.update(at=time.time(), rows=rows)
+    return [json.loads(r) for r in rows]  # fresh dicts each call: callers may change them
 
 
 def clear_pdf_fixtures():
@@ -392,6 +412,7 @@ def clear_pdf_fixtures():
     cur.execute("DELETE FROM pdf_fixtures_store WHERE COALESCE(source_file, '') <> ?", (ADMIN_FIXTURE_SOURCE,))
     conn.commit()
     conn.close()
+    _forget_pdf_fixtures()
 
 
 def _manual_result_key(result: dict) -> str:
@@ -567,6 +588,7 @@ def delete_archive_match_if_manual(key: str) -> bool:
     """Remove an archive record ONLY if it is still our manual stand-in (never
     a record KHU's own scrape has since replaced). Used when an admin deletes a
     manual result, so it does not linger in History."""
+    _forget_archive()
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -592,6 +614,7 @@ def delete_archive_matches(keys: list) -> int:
     permanent archive and keep showing the wrong match in History)."""
     if not keys:
         return 0
+    _forget_archive()
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -1106,6 +1129,7 @@ def delete_tournament(tournament_id: str) -> bool:
     cur = conn.execute("DELETE FROM tournaments WHERE id = ?", (tournament_id,))
     conn.commit()
     conn.close()
+    _forget_tournament_matches()
     return cur.rowcount > 0
 
 
@@ -1145,6 +1169,7 @@ def save_tournament_match(m: dict):
           m.get("date", ""), m.get("venue", ""), m.get("entered_by", ""), datetime.now().isoformat()))
     conn.commit()
     conn.close()
+    _forget_tournament_matches()
 
 
 def link_match_detail(match_id: str, sr_id: str):
@@ -1207,6 +1232,18 @@ def load_match_detail_links() -> list:
     return [dict(r) for r in rows]
 
 
+def load_open_match_details() -> list:
+    """The match centre's work list: games linked to an FIH fixture whose details are not final yet, with the
+    game's teams and score. Usually empty once a tournament is over, so the 30-second job reads next to nothing
+    (it used to read every game and every link on each run, a steady part of the database's monthly traffic)."""
+    conn = get_connection()
+    rows = conn.execute("""SELECT d.match_id, d.sr_id, d.is_final, d.updated_at, m.home_team, m.away_team, m.home_score, m.away_score
+                           FROM tournament_match_details d JOIN tournament_matches m ON m.match_id = d.match_id
+                           WHERE d.is_final = 0 AND COALESCE(d.sr_id, '') <> ''""").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 def load_match_detail(match_id: str):
     conn = get_connection()
     r = conn.execute("SELECT data_json, is_final, updated_at FROM tournament_match_details WHERE match_id = ?", (match_id,)).fetchone()
@@ -1248,14 +1285,30 @@ def load_highlights(tournament_id: str = None) -> list:
     return [dict(r) for r in rows]
 
 
+# Every game of every tournament, kept in memory: the tournaments page, search pages and the live feeds read them
+# many times a minute, and reading the whole table each time was a large, steady part of the database's monthly
+# traffic (egress). The functions in this file that write games drop the copy; it is also re-read every
+# 10 minutes, so a change made straight in the database shows within 10 minutes.
+_TM_CACHE_SECONDS = 600
+_tm_cache = {"at": 0.0, "rows": None, "gen": 0}
+
+
+def _forget_tournament_matches():
+    _tm_cache.update(at=0.0, rows=None, gen=_tm_cache["gen"] + 1)
+
+
 def load_tournament_matches(tournament_id: str = None) -> list:
-    conn = get_connection()
-    q = ("SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, "
-         "home_so, away_so, date, venue, entered_by FROM tournament_matches")
-    rows = conn.execute(q + (" WHERE tournament_id = ?" if tournament_id else ""),
-                        (tournament_id,) if tournament_id else ()).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    rows = _tm_cache["rows"]
+    if rows is None or time.time() - _tm_cache["at"] > _TM_CACHE_SECONDS:
+        gen = _tm_cache["gen"]
+        conn = get_connection()
+        rows = [dict(r) for r in conn.execute(
+            "SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, "
+            "home_so, away_so, date, venue, entered_by FROM tournament_matches").fetchall()]
+        conn.close()
+        if gen == _tm_cache["gen"]:  # nothing was written while we read
+            _tm_cache.update(at=time.time(), rows=rows)
+    return [dict(r) for r in rows if not tournament_id or r["tournament_id"] == tournament_id]  # copies: callers may change them
 
 
 def delete_tournament_match(match_id: str) -> bool:
@@ -1265,6 +1318,7 @@ def delete_tournament_match(match_id: str) -> bool:
     cur = conn.execute("DELETE FROM tournament_matches WHERE match_id = ?", (match_id,))
     conn.commit()
     conn.close()
+    _forget_tournament_matches()
     return cur.rowcount > 0
 
 
@@ -1303,6 +1357,7 @@ def import_tournaments_seed(tournaments: list, matches: list, retired_ids: list 
              datetime.now().isoformat()))
     conn.commit()
     conn.close()
+    _forget_tournament_matches()
     return added
 
 
@@ -1744,39 +1799,65 @@ def _ensure_archive_tables_once(conn):
 _HAS_SCORE = lambda m: m.get("home_score") is not None and m.get("away_score") is not None
 
 
+# What archive_matches last saw in (or wrote to) each archive row, so a refresh does not read every row back from
+# the database just to find that nothing changed. That read-back ran for every match on every refresh and was the
+# largest part of the database's monthly traffic (egress). Anything else that writes the archive calls
+# _forget_archive(); the copy is also dropped once a day so a hand edit in the database is picked up.
+_ARCHIVE_KNOWN_SECONDS = 24 * 3600
+_archive_known = {"at": 0.0, "rows": {}}
+
+
+def _forget_archive():
+    _archive_known.update(at=0.0, rows={})
+
+
 def archive_matches(items: list) -> int:
     """items = [(match_key, match_dict)]. Upsert; a score once archived is never
     replaced by a score-less copy of the same match. Returns rows written."""
     if not items:
         return 0
+    if time.time() - _archive_known["at"] > _ARCHIVE_KNOWN_SECONDS:
+        _archive_known.update(at=time.time(), rows={})
+    known = _archive_known["rows"]
+    seen = {}  # written to `known` only after the commit
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
         now = datetime.now().isoformat()
         n = 0
         for key, m in items:
-            row = conn.execute("SELECT data_json FROM match_archive WHERE match_key = ?", (key,)).fetchone()
-            data = dict(m)
-            if row:
-                old = json.loads(row["data_json"])
+            data = json.loads(json.dumps(m, ensure_ascii=False))  # the same shape a read-back would give
+            old = seen.get(key, known.get(key))
+            if old is None:
+                row = conn.execute("SELECT data_json FROM match_archive WHERE match_key = ?", (key,)).fetchone()
+                old = json.loads(row["data_json"]) if row else None
+            if old is not None:
                 if _HAS_SCORE(old) and not _HAS_SCORE(data):
                     data = {**data, **{k: old.get(k) for k in ("home_score", "away_score", "scorers", "cards", "state") if old.get(k) is not None}}
                 if old == data:
-                    conn.execute("UPDATE match_archive SET last_seen = ? WHERE match_key = ?", (now, key))
-                    continue
-                conn.execute("""UPDATE match_archive SET league_short=?, season=?, match_date=?, home_team=?, away_team=?,
-                                data_json=?, last_seen=?, played=? WHERE match_key=?""",
-                             (m.get("league_short", ""), key.rsplit("|", 1)[1][:4], key.rsplit("|", 1)[1],
-                              m.get("home_team", ""), m.get("away_team", ""), json.dumps(data, ensure_ascii=False), now,
-                              1 if _HAS_SCORE(data) else 0, key))
-            else:
-                conn.execute("""INSERT INTO match_archive (match_key, league_short, season, match_date, home_team, away_team,
-                                data_json, first_seen, last_seen, played) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                             (key, m.get("league_short", ""), key.rsplit("|", 1)[1][:4], key.rsplit("|", 1)[1],
-                              m.get("home_team", ""), m.get("away_team", ""), json.dumps(data, ensure_ascii=False), now, now,
-                              1 if _HAS_SCORE(data) else 0))
+                    cur = conn.execute("UPDATE match_archive SET last_seen = ? WHERE match_key = ?", (now, key))
+                    if cur.rowcount != 0:  # 0 only when the row has gone since we saw it: add it again below
+                        seen[key] = old
+                        continue
+                else:
+                    cur = conn.execute("""UPDATE match_archive SET league_short=?, season=?, match_date=?, home_team=?, away_team=?,
+                                    data_json=?, last_seen=?, played=? WHERE match_key=?""",
+                                 (m.get("league_short", ""), key.rsplit("|", 1)[1][:4], key.rsplit("|", 1)[1],
+                                  m.get("home_team", ""), m.get("away_team", ""), json.dumps(data, ensure_ascii=False), now,
+                                  1 if _HAS_SCORE(data) else 0, key))
+                    if cur.rowcount != 0:
+                        seen[key] = data
+                        n += 1
+                        continue
+            conn.execute("""INSERT INTO match_archive (match_key, league_short, season, match_date, home_team, away_team,
+                            data_json, first_seen, last_seen, played) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                         (key, m.get("league_short", ""), key.rsplit("|", 1)[1][:4], key.rsplit("|", 1)[1],
+                          m.get("home_team", ""), m.get("away_team", ""), json.dumps(data, ensure_ascii=False), now, now,
+                          1 if _HAS_SCORE(data) else 0))
+            seen[key] = data
             n += 1
         conn.commit()
+        known.update(seen)
         return n
     finally:
         conn.close()
@@ -1941,6 +2022,7 @@ def import_past_matches(items: list) -> dict:
     out = {"added": 0, "completed": 0, "unchanged": 0}
     if not items:
         return out
+    _forget_archive()
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
@@ -1979,6 +2061,7 @@ def sync_past_matches(season: str, items: list) -> int:
     "past-data"), so correcting a file corrects the app. Rows from KHU's site or entered by hand keep everything but
     their season: KHU lists a few games of 2024 under 2023 as well. Returns how many rows changed."""
     want, changed = dict(items), 0
+    _forget_archive()
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)

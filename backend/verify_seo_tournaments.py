@@ -164,5 +164,15 @@ for path in ("/api/seo/leagues/premier-league-men", "/api/seo/teams/butali-warri
     f = c.get(path).text
     check(f"{path}: still says its data comes from kenyahockeyunion.org, and links the new pages", 'kenyahockeyunion.org</a> website.' in f and all(f'href="/{x}/"' in f for x in ("tournaments", "results", "fixtures")))
 
+# --- the real Junior Africa Cup 2027 row in tournaments_seed.json: dates and venue from the AfHF events list, nothing guessed
+seed = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tournaments_seed.json")))
+real = next((t for t in seed["tournaments"] if t["id"] == "junior-africa-cup-2027"), None)
+check("seed: the Junior Africa Cup 2027 is there, with no games yet", real is not None and not any(m["tournament_id"] == "junior-africa-cup-2027" for m in seed["matches"]))
+kw = st.tournament_page(real, [], [], [], date(2026, 12, 27)); b = text(kw["body"])
+check("seed: its page opens with the dates and venue, and says teams and fixtures come later",
+      "The Junior Africa Cup 2027 is on 22–30 Jan 2027 at Dashmesh Hockey Stadium, Sikh Union Club, Nairobi." in b and kw["title"] == "Junior Africa Cup 2027: dates, teams & fixtures | KHU Live"
+      and kw["lead"] == "Dates and venue. Teams, fixtures and live scores show here as soon as they are out." and kw["path"] == "/tournaments/junior-africa-cup-2027")
+check("seed: no teams or fixtures are named before they are published", "teams and the fixtures have not been published yet" in b and "Teams and pools" not in b)
+
 print("\nRESULT:", "all checks passed" if not fails else f"{len(fails)} FAILURE(S): {fails}")
 sys.exit(1 if fails else 0)
