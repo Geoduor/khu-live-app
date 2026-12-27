@@ -2695,9 +2695,11 @@ def archive_current_matches():
         n = db.archive_matches(items)
         if n:
             logger.info(f"Match archive: {n} new/updated record(s)")
-        moved = db.delete_archive_matches(_th.moved_copies(items))
+        moved = _th.moved_copies(items)
         if moved:
-            logger.info(f"Match archive: {moved} old copy(ies) of games KHU moved to another day removed")
+            db.delete_archive_matches(moved)
+            _th.drop(moved)
+            logger.info(f"Match archive: {len(moved)} old copy(ies) of games KHU moved to another day removed")
     except Exception as e:  # noqa: BLE001
         logger.error(f"Match archive failed: {type(e).__name__}: {e}")
 

@@ -198,7 +198,9 @@ check("sheets are in the backup and come back, never over newer ones", {r["page"
       and ms.load(db)["zz"] == [goal()] and ms.load(db)["a"])
 main._th.refresh(db.load_played_archive); before = db.count_played_archive()
 main.cache["fixtures_results"]["results"] = [{**r, "date": "31-05-2026 15:00"} if r["match_url"] == url("a") else r for r in again["results"]]
-main.archive_current_matches(); main._th.refresh(db.load_played_archive)
+main.archive_current_matches()
+check("the copy on the old day is forgotten at once", main._th.moved_copies([(main._match_key(r), r) for r in main.cache["fixtures_results"]["results"]]) == [])
+main._th.refresh(db.load_played_archive)
 days = [g["date"] for g in main._th.games(db.load_played_archive) if g["match_url"] == url("a")]
 check("a game moved to another day is kept once, on the new day", days == ["2026-05-31"] and db.count_played_archive() == before, (days, before, db.count_played_archive()))
 check("games without a page (entered by hand, old papers) are left alone", main._th.moved_copies([("k", {"match_url": ""})]) == [])

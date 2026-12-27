@@ -125,6 +125,13 @@ def game(load_rows, match_url: str):
     return next((r for r in games(load_rows) if r["match_url"] == match_url), None) if match_url else None
 
 
+def drop(keys):
+    """Forget games just deleted from the archive, so nothing has to be read again."""
+    with _lock:
+        rows = {k: r for k, r in _INDEX["rows"].items() if k not in keys}
+        _INDEX.update(build_index(rows.values()), rows=rows)
+
+
 def moved_copies(current: list) -> list:
     """Archive keys of old copies of a game that KHU has since moved to another day. The key holds the date, so the
     game is written again under the new one. current: [(key, match)] as KHU shows them now."""
