@@ -1,0 +1,13 @@
+{
+  "2025": {
+    "by": "Hockey Jamii 7",
+    "url": "https://www.kenyahockeyunion.org/wp-content/uploads/2026/03/FEB-Edition-007-AWARDS-2026-Hockey-Jamii.pdf",
+    "leagues": {
+      "PLM": [["MVP", "Griffins Okombe", "griffins-okombe"], ["Top scorer", "Danstone Wabwire", "danstone-wabwire"]],
+      "PLW": [["MVP", "Lynn Mwangi", "lynn-mwangi"], ["Top scorer", "Aurelia Opondo", "aurelia-opondo"]],
+      "SLM": [["MVP", "Duncan Kachisa", "duncan-kachisa"], ["Top scorer", "Denzel Rono", ""]],
+      "SLW": [["MVP", "Diana Cherono", "diana-cherono"], ["Top scorer", "Clementine Sims", "clementine-sims"]],
+      "NLM": [["MVP", "Alfred Sang", ""], ["Top scorer", "Leon Chege", "leon-chege"]]
+    }
+  }
+}

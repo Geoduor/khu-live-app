@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseHash, buildHash, readInitial, writeHash } from "./tabHash";
 
-const P = (tab, extra = {}) => ({ tab, league: null, past: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null, ...extra });
+const P = (tab, extra = {}) => ({ tab, league: null, past: null, view: "table", cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null, ...extra });
 
 describe("tabHash", () => {
   it("empty or unknown addresses open Home", () => {
@@ -24,6 +24,13 @@ describe("tabHash", () => {
     expect(parseHash("#/table/18<script>").past).toBe(null);
     expect(buildHash(P("table", { league: "premier_league_men", past: { season: "2018", short: "PLM" } }))).toBe("#/table/2018/PLM");
     expect(buildHash(P("table", { league: "premier_league_men", past: { season: "x", short: "PLM" } }))).toBe("#/table/premier_league_men");
+  });
+  it("remembers Stats, Transfers and an old season's Results", () => {
+    expect(parseHash("#/table/premier_league_men/stats")).toEqual(P("table", { league: "premier_league_men", view: "stats" }));
+    expect(parseHash("#/table/2018/PLM/results")).toEqual(P("table", { past: { season: "2018", short: "PLM" }, view: "results" }));
+    for (const h of ["#/table/premier_league_men/stats", "#/table/2018/PLM/moves", "#/table/2018/PLM/results"]) expect(buildHash(parseHash(h))).toBe(h);
+    expect(buildHash(P("results", { league: "premier_league_men", view: "stats" }))).toBe("#/results");
+    for (const bad of ["#/table/premier_league_men/<b>", "#/table/2018/PLM/admin"]) expect(parseHash(bad).view).toBe("table");
   });
   it("rejects hostile league values", () => {
     for (const bad of ["<script>alert(1)</script>", "a b", "x".repeat(80), "../../etc", "%3Cimg", "javascript:alert(1)"]) expect(parseHash(`#/table/${bad}`).league).toBe(null);

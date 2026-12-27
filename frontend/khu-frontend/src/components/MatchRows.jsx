@@ -136,7 +136,7 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
     score ? `${m.home_team} ${score[0]}, ${m.away_team} ${score[1]}` : `${m.home_team || "TBD"} against ${m.away_team || "TBD"}`,
     off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? "live now" : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
   ].join(", ");
-  const scorers = formatScorers(m.scorers);
+  const goals = (side) => { const names = formatScorers((m.scorers || []).filter((s) => s.team === side)); return names && <div className="mr-goals">{names}</div>; };
   // "Final", "Semi-final · Multimedia University won 3-2 on shoot-outs". KHU's other labels ("PLM Match Sheets 2023 ssn") say nothing.
   const round = [/^(quarter|semi)?-?final$|^third place$/i.test(m.matchday || "") ? m.matchday : "", m.score_note].filter(Boolean).join(" · ");
   const fav = (url) => Boolean(url && isFavorite && isFavorite(url));
@@ -160,12 +160,14 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
           {fav(m.home_team_url) && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
           {score && <b className="mr-s">{score[0]}</b>}
         </div>
+        {goals("home")}
         <div className={`mr-t${aw ? " w" : ""}${hw ? " l" : ""}`}>
           <TeamLogo src={m.away_logo_url} name={m.away_team} className="mr-logo" />
           <span className="mr-n">{m.away_team || "TBD"}</span>
           {fav(m.away_team_url) && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
           {score && <b className="mr-s">{score[1]}</b>}
         </div>
+        {goals("away")}
         {info && (
           <div className={`mr-note mr-note-${info.status}`}>
             {statusLine(m)}{info.reason ? ` Reason: ${info.reason}` : ""}{info.note ? ` ${info.note}` : ""}
@@ -173,7 +175,6 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
         )}
         {state === "NS" && !off && m.venue && <div className="mr-sub">{m.venue}</div>}
         {round && <div className="mr-sub">{round}</div>}
-        {scorers && <div className="mr-sub">Goals: {scorers}</div>}
       </div>
     </div>
   );

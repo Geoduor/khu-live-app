@@ -59,7 +59,9 @@ def _row(match_key: str, season: str, league_short: str, match_date: str, m: dic
             "league": m.get("league") or "", "date": match_date, "time": _time_of(m.get("date")),
             "home_team": home, "away_team": away, "home_score": hs, "away_score": as_,
             "venue": m.get("venue") or "", "match_url": m.get("match_url") or "",
-            "note": m.get("score_note") or "", "gender": league_gender(short)}
+            "note": m.get("score_note") or "", "gender": league_gender(short), "home_team_url": m.get("home_team_url") or "",
+            "away_team_url": m.get("away_team_url") or "", "scorers": m.get("scorers") or [], "cards": m.get("cards") or [],
+            "scorers_from": m.get("scorers_from") or ""}
 
 
 def _time_of(raw) -> str:
@@ -111,6 +113,23 @@ def _index(load_rows) -> dict:
     if not _INDEX["at"] or time.time() - _INDEX["at"] > INDEX_TTL * 3:
         refresh(load_rows)  # first use, or the background refresh has stopped: read it now
     return _INDEX
+
+
+def games(load_rows) -> list:
+    """Every played game we hold, in every season."""
+    return [r for r in _index(load_rows)["rows"].values() if r]
+
+
+def game(load_rows, match_url: str):
+    """The played game with this page on KHU's site, or None."""
+    return next((r for r in games(load_rows) if r["match_url"] == match_url), None) if match_url else None
+
+
+def moved_copies(current: list) -> list:
+    """Archive keys of old copies of a game that KHU has since moved to another day. The key holds the date, so the
+    game is written again under the new one. current: [(key, match)] as KHU shows them now."""
+    keys, pages = {k for k, _ in current}, {m["match_url"] for _, m in current if m.get("match_url")}
+    return [k for k, r in _INDEX["rows"].items() if r and k not in keys and r["match_url"] in pages]
 
 
 def _is(team: str, side: str, gender: str, row_gender: str, same_team) -> bool:

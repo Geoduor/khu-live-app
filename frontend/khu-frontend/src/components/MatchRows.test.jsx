@@ -59,10 +59,13 @@ describe("MatchRows", () => {
     expect(screen.getByText(/Play stopped at 41' with the score 1–1/)).toBeTruthy();
   });
 
-  it("lists scorers once per player", () => {
-    render(<MatchRows matches={[fx({ state: "FT", home_score: 2, away_score: 0, scorers: [
-      { team: "home", player_name: "James Otieno", minute: 45 }, { team: "home", player_name: "James Otieno", minute: 12 }] })]} />);
-    expect(screen.getByText("Goals: James Otieno 12', 45'")).toBeTruthy();
+  it("names each side's scorers under its own name, once per player", () => {
+    const { container } = render(<MatchRows matches={[fx({ state: "FT", home_score: 3, away_score: 1, scorers: [
+      { team: "home", player_name: "James Otieno", minute: 45 }, { team: "away", player_name: "Moses Ademba", minute: null },
+      { team: "home", player_name: "James Otieno", minute: 12 }, { team: "home", player_name: "Festus Onyango", minute: 30 }] })]} />);
+    const names = container.querySelectorAll(".mr-goals");
+    expect([...names].map((n) => n.textContent)).toEqual(["James Otieno 12', 45' · Festus Onyango 30'", "Moses Ademba"]);
+    expect([...names].map((n) => n.previousSibling.querySelector(".mr-n").textContent)).toEqual(["Butali Warriors", "Kenya Police"]);
   });
 
   it("marks followed teams", () => {

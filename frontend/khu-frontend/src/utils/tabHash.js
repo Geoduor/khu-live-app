@@ -3,6 +3,7 @@
 //   #/results                                   a tab
 //   #/table/premier_league_men                  the Table tab on a league
 //   #/table/2018/PLM                            the Table tab on a past season and league
+//   #/table/premier_league_men/stats            ...on its Stats (or moves; or results of a past season)
 //   #/tournaments/past                          Cups → Champions
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
@@ -16,10 +17,11 @@ const KEY_RE = /^[a-z0-9_-]{1,60}$/;
 const TID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const CAT_RE = /^[a-z]{1,20}$/;
 const VIEWS = ["matches", "tables", "scorers"];
+const TABLE_VIEWS = ["stats", "moves", "results"]; // besides the table itself
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
 const SEASON_RE = /^\d{4}[A-Za-z0-9_-]{0,16}$/;
-const HOME = { tab: "home", league: null, past: null, cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
+const HOME = { tab: "home", league: null, past: null, view: "table", cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
 
 function khuUrl(u) {
   if (typeof u !== "string" || u.length > 400) return null;
@@ -63,6 +65,8 @@ export function parseHash(hash) {
   if (tab === "table" && parts[1]) {
     if (SEASON_RE.test(parts[1])) out.past = { season: parts[1], short: parts[2] && SHORT_RE.test(parts[2]) ? parts[2] : "" };
     else if (KEY_RE.test(parts[1])) out.league = parts[1];
+    const view = parts[out.past ? 3 : 2];
+    if (TABLE_VIEWS.includes(view)) out.view = view;
   }
   if (tab === "tournaments") {
     if (parts[1] === "past") out.cups.mode = "seasons";
@@ -80,9 +84,10 @@ export function buildHash(place) {
   let path = "";
   if (TAB_IDS.includes(p.tab) && p.tab !== "home") {
     path = `#/${p.tab}`;
+    const view = p.tab === "table" && TABLE_VIEWS.includes(p.view) ? `/${p.view}` : "";
     if (p.tab === "table" && p.past && SEASON_RE.test(p.past.season)) {
-      path += `/${p.past.season}${SHORT_RE.test(p.past.short || "") ? `/${p.past.short}` : ""}`;
-    } else if (p.tab === "table" && p.league && KEY_RE.test(p.league)) path += `/${p.league}`;
+      path += `/${p.past.season}${SHORT_RE.test(p.past.short || "") ? `/${p.past.short}${view}` : ""}`;
+    } else if (p.tab === "table" && p.league && KEY_RE.test(p.league)) path += `/${p.league}${view}`;
     if (p.tab === "tournaments" && p.cups) {
       const c = p.cups;
       if (c.mode === "seasons") path += "/past";

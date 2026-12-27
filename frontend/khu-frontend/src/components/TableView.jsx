@@ -9,7 +9,7 @@ import LeaguePills from "./LeaguePills";
 import LeagueTable, { ColumnPicker } from "./LeagueTable";
 import LoadingState from "./LoadingState";
 import ShareButton from "./ShareButton";
-import TopScorers from "./TopScorers";
+import StatsView from "./StatsView";
 import Transfers from "./Transfers";
 
 export const PastSeason = lazyPage(() => import("./PastSeason"));
@@ -17,15 +17,17 @@ export const PastSeason = lazyPage(() => import("./PastSeason"));
 /** Gender and level of one of this season's leagues, from its code: PLW -> women, 1. */
 const withLevel = (l) => ({ ...l, gender: /^..W/.test(l.short || "") ? "women" : "men", tier: { P: 1, S: 2 }[(l.short || "")[0]] || 3 });
 
+const VIEWS = [["table", "Table"], ["stats", "Stats"], ["moves", "Transfers"]]; // this season's results have their own page
+
 /**
  * The Table page. The season picker beside the title goes from this season back to the first one we know; the league
- * stays the same when the season changes. past: {season, short} of an old season, or null for this season.
+ * and the view stay the same when the season changes. past: {season, short} of an old season, or null for this season.
  */
-export default function TableView({ leagues, selectedLeague, setSelectedLeague, past, setPast, standings, loading, onOpenTeam, onOpenPlayer, onOpenMatch, isFavorite }) {
+export default function TableView({ leagues, selectedLeague, setSelectedLeague, past, setPast, view, setView, standings, loading, onOpenTeam, onOpenPlayer, onOpenMatch, isFavorite }) {
   const { seasons, failed } = useSeasons();
-  const [view, setView] = useState("table"); // "table" | "scorers" | "moves" (this season's results have their own page)
   const [cols, setCols] = useState("short"); // "short" | "full" | "form"
   const current = leagues.find((l) => l.key === selectedLeague);
+  const shown = VIEWS.some(([k]) => k === view) ? view : "table";
   const season = past ? (seasons || []).find((s) => s.label === past.season) : null;
   const league = season ? season.leagues.find((l) => l.short === past.short) || season.leagues[0] : null;
 
@@ -57,7 +59,7 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
       {past ? (
         season ? (
           <Suspense fallback={<LoadingState message={`Loading ${season.title}...`} />}>
-            <PastSeason season={season} league={league} onLeague={(short) => setPast({ season: season.label, short })}
+            <PastSeason season={season} league={league} onLeague={(short) => setPast({ season: season.label, short })} view={view} setView={setView}
               onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
           </Suspense>
         ) : <LoadingState message={`Loading the ${past.season} season...`} />
@@ -65,13 +67,13 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
         <>
           <LeaguePills leagues={leagues.map((l) => ({ id: l.key, name: l.name, short: l.short }))} value={selectedLeague} onChange={setSelectedLeague} />
           <div className="tour-tabs sn-tabs">
-            {[["table", "Table"], ["scorers", "Top scorers"], ["moves", "Transfers"]].map(([k, label]) => (
-              <button key={k} type="button" className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>{label}</button>
+            {VIEWS.map(([k, label]) => (
+              <button key={k} type="button" className={shown === k ? "on" : ""} aria-pressed={shown === k} onClick={() => setView(k)}>{label}</button>
             ))}
           </div>
-          {view === "scorers" ? (
-            <TopScorers leagueShort={current?.short || ""} leagueName={current?.name || standings?.league || "League"} onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} />
-          ) : view === "moves" ? (
+          {shown === "stats" ? (
+            <StatsView leagueShort={current?.short || ""} leagueName={current?.name || "league"} onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} onOpenMatch={onOpenMatch} />
+          ) : shown === "moves" ? (
             <Transfers leagueShort={current?.short || ""} leagueName={current?.name || "league"} onOpenPlayer={onOpenPlayer} />
           ) : loading ? (
             <LoadingState message="Loading the table..." />

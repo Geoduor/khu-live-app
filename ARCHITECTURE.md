@@ -89,6 +89,10 @@ On match days a lighter **live-watch** pass (`refresh_live_watch`, every 2 minut
 6. **Team logos** are backfilled from standings data wherever a fixture
    or result is missing one, using exact match → known-alias match →
    conservative fuzzy match (see §5).
+6b. **Goal scorers and cards** are put on the results (`add_match_sheets`):
+   those entered by hand, else KHU's match sheet. The sheets are read by a
+   job of their own (`match_sheets.py`), never during a refresh, and kept in
+   the database, so a refresh needs no extra pages.
 7. Past-dated fixtures are filtered out of "upcoming" at request time
    (not just at refresh time), so staleness never depends on when the
    last scheduled refresh happened to run.

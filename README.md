@@ -50,10 +50,11 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Fixtures & results**, scraped per-league via JoomSport's calendar view (`?action=calendar`), not homepage guessing
 - **Team profile pages** — league position, last-5 form, every result this season with a season record (W/D/L, goals), upcoming fixtures
 - **Results grouped by date** — newest day first
-- **Match detail pages** — date, venue, logos, live/final score, a minute-by-minute events list (goals and cards when recorded) and a Share button
-- **Top scorers** — a leaderboard per league (Table tab → Top scorers), shareable as an image; tap a row to open the player's page
+- **Match detail pages** — date, venue, logos, live/final score, a minute-by-minute events list (goals and cards, read from KHU's match sheets or entered by hand) and a Share button. Games of past seasons open too
+- **Stats** — Table tab → Stats, for this season and past ones: top scorers (shareable as an image), cards, the clubs' goals, clean sheets and longest unbeaten runs, the biggest wins and highest-scoring games. It says how many of the goals KHU has named scorers for
+- **Season awards** — best player and top scorer of each league, under the champions of a past season and on the player's page
 - **Team page** — a header card (league position, W/D/L, goals for/against, recent form) with a star to follow the team, then three tabs: **This season** (upcoming first, then results), **All seasons** and **Players**
-- **Players and player pages** — each team lists this season's players (photo, position, shirt number, goals, who is new and from where) and those of earlier seasons; a player's page shows photo, details, clubs season by season, stats and goals log
+- **Players and player pages** — each team lists this season's players (photo, position, shirt number, goals, who is new and from where) and those of earlier seasons; a player's page shows photo, details, awards, this season's goals and cards with the games, and the clubs season by season with the goals and cards for each
 - **Transfers** — Table tab → Transfers: who joined which club, league by league and season by season, worked out from KHU's player lists
 - **Row-diff animations** — standings visibly flash and show rank-change arrows on each live poll, so the table feels alive instead of just reloading
 
@@ -113,7 +114,9 @@ khu-app/
 │   ├── playerprofiles.py        Player profiles and photos
 │   ├── khusquads.py             Squad import from the KHU website
 │   ├── player_lists.py          KHU's player lists by season: who plays where, who changed club
-│   ├── past_data.py, past_data/ Older seasons: results, tables, champions, player lists
+│   ├── match_sheets.py          Goals and cards from KHU's match pages, read by themselves
+│   ├── season_stats.py          What a season's results add up to (Stats)
+│   ├── past_data.py, past_data/ Older seasons: results, tables, champions, awards, player lists, match sheets
 │   ├── tournaments.py           Tournament validation, group tables, stage ordering
 │   ├── shop.py, mpesa.py        Optional in-app shop and M-Pesa (Daraja) payments
 │   ├── verify_*.py              Offline test scripts (run before deploying)
@@ -221,6 +224,7 @@ python verify_add_fixture.py       # admin "Add a fixture" form
 python verify_past_seasons.py      # past seasons from KHU's site: checks, crawling, never overwriting
 python verify_past_data.py         # older seasons in backend/past_data/: files add up, reach the database once, shown right
 python verify_player_lists.py      # players of each club and changes of club, from KHU's lists
+python verify_match_sheets.py      # goals and cards from KHU's match sheets, Stats, old match pages
 python verify_seo.py               # search-engine pages: leagues, teams, seasons, sitemap
 python verify_seo_tournaments.py   # search-engine pages: tournaments, latest results and fixtures
 python verify_indexnow.py          # telling Bing about new and changed pages
@@ -287,6 +291,7 @@ MIT — see [LICENSE](./LICENSE).
 ## Player profiles
 
 - **What fans see:** a Players list on every team page and a page per player (photo, position, shirt number, nationality, captain badge, bio, clubs, season stats, goals log). Top-scorer and transfer rows open the same page.
+- **Goals and cards from KHU's match sheets (`backend/match_sheets.py`):** for some games KHU names the scorers and the cards on the match page. Every 15 minutes the server looks at up to 30 pages of this season's finished games: first those it has never read, then again after 6 hours (in the first three days), a day (first three weeks), a week and later six weeks, because sheets often appear late. The sheets of 2022 to 2026 as they stood on 27 December 2026 are in `backend/past_data/sheets.json`; what the server reads is saved in the database (`match_sheets`, in the backups) and wins over the file. Scorers entered by an admin or agent always win over KHU's. A page without a sheet never empties one we have, and the app always says how many goals have a scorer named, because KHU fills in a sheet for part of the games only.
 - **Players and transfers from KHU's lists (`backend/player_lists.py`):** every KHU season page has a list of its players with their club. The lists of 2022 to 2026 are in `backend/past_data/players.json`; this season's are read again every night and saved in the database, so a new signing shows a day after KHU lists it. A list that comes back empty or much shorter is ignored. KHU's lists are not complete (for some clubs only those who scored or were carded), so the app never says that a player left a club, only when they were last listed there and where they are listed now. A change of club is shown only when it is certain: one club in a season, another one before. The same name on two KHU pages at two clubs is left out, because it may be two people. KHU also names some players twice: at one club, a name in two spellings ("Dismas" and "Dismus Kimutai"), or one shirt number in one season with a name in common, is one player.
 - **This season's players of a club** are those on KHU's list for this season, anyone with a goal recorded, and anyone an admin or agent added. Names that only came from KHU's site or from a file loaded with *Restore* do not count as added by hand unless they have a position, captain, nationality or bio, which KHU's site never gives. Somebody KHU lists for another club now is shown under *Players of earlier seasons* with "now at".
 - **How data gets in:** the admin page (Stats tab) and the agent page (Players tab) have a form for shirt number, position, bio and photo; photos are shrunk in the browser first. The admin Stats tab also has **Import squads from the KHU website**, which reads each team's public player list (names, shirt numbers, photos) in the background and only fills gaps: nothing an admin or agent entered is ever overwritten. Positions are not on the KHU site. **A shirt number identifies a player within a team**: two players of one team cannot share a number, the import completes whoever already wears that number instead of adding a second profile, and the admin form has a button to merge duplicates made earlier. The form also offers the players who are only on KHU's lists, so a photo or position can be added without typing the name.
