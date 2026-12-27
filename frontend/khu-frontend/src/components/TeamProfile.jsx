@@ -3,9 +3,10 @@ import { friendlyDate, kickoff } from "../utils/khuDate";
 import { getTeamProfile, peekTeamProfile } from "../api";
 import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
+import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
-import { PlayerAvatar } from "./PlayerProfile";
+import TeamPlayers from "./TeamPlayers";
 
 // "2026-11-28 16:00" -> { day: "2026-11-28", time: "16:00" }. Anything that
 // doesn't look like that is shown untouched (day only).
@@ -48,7 +49,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
       <button className="back-btn" onClick={onBack}>← Back</button>
 
       {loading ? (
-        <LoadingState message="Loading team profile..." />
+        <LoadingState message="Loading the team..." />
       ) : data?.error ? (
         <ErrorState title="Could not load team" message={data.error} />
       ) : (
@@ -121,18 +122,14 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
               className={activeTab === "squad" ? "active" : ""}
               onClick={() => setTab("squad")}
             >
-              Squad{squad.length > 0 ? ` (${squad.length})` : ""}
+              Players{squad.length > 0 ? ` (${squad.length})` : ""}
             </button>
           </div>
 
           {activeTab === "matches" && (
             <div className="tp-panel">
               {!hasMatches && (
-                <ErrorState
-                  title="No match history found"
-                  message="No fixtures or results are available for this team yet — check back once the season is further underway."
-                  compact
-                />
+                <EmptyState title="No games yet this season" message="Fixtures and results appear here once KHU publishes them. Earlier years are under All seasons." />
               )}
 
               {upcoming.length > 0 && (
@@ -202,32 +199,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
           )}
 
           {activeTab === "squad" && (
-            <div className="tp-panel">
-              {squad.length === 0 ? (
-                <p className="tp-note">No squad has been published for this team yet.</p>
-              ) : (
-                <div className="tp-squad">
-                  {squad.map((p) => (
-                    <button
-                      key={p.player_id}
-                      className="tp-player"
-                      onClick={() => onOpenPlayer && onOpenPlayer(p.player_id)}
-                      disabled={!onOpenPlayer}
-                    >
-                      <PlayerAvatar id={p.player_id} name={p.player_name} hasPhoto={p.has_photo} size={52} />
-                      <span className="tp-player-name">
-                        {p.player_name}
-                        {p.captain && <span className="pl-captain" title="Captain">C</span>}
-                      </span>
-                      <span className="tp-player-sub">
-                        {[p.jersey != null ? `#${p.jersey}` : "", p.position].filter(Boolean).join(" · ") || "Player"}
-                      </span>
-                      {p.goals > 0 && <span className="tp-player-goals">{p.goals} {p.goals === 1 ? "goal" : "goals"}</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <div className="tp-panel"><TeamPlayers now={squad} before={data.squad_before} onOpenPlayer={onOpenPlayer} /></div>
           )}
         </>
       )}

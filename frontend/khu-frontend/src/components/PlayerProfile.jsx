@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { getPlayer, playerPhotoUrl, teamLogoUrl } from "../api";
+import { getPlayer, playerPhotoUrl } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
+import { shortDate } from "../utils/khuDate";
 
 function initials(name) {
   return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
@@ -58,7 +59,7 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam }) {
                 onClick={() => onOpenTeam && onOpenTeam(data.team_url, data.team_name, data.league_short)}
                 disabled={!onOpenTeam}
               >
-                <TeamLogo src={teamLogoUrl(data.team_logo_url)} name={data.team_name} className="team-logo-sm" />
+                <TeamLogo src={data.team_logo_url} name={data.team_name} className="team-logo-sm" />
                 <span>{data.team_name}</span>
               </button>
               <div className="pl-league">{data.league}</div>
@@ -67,34 +68,46 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam }) {
 
           {data.bio && <div className="profile-block"><div className="pl-bio">{data.bio}</div></div>}
 
-          <div className="profile-block">
-            <div className="profile-block-title">Season stats</div>
-            <div className="pl-stats">
-              <div><b>{data.goals}</b><span>Goals</span></div>
-              {data.has_stat_line && <div><b>{data.appearances}</b><span>Apps</span></div>}
-              {data.has_stat_line && <div><b>{data.green_cards}</b><span>Green</span></div>}
-              {data.has_stat_line && <div><b>{data.yellow_cards}</b><span>Yellow</span></div>}
-              {data.has_stat_line && <div><b>{data.red_cards}</b><span>Red</span></div>}
+          {data.clubs?.length > 0 && (
+            <div className="profile-block">
+              <div className="profile-block-title">Clubs</div>
+              <ul className="pl-clubs">
+                {data.clubs.map((c) => (
+                  <li key={`${c.season}|${c.team}`}><b>{c.season}</b><TeamLogo src={c.team_logo_url} name={c.team} className="mr-logo" /><span>{c.team}</span></li>
+                ))}
+              </ul>
+              <div className="ts-note">Seasons in which KHU&apos;s website listed this player. Some may be missing.</div>
             </div>
-            <div className="ts-note">Based on what has been recorded in KHU Live. It may not include every game.</div>
-          </div>
+          )}
 
-          <div className="profile-block">
-            <div className="profile-block-title">Goals this season ({data.goals_log.length})</div>
-            {data.goals_log.length ? (
+          {(data.goals > 0 || data.has_stat_line) && (
+            <div className="profile-block">
+              <div className="profile-block-title">This season</div>
+              <div className="pl-stats">
+                <div><b>{data.goals}</b><span>Goals</span></div>
+                {data.has_stat_line && <div><b>{data.appearances}</b><span>Apps</span></div>}
+                {data.has_stat_line && <div><b>{data.green_cards}</b><span>Green</span></div>}
+                {data.has_stat_line && <div><b>{data.yellow_cards}</b><span>Yellow</span></div>}
+                {data.has_stat_line && <div><b>{data.red_cards}</b><span>Red</span></div>}
+              </div>
+              <div className="ts-note">Based on what has been recorded in KHU Live. It may not include every game.</div>
+            </div>
+          )}
+
+          {data.goals_log.length > 0 && (
+            <div className="profile-block">
+              <div className="profile-block-title">Goals this season ({data.goals_log.length})</div>
               <div className="match-list">
                 {data.goals_log.map((g, i) => (
                   <div key={i} className="mini-match-row">
-                    <div className="mini-match-date">{g.date}</div>
+                    <div className="mini-match-date">{shortDate(g.date)}</div>
                     <div className="mini-match-opp">vs {g.opponent}</div>
                     <div className="mini-match-result">{g.minute != null ? `${g.minute}'` : ""}</div>
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="profile-block-empty">No individual goals recorded yet.</div>
-            )}
-          </div>
+            </div>
+          )}
         </>
       )}
     </div>

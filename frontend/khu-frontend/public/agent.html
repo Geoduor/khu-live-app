@@ -1089,7 +1089,7 @@
       if (!res.ok) return;
       ppPlayers = d.players || [];
       setKids($('ppExisting'), opt('', 'Choose a player to edit, or type a new name below'),
-        ppPlayers.map((p, i) => opt(String(i), `${p.player_name}${p.jersey != null ? ' #' + p.jersey : ''}${p.has_photo ? ' 📷' : ''}`)));
+        ppPlayers.map((p, i) => opt(String(i), `${p.player_name}${p.jersey != null ? ' #' + p.jersey : ''}${p.has_photo ? ' 📷' : ''}${p.last_listed ? ` (last listed ${p.last_listed})` : ''}`)));
     } catch (e) { /* list stays empty */ }
   }
   function ppPick() {

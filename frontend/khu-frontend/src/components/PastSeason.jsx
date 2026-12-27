@@ -9,6 +9,7 @@ import LeagueTable, { ColumnPicker } from "./LeagueTable";
 import LoadingState from "./LoadingState";
 import ShareButton from "./ShareButton";
 import TeamLogo from "./TeamLogo";
+import Transfers from "./Transfers";
 import { TrophyIcon } from "./Icons";
 
 /** Who won the league, over its table. */
@@ -70,9 +71,9 @@ function Tables({ season, league, detail, onOpenTeam, isFavorite }) {
  * The Table page for a season that is over: its leagues, who won, the table and every result we hold.
  * season: one entry of useSeasons(); league: one of its leagues.
  */
-export default function PastSeason({ season, league, onLeague, onOpenTeam, onOpenMatch, isFavorite }) {
+export default function PastSeason({ season, league, onLeague, onOpenTeam, onOpenPlayer, onOpenMatch, isFavorite }) {
   const [detail, setDetail] = useState(() => peekSeason(season.label));
-  const [wanted, setWanted] = useState("table"); // "table" | "results"
+  const [wanted, setWanted] = useState("table"); // "table" | "results" | "moves"
   const hasTables = season.leagues.some((l) => l.table);
 
   useEffect(() => {
@@ -86,24 +87,25 @@ export default function PastSeason({ season, league, onLeague, onOpenTeam, onOpe
   }, [season.label, hasTables]);
 
   if (!league) return <EmptyState title={`No ${season.label} season`} message={`${season.note}.`} />;
-  const view = !league.table ? "results" : !league.results ? "table" : wanted;
+  const views = [league.table && ["table", "Table"], league.results > 0 && ["results", `Results (${league.results})`], league.moves > 0 && ["moves", "Transfers"]].filter(Boolean);
+  const view = (views.find(([k]) => k === wanted) || views[0] || [])[0];
   const { won } = league;
   return (
     <>
       <LeaguePills leagues={season.leagues.map((l) => ({ id: l.short, name: l.name, short: l.short }))} value={league.short} onChange={onLeague} />
       {won && <Champion won={won} part={/Zone|Pool/.test(league.name)} />}
-      {league.table && league.results > 0 && (
+      {views.length > 1 && (
         <div className="tour-tabs sn-tabs">
-          <button type="button" className={view === "table" ? "on" : ""} aria-pressed={view === "table"} onClick={() => setWanted("table")}>Table</button>
-          <button type="button" className={view === "results" ? "on" : ""} aria-pressed={view === "results"} onClick={() => setWanted("results")}>Results ({league.results})</button>
+          {views.map(([k, label]) => <button key={k} type="button" className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setWanted(k)}>{label}</button>)}
         </div>
       )}
-      {view === "table"
-        ? <Tables key={`${season.label}|${league.short}`} season={season} league={league} detail={detail} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />
-        : league.results > 0
-          ? <HistoryList key={`${season.label}|${league.short}`} season={season.label} league={league.short} count={false} onOpenMatch={onOpenMatch} isFavorite={isFavorite}
-              empty="No results saved for this league." />
-          : <p className="sn-note">KHU&apos;s website kept no table or results for this league.</p>}
+      {view === "table" && <Tables key={`${season.label}|${league.short}`} season={season} league={league} detail={detail} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />}
+      {view === "results" && (
+        <HistoryList key={`${season.label}|${league.short}`} season={season.label} league={league.short} count={false} onOpenMatch={onOpenMatch} isFavorite={isFavorite}
+          empty="No results saved for this league." />
+      )}
+      {view === "moves" && <Transfers season={season.label} leagueShort={league.short} leagueName={league.name} onOpenPlayer={onOpenPlayer} />}
+      {!view && <p className="sn-note">KHU&apos;s website kept no table or results for this league.</p>}
       {won?.url && (
         <p className="sn-note">Champions named by <a href={won.url} target="_blank" rel="noopener noreferrer">{won.by === "KHU" ? "KHU's old website" : won.by}</a>.</p>
       )}

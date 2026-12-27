@@ -17,6 +17,9 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, timedelta, timezone
+import collections
+import difflib
+import functools
 import ipaddress
 import logging
 import os
@@ -3848,10 +3851,9 @@ class PlayerProfileInput(BaseModel):
     existing_id: str = Field("", max_length=12)
 
 
-def _all_player_records() -> dict:
-    """Everyone the app knows: stat lines (entered by hand), scorers recorded on
-    results, and anyone with a profile. {player_id: record}. Hand-entered stat
-    lines win over tallies derived from results."""
+def _player_records() -> dict:
+    """Everyone with a stat line (entered by hand), a goal recorded on a result, or a profile. {player_id: record}.
+    Hand-entered stat lines win over tallies derived from results."""
     recs: dict = {}
     manual = db.load_player_stats()
     manual_keys = set()
@@ -3880,16 +3882,84 @@ def _all_player_records() -> dict:
     return recs
 
 
-def _squad_for(team_name: str, league_short: str = "") -> list:
-    league_short = (league_short or "").strip().upper()
-    squad = []
-    for r in _all_player_records().values():
-        if league_short and r["league_short"] and r["league_short"].upper() != league_short:
-            continue
-        if _team_matches_fixture_side(team_name, "", r["team_name"], ""):
-            squad.append({k: r[k] for k in ("player_id", "player_name", "jersey", "position", "captain", "has_photo", "goals")})
-    squad.sort(key=lambda p: (p["jersey"] is None, p["jersey"] if p["jersey"] is not None else 0, p["player_name"].lower()))
-    return squad
+def _listed_record(short: str, club: str, name: str, jersey) -> dict:
+    """A player the app knows only from KHU's player lists."""
+    return {"player_id": _pp.player_id(short, club, name), "league_short": short, "team_name": club, "player_name": name, "jersey": jersey,
+            "goals": 0, "appearances": 0, "yellow_cards": 0, "green_cards": 0, "red_cards": 0, "has_stat_line": False,
+            "position": "", "nationality": "", "captain": False, "bio": "", "has_photo": False}
+
+
+def _same_player(rec: dict, name: str, jersey) -> bool:
+    """Is this record the player KHU lists as `name`? The profiles and KHU's lists spell some names differently
+    ("Evanson Alulu", "Evason Alulu"), so a shared shirt number with a similar name is enough."""
+    a, b = rec["player_name"].lower().split(), name.lower().split()
+    if a == b:
+        return True
+    if rec["jersey"] is None or rec["jersey"] != jersey:
+        return False
+    return any(len(w) >= 3 and w in b for w in a) or difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() >= 0.75
+
+
+def _listed_for(team_name: str, league_short: str) -> list:
+    """Everybody KHU ever listed for a club (player_lists.of_club), told apart from its namesakes: Wazalendo is not Wazalendo Masters."""
+    same = functools.lru_cache(maxsize=None)(lambda other: _th_same_team(team_name, other))
+    return _plists.of_club(db, same, _th_gender(league_short))
+
+
+def _squads(team_name: str, league_short: str = "") -> tuple:
+    """(this season's players, players of earlier seasons) of a club. This season's are those on KHU's list, anyone
+    added by hand and anyone with a goal recorded. Each says the `season` KHU last listed them for the club, and, when
+    KHU's lists show it, the club they came `from` this season or the club they are `now_at`."""
+    league_short, season = (league_short or "").strip().upper(), _seo.current_year(LEAGUES)
+    in_team = functools.lru_cache(maxsize=None)(lambda other: _team_matches_fixture_side(team_name, "", other, ""))
+    recs = [r for r in _player_records().values()
+            if (not league_short or r["league_short"].upper() in ("", league_short)) and in_team(r["team_name"])]
+    listed, by_hand = _listed_for(team_name, league_short), _pp.added_by_hand()
+    has_list = any(x["season"] == season for x in listed)
+    now, before = [], []
+
+    def add(rec, seen=None):
+        p = {k: rec[k] for k in ("player_id", "player_name", "jersey", "position", "captain", "has_photo", "goals")}
+        p["season"] = seen["season"] if seen else ""
+        if seen:
+            came = next((c for c in _plists.changes(seen["person"]) if c["season"] == season and c["to"] == seen["club"]), None)
+            went = next((r["club"] for r in seen["person"]["rows"] if r["season"] == season and r["club"] != seen["club"]), "")
+            if came:
+                p["from"] = came["from"]
+            elif went and seen["season"] != season:
+                p["now_at"] = went
+        here = p["season"] == season or rec["goals"] or rec["player_id"] in by_hand or not (seen or has_list)
+        (now if here else before).append(p)
+
+    for x in listed:
+        rec = next((r for r in recs if _same_player(r, x["name"], x["jersey"])), None)
+        if rec:
+            recs.remove(rec)
+        add(rec or _listed_record(x["short"], x["club"], x["name"], x["jersey"]), x)
+    for r in recs:
+        add(r)
+    now.sort(key=lambda p: (p["jersey"] is None, p["jersey"] or 0, p["player_name"].lower()))
+    before.sort(key=lambda p: (-int(p["season"] or 0), p["player_name"].lower()))
+    return now, before
+
+
+def _find_player(pid: str):
+    """The record behind a player's page address, or None. A name on KHU's lists leads to that player's profile if there is one."""
+    recs = _player_records()
+    if pid in recs:
+        return recs[pid]
+    for person in _plists.people(db):
+        rows = [r for r in person["rows"] if _pp.player_id(r["short"], r["club"], person["name"]) == pid]
+        if rows:
+            short, club, name = rows[-1]["short"], rows[-1]["club"], person["name"]
+            jersey = next((r["jersey"] for r in reversed(rows) if r["jersey"] is not None), None)
+            return next((r for r in recs.values() if r["league_short"] == short and _th_same_team(club, r["team_name"])
+                         and _same_player(r, name, jersey)), None) or _listed_record(short, club, name, jersey)
+    return None
+
+
+def _badge_of(club: str, league_short: str = "") -> str:
+    return (_find_standings_entry_for_team(club, "", league_short) or {}).get("team_logo_url") or _pdata.badge(club)
 
 
 def _goals_log(rec: dict) -> list:
@@ -3912,19 +3982,35 @@ def _goals_log(rec: dict) -> list:
     return out
 
 
+@app.get("/api/players/moves")
+def player_moves(season: str = ""):
+    """Players KHU lists for a new club in one season (this one by default). Worked out from KHU's player lists; not an official transfer list."""
+    if season and not re.fullmatch(r"\d{4}", season):
+        raise HTTPException(status_code=422, detail="Season must be a year, e.g. 2026.")
+    season = season or _seo.current_year(LEAGUES)
+    return {"season": season, "moves": [
+        {"player_id": _pp.player_id(m["short"], m["to"], m["name"]), "player_name": m["name"], "league_short": m["short"],
+         "from": m["from"], "from_season": m["from_season"], "from_badge": _badge_of(m["from"], m["from_short"]),
+         "to": m["to"], "to_badge": _badge_of(m["to"], m["short"])} for m in _plists.moves(db, season)]}
+
+
 @app.get("/api/players/{player_id}")
 def get_player_profile(player_id: str, request: Request):
     _rate_limit(request, "player", 90, 60)
     if not re.fullmatch(r"[0-9a-f]{12}", player_id):
         raise HTTPException(status_code=404, detail="Player not found.")
-    rec = _all_player_records().get(player_id)
+    rec = _find_player(player_id)
     if not rec:
         raise HTTPException(status_code=404, detail="Player not found.")
     entry = _find_standings_entry_for_team(rec["team_name"], "", rec["league_short"])
     league = LEAGUES_BY_SHORT.get(rec["league_short"], {})
+    seen = next((x for x in _listed_for(rec["team_name"], rec["league_short"]) if _same_player(rec, x["name"], x["jersey"])), None)
+    clubs = [{"season": r["season"], "team": r["club"], "team_logo_url": _badge_of(r["club"], r["short"])}
+             for r in reversed(seen["person"]["rows"] if seen else [])]
     return {**rec, "league": league.get("name", rec["league_short"]),
-            "team_url": (entry or {}).get("team_url", ""), "team_logo_url": (entry or {}).get("team_logo_url", ""),
-            "goals_log": _goals_log(rec)}
+            "team_url": (entry or {}).get("team_url", "") or _pdata.page(rec["team_name"]),
+            "team_logo_url": (entry or {}).get("team_logo_url", "") or _pdata.badge(rec["team_name"]),
+            "goals_log": _goals_log(rec), "clubs": clubs}
 
 
 @app.get("/api/players/{player_id}/photo")
@@ -3942,14 +4028,18 @@ def get_player_photo(player_id: str):
 
 @app.get("/api/admin/players/list")
 def admin_list_players(league: str = "", team: str = "", x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
-    """Players the app knows for one team (for the profile form). Admin or agent."""
+    """Players the app knows for one team (for the profile form), those only on KHU's lists too. Admin or agent.
+    `last_listed` marks somebody KHU has not named for this team this season."""
     _authorize_writer(x_admin_token, x_agent_token)
     if not team:
         return {"players": []}
-    recs = [r for r in _all_player_records().values()
+    season = _seo.current_year(LEAGUES)
+    recs = [r for r in _player_records().values()
             if (not league or not r["league_short"] or r["league_short"].upper() == league.upper())
             and _team_matches_fixture_side(team[:120], "", r["team_name"], "")]
-    recs.sort(key=lambda r: r["player_name"].lower())
+    recs += [{**_listed_record(x["short"], x["club"], x["name"], x["jersey"]), "last_listed": "" if x["season"] == season else x["season"]}
+             for x in _listed_for(team[:120], league[:10]) if not any(_same_player(r, x["name"], x["jersey"]) for r in recs)]
+    recs.sort(key=lambda r: (r.get("last_listed", "") != "", r["player_name"].lower()))
     return {"players": recs}
 
 
@@ -3967,18 +4057,23 @@ def admin_save_player_profile(payload: PlayerProfileInput, x_admin_token: str = 
                                payload.remove_photo, who, payload.existing_id if re.fullmatch(r"[0-9a-f]{12}", payload.existing_id or "") else "")
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    _plists.set_hidden(db, pid, False)
     logger.info(f"Player profile saved by {who}: {pid}")
     return {"message": f"Saved the profile for {payload.player_name.strip()}.", "player_id": pid}
 
 
 @app.delete("/api/admin/players/profile/{player_id}")
 def admin_delete_player_profile(player_id: str, x_admin_token: str = Header(default="")):
-    """Remove a player's whole profile (details and photo). Admin only. Stats stay."""
+    """Take a player off the app: profile, photo, and the name on KHU's lists. Admin only. Goals recorded on results stay."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    if not _pp.delete_profile(player_id[:12]):
-        raise HTTPException(status_code=404, detail="That player has no profile.")
-    return {"message": "Profile removed."}
+    pid = player_id[:12]
+    listed = any(pid in _plists.ids(p) for p in _plists.people(db))
+    if not _pp.delete_profile(pid) and not listed:
+        raise HTTPException(status_code=404, detail="That player is not on the app.")
+    _plists.set_hidden(db, pid, True)
+    _season_index["at"] = 0
+    return {"message": "Removed from the app. If KHU's website still names this player, the app leaves the name out. To show them again, save them with the form."}
 
 
 # ── Import squads (names, shirt numbers, photos) from the KHU website ──────────
@@ -4017,6 +4112,8 @@ def _run_squad_import(league_short: str):
                 if row.get("team_url") and row.get("team"):
                     teams.append((short, row["team"], row["team_url"]))
         job["teams_total"] = len(teams)
+        removed = _plists.hidden(db)
+        add = lambda lg, team, player, *rest: "unchanged" if _pp.player_id(lg, team, player) in removed else _pp.add_from_source(lg, team, player, *rest)
         for short, name, url in teams:
             try:
                 polite_delay()
@@ -4025,7 +4122,7 @@ def _run_squad_import(league_short: str):
                     job["failed_teams"].append(name)
                     continue
                 _khusquads.import_team(soup, short, name, url, lambda u: (polite_delay(), _fetch_khu_photo(u))[1],
-                                       _pp.add_from_source, job)
+                                       add, job)
             except Exception as e:  # noqa: BLE001 - keep going with the next team
                 logger.warning("Squad import failed for %s: %s", name, type(e).__name__)
                 job["failed_teams"].append(name)
@@ -4399,7 +4496,7 @@ def admin_merge_duplicate_players(x_admin_token: str = Header(default="")):
 def admin_export_player_profiles(x_admin_token: str = Header(default="")):
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    return {"player_profiles": _pp.export_all()}
+    return {"player_profiles": _pp.export_all(), "player_lists": _plists.saved(db), "players_removed": sorted(_plists.hidden(db))}
 
 
 # ══════════════════════════════════════════════════════
@@ -4935,6 +5032,10 @@ async def admin_restore_backup(request: Request, x_admin_token: str = Header(def
         errors.append(f"analytics/sponsors: {type(e).__name__}")
     try:
         report["player_profiles"] = _pp.import_all(data.get("player_profiles"))
+        report["player_lists"] = _plists.restore(db, data.get("player_lists"))
+        for pid in data.get("players_removed") or []:
+            if re.fullmatch(r"[0-9a-f]{12}", str(pid)):
+                _plists.set_hidden(db, pid, True)
     except Exception as e:
         errors.append(f"player_profiles: {type(e).__name__}")
     # Frozen seasons are append-only: existing labels are never overwritten.
@@ -5049,6 +5150,7 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
 
 # ── Team history (every season) and head-to-head (team_history.py) ───────────
 import past_data as _pdata
+import player_lists as _plists
 import team_history as _th
 
 
@@ -5088,6 +5190,19 @@ def _th_refresh_job():
     _th.refresh(db.load_played_archive, db.count_played_archive)
 
 
+def _player_lists_job():
+    """Read this season's player lists from KHU again, once a day (player_lists.py)."""
+    import scraper as _sc
+    try:
+        done = _plists.refresh(db, LEAGUES.values(), _seo.current_year(LEAGUES), _sc.fetch_page, polite_delay)
+        _season_index["at"] = 0
+        logger.info(f"Player lists: {done}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Player lists could not be read: {type(e).__name__}: {e}")
+
+
+scheduler.add_job(_player_lists_job, "cron", hour=1, minute=25, id="player_lists", replace_existing=True, max_instances=1,
+                  coalesce=True, misfire_grace_time=3600)
 scheduler.add_job(_th_refresh_job, "interval", minutes=10, id="team_history", replace_existing=True,
                   max_instances=1, coalesce=True, next_run_time=datetime.now() + timedelta(seconds=30))
 
@@ -5379,7 +5494,12 @@ def _all_seasons() -> list:
     """Past seasons for the season picker and the champions list (past_data.index). They hardly ever change, so they
     are read once an hour, or straight after a season is saved (which sets `at` to 0)."""
     if time.time() - _season_index["at"] > 3600:
-        _season_index.update(seasons=_pdata.index(db.load_season_snapshots(), db.archive_counts()), at=time.time())
+        seasons = _pdata.index(db.load_season_snapshots(), db.archive_counts())
+        moved = collections.Counter((m["season"], m["short"]) for m in _plists.moves(db))
+        for s in seasons:
+            for lg in s["leagues"]:
+                lg["moves"] = moved[(s["label"], lg["short"])]
+        _season_index.update(seasons=seasons, at=time.time())
     return _season_index["seasons"]
 
 
@@ -6576,13 +6696,13 @@ def get_team_profile(request: Request, url: str = "", name: str = "", league: st
     # card use different URL/name spellings = different cache entries) and
     # hid manual results/corrections until the entry expired.
     data = build_team_profile_from_cache(name, url, league)
-    # The squad is read fresh each time so a new photo or shirt number shows straight away.
+    # Not kept, so a new photo or shirt number shows straight away.
     try:
-        squad = _squad_for(data.get("team_name") or name, data.get("league_short") or league)
+        squad, before = _squads(data.get("team_name") or name, data.get("league_short") or league)
     except Exception as e:  # noqa: BLE001
         logger.error(f"Squad lookup failed: {type(e).__name__}: {e}")
-        squad = []
-    return {**data, "squad": squad}
+        squad, before = [], []
+    return {**data, "squad": squad, "squad_before": before}
 
 
 def _known_match_urls() -> set:

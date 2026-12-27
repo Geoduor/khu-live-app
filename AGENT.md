@@ -151,6 +151,13 @@ score, date or table is corrected in the file. Never guess what a source does
 not say: leave the date as a bare year, `table_from: "none"`, or the
 champion out. `verify_past_data.py` checks that every table and result adds up.
 
+Players per club and changes of club come from the "Players" list of each KHU
+season page (`{season_url}/?action=playerlist&jslimit=0`), kept in
+`backend/past_data/players.json` and read again every night
+(`player_lists.py`). Those lists are partial, so the app says "last listed in
+2024" or "now at X", never "left", and shows a move only when it is certain.
+Never add a move that no list shows.
+
 ## Team name matching — layered, and deliberately conservative
 
 KHU is not internally consistent about team names across its own pages

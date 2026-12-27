@@ -11,6 +11,7 @@ import LoadingState from "./LoadingState";
 import MatchRows from "./MatchRows";
 import ShareButton from "./ShareButton";
 import TopScorers from "./TopScorers";
+import Transfers from "./Transfers";
 
 export const PastSeason = lazyPage(() => import("./PastSeason"));
 
@@ -23,7 +24,7 @@ const withLevel = (l) => ({ ...l, gender: /^..W/.test(l.short || "") ? "women" :
  */
 export default function TableView({ leagues, selectedLeague, setSelectedLeague, past, setPast, standings, loading, results, onOpenTeam, onOpenPlayer, onOpenMatch, isFavorite }) {
   const { seasons, failed } = useSeasons();
-  const [view, setView] = useState("table"); // "table" | "results" | "scorers"
+  const [view, setView] = useState("table"); // "table" | "results" | "scorers" | "moves"
   const [cols, setCols] = useState("short"); // "short" | "full" | "form"
   const current = leagues.find((l) => l.key === selectedLeague);
   const season = past ? (seasons || []).find((s) => s.label === past.season) : null;
@@ -60,19 +61,21 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
         season ? (
           <Suspense fallback={<LoadingState message={`Loading ${season.title}...`} />}>
             <PastSeason season={season} league={league} onLeague={(short) => setPast({ season: season.label, short })}
-              onOpenTeam={onOpenTeam} onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
+              onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
           </Suspense>
         ) : <LoadingState message={`Loading the ${past.season} season...`} />
       ) : (
         <>
           <LeaguePills leagues={leagues.map((l) => ({ id: l.key, name: l.name, short: l.short }))} value={selectedLeague} onChange={setSelectedLeague} />
           <div className="tour-tabs sn-tabs">
-            {[["table", "Table"], ["results", "Results"], ["scorers", "Top scorers"]].map(([k, label]) => (
+            {[["table", "Table"], ["results", "Results"], ["scorers", "Scorers"], ["moves", "Transfers"]].map(([k, label]) => (
               <button key={k} type="button" className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>{label}</button>
             ))}
           </div>
           {view === "scorers" ? (
             <TopScorers leagueShort={current?.short || ""} leagueName={current?.name || standings?.league || "League"} onOpenTeam={onOpenTeam} onOpenPlayer={onOpenPlayer} />
+          ) : view === "moves" ? (
+            <Transfers leagueShort={current?.short || ""} leagueName={current?.name || "league"} onOpenPlayer={onOpenPlayer} />
           ) : view === "results" ? (
             played.length ? <MatchRows matches={played} newestFirst oneLeague unit="results" onOpenMatch={onOpenMatch} isFavorite={isFavorite} />
               : results && !results.partial ? <EmptyState title="No results yet" message={`No finished games in the ${current?.name || "league"} yet this season.`} />
@@ -90,6 +93,7 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
               <div className="lt-card">
                 <LeagueTable data={standings.standings} view={cols} leagueShort={current?.short || ""} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />
               </div>
+              <p className="sn-note">Tap a team for its players, results and past seasons.</p>
               <div className="lt-foot">
                 <span>Source: kenyahockeyunion.org · Updated {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "recently"}</span>
                 <ShareButton

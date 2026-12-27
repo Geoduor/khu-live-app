@@ -25,13 +25,14 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/results` | Completed results, grouped by league, most-recent-first within each league |
 | GET | `/api/live` | Currently-live matches |
 | GET | `/api/teams/all` | Every team across every league |
-| GET | `/api/team?url=&name=` | One team's profile — position, form, upcoming fixtures, **every result this season** and a `season_summary` (matches listed, W/D/L, goals for/against, played per table). Also returns a `squad` list (name, shirt number, position, captain, photo flag, goals), read fresh on every request. Built from cached standings/fixtures/results data, not scraped fresh (see ARCHITECTURE.md §6) |
+| GET | `/api/team?url=&name=` | One team's profile — position, form, upcoming fixtures, **every result this season** and a `season_summary` (matches listed, W/D/L, goals for/against, played per table). Also returns `squad`, this season's players (name, shirt number, position, captain, photo flag, goals, and `from`, the club KHU listed them for before), and `squad_before`, those of earlier seasons (`season` when KHU last listed them, `now_at` when it lists them for another club now), both read fresh on every request. Built from cached standings/fixtures/results data, not scraped fresh (see ARCHITECTURE.md §6) |
 | GET | `/api/match?url=` | Detail for one match. Scraped details plus, when the match is in our cache, `league`, `state`, `scorers`, `cards` and logo URLs (the KHU match page itself doesn't publish scorers) |
-| GET | `/api/players/{player_id}` | One player's page: details, season stats, goals log, team link. `player_id` is 12 hex characters (shown in `/api/team` squads and top scorers). Rate-limited |
+| GET | `/api/players/{player_id}` | One player's page: details, season stats, goals log, team link and `clubs`, the club KHU listed them for in each season. `player_id` is 12 hex characters (shown in `/api/team` squads, top scorers and moves). Rate-limited |
+| GET | `/api/players/moves?season=` | Players KHU lists for a new club in one season (default: this one): who, `from` which club and when it last listed them there, `to` which. Worked out from KHU's player lists since 2022; not an official transfer list |
 | GET | `/api/players/{player_id}/photo` | The player's photo (cached for a day, `nosniff`, sandboxed CSP). 404 when none |
 | GET | `/api/players/top-scorers?league_short=` | Goals leaderboard. Merges admin/agent season stat lines (authoritative) with goals tallied from scorers recorded on results — no double counting |
 | GET | `/api/matches/history` | The permanent match archive: filter by `league_short`, `season`, `team`, `kind` (`results` or `fixtures`), `date_from`, `date_to`. Matches with a status notice carry `status_info` |
-| GET | `/api/seasons` | Every past season since 2009, newest first: its leagues (`table`, number of `results`, who `won` it, with the newspaper that says so where KHU has no final table), a `note` for seasons not played, and `current`, this season's year |
+| GET | `/api/seasons` | Every past season since 2009, newest first: its leagues (`table`, number of `results` and of players who changed club (`moves`), who `won` it, with the newspaper that says so where KHU has no final table), a `note` for seasons not played, and `current`, this season's year |
 | GET | `/api/seasons/{label}` | One past season: each league's table, and `about`, where the table comes from when it is not KHU's own final one |
 | GET | `/api/history/honours` | Roll of honour: the team in position 1 of each league, per saved season |
 | GET | `/api/sponsors/active` | The sponsor to show (if any), within its dates |
@@ -151,11 +152,11 @@ The league table follows the correction by default (see `adjust_table`). Untick 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/admin/players/list?league=&team=` | admin or agent | Profiles and stat lines for one team |
+| GET | `/api/admin/players/list?league=&team=` | admin or agent | Every player known for one team: profiles, stat lines and KHU's player lists (`last_listed`: the season, for those not on this season's list) |
 | POST | `/api/admin/players/profile` | admin or agent | Create/edit: `{league_short, team_name, player_name, jersey 0-99, position, nationality, captain, bio (300), photo_data_url, remove_photo}`. PNG/JPEG/WebP only (checked by file bytes), max 300 KB, SVG refused. A shirt number identifies a player within a team: a second player with the same number is refused (422). Send `existing_id` (the picked player's id) to rename someone. Editing keeps the existing photo unless replaced or removed |
-| DELETE | `/api/admin/players/profile/{player_id}` | admin only | Remove a whole profile (stats stay) |
+| DELETE | `/api/admin/players/profile/{player_id}` | admin only | Take a player off the app: the profile, and the name on KHU's lists from every club and season. Goals recorded on results stay. Saving the player again shows them |
 | POST | `/api/admin/players/merge-duplicates` | admin only | Merge players of one team who share a shirt number into the fullest profile |
-| GET | `/api/admin/players/profiles/export` | admin only | All profiles with photos (also included in backups) |
+| GET | `/api/admin/players/profiles/export` | admin only | All profiles with photos, the player lists read from KHU, and the ids of removed players (also included in backups) |
 | POST | `/api/admin/players/import-khu` | admin only | Body `{league_short}` (empty = all). Starts a background import of each team's public squad list from kenyahockeyunion.org: names, shirt numbers, photos. Only fills blanks, never overwrites. One run at a time; 4 starts per 10 minutes |
 | GET | `/api/admin/players/import-khu/status` | admin only | Progress: teams read, players created/completed, photos added, teams that could not be read |
 

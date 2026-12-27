@@ -198,6 +198,9 @@ export const peekHighlights = () => peek("/api/highlights/latest");
 export const ytThumbUrl = (id) => `${API_BASE}/api/yt-thumb/${encodeURIComponent(id)}.jpg`;
 
 // ── Players ──
+/** Players at a new club, for a season ("" = this one). */
+export const getMoves = (season = "") => kept("/api/players/moves", { season });
+export const peekMoves = (season = "") => peek("/api/players/moves", { season });
 export const getPlayer = (id) => kept(`/api/players/${encodeURIComponent(id)}`);
 export const peekPlayer = (id) => peek(`/api/players/${encodeURIComponent(id)}`);
 export const playerPhotoUrl = (id, version = "") => `${API_BASE}/api/players/${encodeURIComponent(id)}/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;

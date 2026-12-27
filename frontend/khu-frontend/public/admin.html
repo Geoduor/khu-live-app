@@ -629,7 +629,7 @@
   <input id="ppPhoto" type="file" accept="image/png,image/jpeg,image/webp" />
   <label style="display:flex; gap:8px; align-items:center; margin-top:12px;"><input id="ppRemovePhoto" type="checkbox" style="width:auto;" /> Remove the current photo</label>
   <button style="margin-top: 10px;" onclick="ppSave()">Save player profile</button>
-  <button style="margin-top: 8px; background: transparent; color: inherit; border: 1px solid currentColor;" onclick="ppDelete()">Delete this whole profile</button>
+  <button style="margin-top: 8px; background: transparent; color: inherit; border: 1px solid currentColor;" onclick="ppDelete()">Remove this player from the app</button>
   <button style="margin-top: 8px; background: transparent; color: inherit; border: 1px solid currentColor;" onclick="ppMerge()">Merge players who share a shirt number</button>
   <div id="ppMsg" class="msg"></div>
 </div>
@@ -2347,7 +2347,7 @@
       ppPlayers = d.players || [];
       ppPlayers.forEach((p, i) => {
         const o = document.createElement('option'); o.value = String(i);
-        o.textContent = `${p.player_name}${p.jersey != null ? ' #' + p.jersey : ''}${p.has_photo ? ' 📷' : ''}`;
+        o.textContent = `${p.player_name}${p.jersey != null ? ' #' + p.jersey : ''}${p.has_photo ? ' 📷' : ''}${p.last_listed ? ` (last listed ${p.last_listed})` : ''}`;
         sel.appendChild(o);
       });
     } catch (e) { /* list stays empty */ }
@@ -2421,11 +2421,11 @@
   async function ppDelete() {
     const msg = $('ppMsg');
     if (!ppId) { say(msg, 'Choose a player from the list first.'); return; }
-    if (!confirm('Delete this player\'s whole profile, including the photo? Their stats stay.')) return;
+    if (!confirm('Take this player off the app: name, details and photo? Goals recorded on results stay.')) return;
     try {
       const res = await fetch(`${apiBase()}/api/admin/players/profile/${encodeURIComponent(ppId)}`, { method: 'DELETE', headers: adminHeaders() });
       const d = await res.json().catch(() => ({}));
-      say(msg, res.ok ? d.message : (typeof d.detail === 'string' ? d.detail : 'Could not delete.'));
+      say(msg, res.ok ? d.message : (typeof d.detail === 'string' ? d.detail : 'Could not remove this player.'));
       if (res.ok) { ppId = ''; ppLoadPlayers(); }
     } catch (e) { say(msg, 'Could not reach the server: ' + e.message); }
   }
@@ -2447,6 +2447,7 @@
       ]);
       const out = { agents: ag.agents, results: rs.results, stats: ts.stats, match_corrections: mc.corrections, players: ps.players,
                     tournaments: tn.tournaments, matches: tn.matches, highlights: tn.highlights || [], player_profiles: pp.player_profiles, seasons: sn.seasons,
+                    player_lists: pp.player_lists || [], players_removed: pp.players_removed || [],
                     match_archive: mh.match_archive, match_statuses: mh.match_statuses,
                     analytics_daily: mh.analytics_daily, sponsors: mh.sponsors, exported_at: new Date().toISOString() };
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });

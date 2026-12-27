@@ -5,20 +5,21 @@ import { render, screen, fireEvent, within, waitFor } from "@testing-library/rea
 const api = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
   teamLogoUrl: (u) => u, getTopScorers: () => Promise.resolve({ players: [] }), peekTopScorers: () => null,
-  peekSeasons: () => null, peekSeason: () => null, peekMatchHistory: () => null,
+  peekSeasons: () => null, peekSeason: () => null, peekMatchHistory: () => null, peekMoves: () => null,
+  getMoves: (season) => Promise.resolve({ season: season || "2026", moves: [{ player_id: "p", player_name: "Moses Muigai", league_short: "PLM", from: "Strathmore University", from_season: "2017", to: "Western Jaguars" }] }),
   getSeasons: (...a) => api.getSeasons(...a), getSeason: (...a) => api.getSeason(...a), getMatchHistory: (...a) => api.getMatchHistory(...a),
 }));
 import TableView from "./TableView";
 import Champions from "./Champions";
 import { PastResults, UnplayedGames } from "./PastMatches";
 
-const lg = (short, name, gender, tier, o = {}) => ({ short, name, gender, tier, table: true, results: 0, won: null, ...o });
+const lg = (short, name, gender, tier, o = {}) => ({ short, name, gender, tier, table: true, results: 0, moves: 0, won: null, ...o });
 const won = (club, points = "", o = {}) => ({ club, points, badge: "", by: "", url: "", ...o });
 const SEASONS = { current: "2026", seasons: [
   { label: "2026", title: "2026 season", note: "", leagues: [lg("PLM", "Premier League Men", "men", 1)] }, // just saved to history: still this season
   { label: "2021", title: "2021 season", note: "Not played (Covid-19)", leagues: [] },
   { label: "2018", title: "2018 season", note: "", leagues: [
-    lg("PLM", "Premier League Men", "men", 1, { results: 122, won: won("Butali Warriors", 60, { by: "Nation", url: "https://nation.africa/x" }) }),
+    lg("PLM", "Premier League Men", "men", 1, { results: 122, moves: 1, won: won("Butali Warriors", 60, { by: "Nation", url: "https://nation.africa/x" }) }),
     lg("PLW", "Premier League Women", "women", 1, { results: 40, won: won("Telkom Orange", 36) }),
     lg("NLM-PO", "National League Men — Playoffs", "men", 3, { table: false, results: 4, won: won("Wazalendo Masters") })] },
   { label: "2013", title: "2013 season", note: "", leagues: [
@@ -119,6 +120,17 @@ describe("Table page", () => {
     render(<Page start={{ season: "2018", short: "PLM" }} />);
     await waitFor(() => expect(place()).toBe("premier_league_men"));
     expect(screen.getByText("Western Jaguars")).toBeInTheDocument();
+  });
+
+  it("offers transfers only for seasons that have some, and always for this one", async () => {
+    render(<Page start={{ season: "2018", short: "PLM" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Transfers" }));
+    expect(await screen.findByText("Moses Muigai")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Premier Women" }));
+    expect(screen.queryByRole("button", { name: "Transfers" })).toBeNull(); // back to the table, not an empty page
+    expect(document.querySelector(".lt")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("Season"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Transfers" })).toBeInTheDocument();
   });
 
   it("this season has the league's results too", () => {

@@ -61,6 +61,8 @@ vi.mock('./api', () => {
     peekMatchHistory: () => null,
     peekSeasons: () => null,
     peekSeason: () => null,
+    getMoves: ok({ season: '2026', moves: [] }),
+    peekMoves: () => null,
     peekTournaments: () => null,
   };
 });

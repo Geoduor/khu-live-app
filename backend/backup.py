@@ -49,6 +49,8 @@ def build_backup() -> dict:
         "seasons": db.load_season_snapshots(),
         "roundups": db.list_roundups(published_only=False, limit=1000),
         "player_profiles": __import__("playerprofiles").export_all(),
+        "player_lists": __import__("player_lists").saved(db),
+        "players_removed": sorted(__import__("player_lists").hidden(db)),
         "match_archive": db.load_match_archive(),
         "match_statuses": db.load_match_statuses(),
         **__import__("insights").export_all(),
