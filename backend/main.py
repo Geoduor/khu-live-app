@@ -5447,22 +5447,17 @@ def _app_league_link(key: str) -> str:
 def seo_leagues_index():
     year = _seo.current_year(LEAGUES)
     teams = {t["name"]: s for s, t in _seo_teams().items()}
-    parts, items = [], []
-    for key, blk in _seo_leagues():
-        name = blk.get("league") or LEAGUES[key]["name"]
-        top = blk["standings"][0] if blk["standings"] else {}
-        leader = f" — {top.get('team')} lead with {top.get('points')} points" if top.get("team") else ""
-        parts.append(f'<li><a href="/leagues/{_seo.league_slug(key)}">{_seo.e(name)}</a>{_seo.e(leader)}</li>')
-        items.append(name)
-    body = f'<h2>All leagues</h2><ul class="links">{"".join(parts) or "<li>Tables are loading, check back in a minute.</li>"}</ul>'
+    leagues = [{"slug": _seo.league_slug(key), "name": blk.get("league") or LEAGUES[key]["name"], "tier": LEAGUES[key].get("tier"),
+                "gender": LEAGUES[key].get("gender"), "zone": LEAGUES[key].get("zone"), "rows": blk["standings"]}
+               for key, blk in _seo_leagues()]
     return _seo_html(_seo.page(
         path="/leagues/", title=f"Kenya hockey league tables {year} — all leagues | KHU Live",
         description=f"Every Kenya hockey league table for {year}: Premier League Men and Women, Super League and National League zones, with results and fixtures.",
         h1=f"Kenya hockey league tables {year}", crumbs=[("KHU Live", "/"), ("League tables", "/leagues/")],
-        body=body, app_link="/#/table", kicker=f"{year} season",
+        body=_seo.top_tables_html(leagues, teams, SEO_API_BASE), app_link="/#/table", kicker=f"{year} season",
         lead="Live tables for every Kenya Hockey Union league, updated through the day: Premier League, Super League "
              "and the National League zones, for men and women.",
-        chips=[(len(items), "leagues"), (len(teams), "teams")], updated=_seo_updated()))
+        chips=[(len(leagues), "leagues"), (len(teams), "teams")], updated=_seo_updated()))
 
 
 def _seo_updated(*league_keys):
