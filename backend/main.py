@@ -619,6 +619,18 @@ def seed_tournaments_from_file():
         logger.error(f"Failed to load tournaments_seed.json: {e}")
 
 
+def add_past_data():
+    """Bring the older seasons kept in backend/past_data/ into the database (past_data.py)."""
+    try:
+        done = _pdata.apply(db)
+        if done["tables"] or done["matches"]:
+            logger.info(f"Past seasons: {done['tables']} league table(s) and {done['matches']} result(s) added or corrected")
+            _season_index["at"] = 0
+            _th.refresh(db.load_played_archive)
+    except Exception as e:  # noqa: BLE001 — older seasons must never stop the server
+        logger.error(f"Past seasons could not be added: {type(e).__name__}: {e}")
+
+
 TEAM_STATS_SEED_PATH = os.path.join(os.path.dirname(__file__), "team_stats_seed.json")
 PLAYER_STATS_SEED_PATH = os.path.join(os.path.dirname(__file__), "player_stats_seed.json")
 
@@ -2366,6 +2378,7 @@ async def startup_event():
     # which can fail Render's health check on deploy / cold start.
     logger.info("KHU API starting up — kicking off first live scrape in the background...")
     threading.Thread(target=refresh_all_data, name="initial-refresh", daemon=True).start()
+    threading.Thread(target=add_past_data, name="past-data", daemon=True).start()
 
 
 # ══════════════════════════════════════════════════════
@@ -4927,6 +4940,7 @@ async def admin_restore_backup(request: Request, x_admin_token: str = Header(def
     # Frozen seasons are append-only: existing labels are never overwritten.
     run("seasons", data.get("seasons"), lambda sn: db.save_season_snapshot(
         str(sn["label"])[:40], str(sn.get("title") or sn["label"])[:120], sn["data"], str(sn.get("source", ""))[:200]))
+    _season_index["at"] = 0
     logger.info(f"Backup restored: {report}; {len(errors)} item(s) skipped")
     return {"message": "Backup restored.", "restored": report, "skipped": errors[:20]}
 
@@ -5034,12 +5048,19 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
 
 
 # ── Team history (every season) and head-to-head (team_history.py) ───────────
+import past_data as _pdata
 import team_history as _th
+
+
+def _th_aliases(name: str) -> set:
+    """Other names of the same club: KHU's own spellings, and an earlier name (Telkom Orange became Blazers)."""
+    n = _normalize_team_name(name)
+    return set(_alias_group_for(n)).union(*(g for g in _pdata.former_names() if n in g))
 
 
 def _th_same_team(a: str, b: str) -> bool:
     na, nb = _normalize_team_name(a), _normalize_team_name(b)
-    return na == nb or nb in _alias_group_for(na) or _same_team_other_spelling(a, b)
+    return na == nb or nb in _th_aliases(a) or _same_team_other_spelling(a, b)
 
 
 def _th_live_rows() -> list:
@@ -5064,7 +5085,7 @@ def _th_gender(league: str) -> str:
 
 
 def _th_refresh_job():
-    _th.refresh(db.load_played_archive)
+    _th.refresh(db.load_played_archive, db.count_played_archive)
 
 
 scheduler.add_job(_th_refresh_job, "interval", minutes=10, id="team_history", replace_existing=True,
@@ -5079,7 +5100,7 @@ def team_history(request: Request, name: str = "", league: str = ""):
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="Give a team name.")
     return _th.team_history(db.load_played_archive, name, _th_gender(league[:20]), _th_same_team, extra=_th_live_rows(),
-                            aliases=_alias_group_for(_normalize_team_name(name)))
+                            aliases=_th_aliases(name))
 
 
 @app.get("/api/matches/h2h")
@@ -5094,7 +5115,7 @@ def head_to_head(request: Request, a: str = "", b: str = "", league: str = "", b
     if before and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", before):
         raise HTTPException(status_code=422, detail="before must be a date like 2026-12-19.")
     return _th.head_to_head(db.load_played_archive, a, b, _th_gender(league[:20]), _th_same_team,
-                            before=before, extra=_th_live_rows(), aliases=_alias_group_for(_normalize_team_name(a)))
+                            before=before, extra=_th_live_rows(), aliases=_th_aliases(a))
 
 
 # ══════════════════════════════════════════════════════
@@ -5220,19 +5241,11 @@ def sponsor_event(sponsor_id: str, event: str, request: Request, background: Bac
 
 @app.get("/api/history/honours")
 def history_honours():
-    """Roll of honour: for each saved season, the team that finished top of each league."""
-    out = []
-    for meta in db.list_season_snapshots():
-        snap = db.get_season_snapshot(meta["label"]) or {}
-        champs = []
-        for lg in (snap.get("data") or {}).get("leagues", []):
-            rows = lg.get("standings") or []
-            if not rows:
-                continue
-            top = next((r for r in rows if str(r.get("position")) == "1"), rows[0])
-            champs.append({"league": lg.get("league", ""), "short": lg.get("short", ""),
-                           "champion": top.get("team", ""), "points": top.get("points", "")})
-        out.append({"label": meta["label"], "title": meta["title"], "champions": champs})
+    """Champions of each saved season. Kept for phones still on an older copy of the app; the app now uses /api/seasons."""
+    out = [{"label": s["label"], "title": s["title"],
+            "champions": [{"league": lg["name"], "short": lg["short"], "champion": lg["won"]["club"], "points": lg["won"]["points"]}
+                          for lg in s["leagues"] if lg["won"]]}
+           for s in _all_seasons() if any(lg["table"] or lg["results"] for lg in s["leagues"])]
     return {"seasons": out}
 
 
@@ -5333,6 +5346,7 @@ def admin_snapshot_season(label: str, title: str = "", x_admin_token: str = Head
         raise HTTPException(status_code=409, detail="No league data is loaded yet — try again after the first refresh.")
     if not db.save_season_snapshot(label, (title or f"Season {label}")[:120], data, "snapshot of live data"):
         raise HTTPException(status_code=409, detail=f"Season {label} is already saved and cannot be overwritten.")
+    _season_index["at"] = 0
     return {"message": f"Season {label} saved.", "leagues": len(data["leagues"]), "results": len(data["results"])}
 
 
@@ -5347,6 +5361,7 @@ def admin_import_season(payload: SeasonImportPayload, x_admin_token: str = Heade
         raise HTTPException(status_code=413, detail="Season file is too large.")
     if not db.save_season_snapshot(label, payload.title or f"Season {label}", payload.data, payload.source or "imported"):
         raise HTTPException(status_code=409, detail=f"Season {label} is already saved and cannot be overwritten.")
+    _season_index["at"] = 0
     return {"message": f"Season {label} imported."}
 
 
@@ -5357,17 +5372,30 @@ def admin_export_seasons(x_admin_token: str = Header(default="")):
     return {"seasons": db.load_season_snapshots()}
 
 
+_season_index = {"at": 0.0, "seasons": []}
+
+
+def _all_seasons() -> list:
+    """Past seasons for the season picker and the champions list (past_data.index). They hardly ever change, so they
+    are read once an hour, or straight after a season is saved (which sets `at` to 0)."""
+    if time.time() - _season_index["at"] > 3600:
+        _season_index.update(seasons=_pdata.index(db.load_season_snapshots(), db.archive_counts()), at=time.time())
+    return _season_index["seasons"]
+
+
 @app.get("/api/seasons")
 def list_seasons():
-    return {"seasons": db.list_season_snapshots()}
+    """Past seasons, newest first, with their leagues and champions (past_data.index), and `current`: this season's year."""
+    return {"seasons": _all_seasons(), "current": _seo.current_year(LEAGUES)}
 
 
 @app.get("/api/seasons/{label}")
 def get_season(label: str):
+    """One past season: each league's table and where it comes from (past_data.season_page)."""
     snap = db.get_season_snapshot(_season_label_or_400(label))
     if not snap:
         raise HTTPException(status_code=404, detail="Season not found.")
-    return snap
+    return _pdata.season_page(snap)
 
 
 # ── Search-engine pages (seo_pages.py) ───────────────────────────────────────
@@ -5640,25 +5668,36 @@ def seo_team(team_slug: str):
 
 @app.get("/api/seo/seasons")
 def seo_seasons_index():
-    seasons = db.list_season_snapshots()
-    items = []
-    for meta in seasons:
-        snap = db.get_season_snapshot(meta["label"]) or {}
-        champs = []
-        for lg in (snap.get("data") or {}).get("leagues", []) or []:
-            top = next((r for r in lg.get("standings") or [] if str(r.get("position")) == "1"), None)
-            if top:
-                champs.append(f"{lg.get('league')}: {top.get('team')}")
-        items.append(f'<li><a href="/seasons/{_seo.e(meta["label"])}">{_seo.e(meta.get("title") or meta["label"])}</a>'
-                     + (f" — {_seo.e('; '.join(champs[:4]))}" if champs else "") + "</li>")
-    body = ('<h2>Seasons</h2>'
-            f'<ul>{"".join(items) or "<li>No past seasons saved yet.</li>"}</ul>')
+    """Champions year by year, back to the first season we know, with a link to each season that has tables."""
+    rows, years = [], []
+    for s in _all_seasons():
+        won = [next((lg["won"] for lg in s["leagues"] if lg["gender"] == g and lg["tier"] == 1 and lg["won"]), None) for g in ("men", "women")]
+        year = _seo.e(s["label"])
+        if any(lg["table"] for lg in s["leagues"]):
+            year = f'<a href="/seasons/{year}">{year}</a>'
+        if any(won):
+            years.append(s["label"])
+            rows.append(f'<tr><td class="t">{year}</td>' + "".join(
+                f'<td class="t">{_seo.e(w["club"]) + _seo_source(w) if w else "–"}</td>' for w in won) + "</tr>")
+        else:
+            rows.append(f'<tr><td class="t">{year}</td><td class="t" colspan="2">{_seo.e(s["note"] or "–")}</td></tr>')
+    body = ('<h2>Champions by year</h2><table><thead><tr><th class="t">Season</th><th class="t">Men</th><th class="t">Women</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table><p class="lead">Tap a year for its tables. A newspaper\'s name links to its report.</p>'
+            if rows else "<p>No past seasons saved yet.</p>")
+    span = f" from {years[-1]} to {years[0]}" if len(years) > 1 else ""
     return _seo_html(_seo.page(
         path="/seasons/", title="Past Kenya hockey seasons — final tables & champions | KHU Live",
-        description="Kenya hockey champions and final league tables from past seasons.",
+        description=f"Kenya hockey champions{span}, men and women, and final league tables from past seasons.",
         h1="Past Kenya hockey seasons", crumbs=[("KHU Live", "/"), ("Past seasons", "/seasons/")],
         body=body, app_link="/#/tournaments/past", kicker="History",
         lead="Final tables and champions of past Kenya hockey seasons."))
+
+
+def _seo_source(won: dict) -> str:
+    """" (Nation)" linked to the report that names a champion; empty when the league table itself says it."""
+    if not str(won.get("url") or "").startswith("https://"):
+        return ""
+    return f' <small><a href="{_seo.e(won["url"])}" rel="nofollow noopener">{_seo.e(won.get("by") or "source")}</a></small>'
 
 
 @app.get("/api/seo/seasons/{label}")
@@ -5669,37 +5708,40 @@ def seo_season(label: str):
     if not snap:
         return _seo_not_found("Season")
     title = snap.get("title") or f"{label} season"
-    leagues = (snap.get("data") or {}).get("leagues", []) or []
+    saved = {lg.get("short"): lg for lg in _pdata.season_page(snap)["data"]["leagues"]}
+    known = next((s["leagues"] for s in _all_seasons() if s["label"] == label), [])
     body, champs = [], []
-    for lg in leagues:
-        groups = lg.get("groups") or ([{"name": "", "standings": lg.get("standings") or []}] if lg.get("standings") else [])
-        if not groups:
-            continue
-        top = next((r for r in lg.get("standings") or [] if str(r.get("position")) == "1"), None)
-        if top and top.get("team"):
-            body.append(_seo.qa(f"Who won the {lg.get('league')} in the {title}?",
-                                f"{top.get('team')} won the {lg.get('league')}"
-                                + (f" with {top.get('points')} points." if top.get("points") not in (None, "") else ".")))
+    for lg in known:
+        name, won, tab = lg["name"], lg["won"], saved.get(lg["short"], {})
+        tables, about = _pdata.tables(tab), tab.get("about", "")
+        if won:
+            points = f" with {won['points']} points" if won["points"] not in (None, "") else ""
+            body.append(_seo.qa(f"Who won the {name} in the {title}?", f"{won['club']} won the {name}{points}."))
+            champs.append(f"{won['club']} won the {name}")
+        elif tables:
+            body.append(f"<h2>{_seo.e(name)}</h2>")
         else:
-            body.append(f"<h2>{_seo.e(lg.get('league'))}</h2>")
-        for g in groups:
-            if g.get("name") and len(groups) > 1:
-                body.append(f'<p class="lead">{_seo.e(g["name"])}</p>')
-            body.append(_seo.table_html(g.get("standings") or [], {}, SEO_API_BASE))
-        top = next((r for r in lg.get("standings") or [] if str(r.get("position")) == "1"), None)
-        if top:
-            champs.append(f"{top.get('team')} won the {lg.get('league')}")
+            continue
+        if about or (won or {}).get("url"):
+            body.append(f'<p class="lead">{_seo.e(about)}{_seo_source(won or {})}</p>')
+        for group, rows in tables:
+            if group and len(tables) > 1:
+                body.append(f'<p class="lead">{_seo.e(group)}</p>')
+            body.append(_seo.table_html(rows, {}, SEO_API_BASE))
     lead = ("; ".join(champs[:3]) + ".") if champs else f"Final tables from the Kenya hockey {label} season."
-    others = [m for m in db.list_season_snapshots() if m.get("label") != label][:3]
+    others = [s for s in _all_seasons() if s["label"] != label and any(lg["table"] for lg in s["leagues"])]
     if others:
         body.append('<h2>Other seasons</h2><ul class="links">' + "".join(
-            f'<li><a href="/seasons/{_seo.e(m["label"])}">{_seo.e(m.get("title") or m["label"])}</a></li>' for m in others) + "</ul>")
+            f'<li><a href="/seasons/{_seo.e(s["label"])}">{_seo.e(s["title"])}</a></li>' for s in others) + "</ul>")
+    # Some old seasons have only an early table (KHU's site kept no more), so they are not called final.
+    kind = "final tables" if all(lg.get("final", True) for lg in saved.values()) else "league tables"
     return _seo_html(_seo.page(
-        path=f"/seasons/{label}", title=f"Kenya hockey {title} — final tables & champions | KHU Live",
-        description=f"{lead} Final standings for every league in the {title}.",
-        h1=f"Kenya hockey {title}: final tables",
+        path=f"/seasons/{label}", title=f"Kenya hockey {title} — {kind} & champions | KHU Live",
+        description=f"{lead} {'Final standings' if kind == 'final tables' else 'League tables'} for every league in the {title}.",
+        h1=f"Kenya hockey {title}: {kind}",
         crumbs=[("KHU Live", "/"), ("Past seasons", "/seasons/"), (title, f"/seasons/{label}")],
-        body="".join(body), app_link="/#/tournaments/past", kicker="Past season", lead=lead))
+        body="".join(body), app_link=f"/#/table/{label}", kicker="Past season", lead=lead,
+        noindex=not any(lg["table"] for lg in known)))
 
 
 def _seo_tournaments() -> list:
@@ -5828,8 +5870,9 @@ def _seo_sitemap_urls() -> list:
         last = newest(*(d for m, d in played if (m.get("league_short") or "").upper() in ("", short)
                         and me in (team_loose_key(m.get("home_team", "")), team_loose_key(m.get("away_team", "")))))
         team_urls.append((f"/teams/{s}", "daily", "0.7", last))
+    with_tables = {s["label"] for s in _all_seasons() if any(lg["table"] for lg in s["leagues"])}
     season_urls = [(f"/seasons/{m['label']}", "monthly", "0.5", (m.get("created_at") or "")[:10] or None)
-                   for m in db.list_season_snapshots() if re.fullmatch(r"[A-Za-z0-9_-]{1,20}", m["label"])]
+                   for m in db.list_season_snapshots() if m["label"] in with_tables and re.fullmatch(r"[A-Za-z0-9_-]{1,20}", m["label"])]
     news_urls = [(f"/news/{r['slug']}", "monthly", "0.7", (r.get("published_at") or r.get("created_at") or "")[:10] or None)
                  for r in db.list_roundups(published_only=True, limit=200)]
 
@@ -6272,6 +6315,7 @@ def _past_save(res: dict) -> dict:
     season = db.add_imported_league(label, f"{label} season", res["entry"],
                                     f"KHU website import (season numbers: {res['entry']['sid']})")
     counts = db.import_past_matches([(_past.match_key(m), m) for m in res["matches"]])
+    _season_index["at"] = 0
     return {"season": season, **counts}
 
 

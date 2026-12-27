@@ -1,6 +1,7 @@
 /** KHU's date text -> Date (or null). Live pages say "13-12-2026 15:00", PDFs and our archive "2026-12-13". */
 export function parseKhuDate(text) {
   const t = String(text || "").trim();
+  if (/^\d{4}$/.test(t)) return null; // an old game of which only the season is known
   let m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,]+(\d{1,2}):(\d{2}))?/.exec(t);
   if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
   m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(t);
@@ -30,15 +31,15 @@ function sameDay(a, b) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** A day heading: "Today", "Tomorrow", "Yesterday", else "Saturday 19 Dec" (with the year if it isn't this year). */
-export function dayHeading(date, now = new Date()) {
+/** A day heading: "Today", "Tomorrow", "Yesterday", else "Saturday 19 Dec" (with the year if it isn't this year, or always). */
+export function dayHeading(date, now = new Date(), withYear = false) {
   if (!date) return "Date to be confirmed";
   const one = 24 * 3600 * 1000;
   if (sameDay(date, now)) return "Today";
   if (sameDay(date, new Date(now.getTime() + one))) return "Tomorrow";
   if (sameDay(date, new Date(now.getTime() - one))) return "Yesterday";
   const base = `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
-  return date.getFullYear() === now.getFullYear() ? base : `${base} ${date.getFullYear()}`;
+  return !withYear && date.getFullYear() === now.getFullYear() ? base : `${base} ${date.getFullYear()}`;
 }
 
 /** The kick-off time written in KHU's date text ("13:00"), or "" when none is given. */

@@ -144,6 +144,13 @@ backstop, hit the matching `/api/admin/.../export-seed` endpoint, save
 the output over the seed file, and commit it. Nightly off-site backups
 (`backup.py`, `docs/BACKUP_SETUP.md`) are the other safety net.
 
+Older seasons are different: `backend/past_data/` is their source, not a
+backstop. `past_data.py` brings the database in step with those files at
+start-up (a season whose files have not changed is skipped), so a wrong old
+score, date or table is corrected in the file. Never guess what a source does
+not say: leave the date as a bare year, `table_from: "none"`, or the
+champion out. `verify_past_data.py` checks that every table and result adds up.
+
 ## Team name matching — layered, and deliberately conservative
 
 KHU is not internally consistent about team names across its own pages

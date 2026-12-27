@@ -359,6 +359,7 @@ check("backup carries sponsors and analytics", any(x["id"] == sid for x in bk2["
 check("sponsor removable", c.delete(f"/api/admin/sponsors/{sid}", headers=H).status_code == 200 and c.delete(f"/api/admin/sponsors/{sid}", headers=H).status_code == 404)
 import database as _dbh
 _dbh.save_season_snapshot("2018-test", "2018 Test", {"leagues": [{"league": "Premier League Men", "short": "PLM", "standings": [{"position": "2", "team": "Second", "points": "30"}, {"position": "1", "team": "First FC", "points": "40"}]}]}, "test")
+main._season_index["at"] = 0  # saved straight into the database, so the list kept in memory is an hour old
 hon = [x for x in c.get("/api/history/honours").json()["seasons"] if x["label"] == "2018-test"][0]
 check("roll of honour picks the team in position 1", hon["champions"] == [{"league": "Premier League Men", "short": "PLM", "champion": "First FC", "points": "40"}], str(hon))
 

@@ -31,7 +31,8 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/players/{player_id}/photo` | The player's photo (cached for a day, `nosniff`, sandboxed CSP). 404 when none |
 | GET | `/api/players/top-scorers?league_short=` | Goals leaderboard. Merges admin/agent season stat lines (authoritative) with goals tallied from scorers recorded on results — no double counting |
 | GET | `/api/matches/history` | The permanent match archive: filter by `league_short`, `season`, `team`, `kind` (`results` or `fixtures`), `date_from`, `date_to`. Matches with a status notice carry `status_info` |
-| GET | `/api/seasons`, `/api/seasons/{label}` | Saved past seasons (final tables, results) |
+| GET | `/api/seasons` | Every past season since 2009, newest first: its leagues (`table`, number of `results`, who `won` it, with the newspaper that says so where KHU has no final table), a `note` for seasons not played, and `current`, this season's year |
+| GET | `/api/seasons/{label}` | One past season: each league's table, and `about`, where the table comes from when it is not KHU's own final one |
 | GET | `/api/history/honours` | Roll of honour: the team in position 1 of each league, per saved season |
 | GET | `/api/sponsors/active` | The sponsor to show (if any), within its dates |
 | POST | `/api/analytics/hit`, `/api/analytics/install` | Private, cookie-free counts (screen views, installs). Respects Do Not Track |

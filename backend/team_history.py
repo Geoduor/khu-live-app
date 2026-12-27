@@ -3,8 +3,9 @@ team_history.py: every played match of a team across all seasons we hold, and
 the past meetings of two teams (head-to-head).
 
 The source is the permanent match archive (this season's matches are copied in
-on every refresh, past seasons by the importer), read into memory every
-INDEX_TTL seconds so a team page or match page never waits on the database.
+on every refresh, past seasons by the importer), kept in memory so a team page
+or match page never waits on the database. The whole archive is read once a
+day; in between, only a count, and only the newest rows when that has changed.
 
 Telling teams apart is strict, the same way the rest of the app does it: the
 names must be the same team by the app's own rule (passed in as `same_team`),
@@ -22,10 +23,11 @@ from scraper import team_loose_key
 
 log = logging.getLogger("team_history")
 INDEX_TTL = 600
+FULL_EVERY = 24 * 3600  # read everything again this often, to pick up a corrected old score
 H2H_LIMIT = 20
 
 _lock = threading.Lock()
-_INDEX = {"at": 0.0, "by_key": {}, "matches": 0}
+_INDEX = {"at": 0.0, "full_at": 0.0, "rows": {}, "newest": "", "by_key": {}, "matches": 0}
 
 
 def league_gender(short: str) -> str:
@@ -47,6 +49,7 @@ def _score(v):
 
 
 def _row(match_key: str, season: str, league_short: str, match_date: str, m: dict):
+    m = m or {}
     hs, as_ = _score(m.get("home_score")), _score(m.get("away_score"))
     home, away = (m.get("home_team") or "").strip(), (m.get("away_team") or "").strip()
     if hs is None or as_ is None or not home or not away:
@@ -65,29 +68,42 @@ def _time_of(raw) -> str:
 
 
 def build_index(rows) -> dict:
-    """rows: iterables of (match_key, season, league_short, match_date, data). -> {loose key: [row, ...]}"""
+    """rows: _row() results (None for a match without a usable score). -> {loose key: [row, ...]}"""
     by_key, n = {}, 0
-    for match_key, season, league_short, match_date, data in rows:
-        r = _row(match_key, season, league_short, match_date, data or {})
+    for r in rows:
         if not r:
             continue
         n += 1
-        keys = {team_loose_key(r["home_team"]), team_loose_key(r["away_team"])}
-        for k in keys:
-            if k:
-                by_key.setdefault(k, []).append(r)
+        for k in {team_loose_key(r["home_team"]), team_loose_key(r["away_team"])} - {""}:
+            by_key.setdefault(k, []).append(r)
     return {"by_key": by_key, "matches": n}
 
 
-def refresh(load_rows) -> dict:
-    """Re-read the archive (load_rows() -> rows as in build_index). Keeps the old index if reading fails."""
+def refresh(load_rows, count_rows=None) -> dict:
+    """Bring the index up to date. load_rows(since) -> database.load_played_archive rows; count_rows() -> how many there
+    are. With a count, only what is new is read: old seasons never change, and reading thousands of them again every
+    few minutes would eat the database's monthly traffic. Keeps the old index if reading fails."""
     try:
-        built = build_index(load_rows())
+        kept, total = _INDEX["rows"], count_rows() if count_rows else -1
+        if _INDEX["full_at"] and time.time() - _INDEX["full_at"] < FULL_EVERY and total >= 0:
+            if total == len(kept):
+                _INDEX["at"] = time.time()
+                return _INDEX
+            fresh = load_rows(_INDEX["newest"])
+            rows = {**kept, **{r[0]: _row(*r[:5]) for r in fresh}}
+        else:
+            fresh, rows = [], {}
+        full = len(rows) != total or not fresh  # first read, a day has passed, or something was deleted
+        if full:
+            fresh = load_rows("")
+            rows = {r[0]: _row(*r[:5]) for r in fresh}
+        built = build_index(rows.values())
     except Exception as e:  # noqa: BLE001 - a failed read must never empty the pages
         log.warning("Team history: archive read failed: %s", type(e).__name__)
         return _INDEX
     with _lock:
-        _INDEX.update(built, at=time.time())
+        newest = max([r[5] for r in fresh if len(r) > 5] + [_INDEX["newest"] if not full else ""])
+        _INDEX.update(built, rows=rows, newest=newest, at=time.time(), full_at=time.time() if full else _INDEX["full_at"])
     return _INDEX
 
 
@@ -122,7 +138,7 @@ def team_matches(load_rows, team: str, gender: str, same_team, extra=(), aliases
     if not keys:
         return []
     by_key = _index(load_rows)["by_key"]
-    cands = [r for k in keys for r in by_key.get(k, [])] + [r for r in extra if r]
+    cands = [r for r in extra if r] + [r for k in keys for r in by_key.get(k, [])]  # the live copy of a match comes first
     seen, out = set(), []
     for r in cands:
         if r["key"] in seen:

@@ -1,0 +1,171 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useState } from "react";
+import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
+
+const api = vi.hoisted(() => ({}));
+vi.mock("../api", () => ({
+  teamLogoUrl: (u) => u, getTopScorers: () => Promise.resolve({ players: [] }), peekTopScorers: () => null,
+  peekSeasons: () => null, peekSeason: () => null, peekMatchHistory: () => null,
+  getSeasons: (...a) => api.getSeasons(...a), getSeason: (...a) => api.getSeason(...a), getMatchHistory: (...a) => api.getMatchHistory(...a),
+}));
+import TableView from "./TableView";
+import Champions from "./Champions";
+import { PastResults, UnplayedGames } from "./PastMatches";
+
+const lg = (short, name, gender, tier, o = {}) => ({ short, name, gender, tier, table: true, results: 0, won: null, ...o });
+const won = (club, points = "", o = {}) => ({ club, points, badge: "", by: "", url: "", ...o });
+const SEASONS = { current: "2026", seasons: [
+  { label: "2026", title: "2026 season", note: "", leagues: [lg("PLM", "Premier League Men", "men", 1)] }, // just saved to history: still this season
+  { label: "2021", title: "2021 season", note: "Not played (Covid-19)", leagues: [] },
+  { label: "2018", title: "2018 season", note: "", leagues: [
+    lg("PLM", "Premier League Men", "men", 1, { results: 122, won: won("Butali Warriors", 60, { by: "Nation", url: "https://nation.africa/x" }) }),
+    lg("PLW", "Premier League Women", "women", 1, { results: 40, won: won("Telkom Orange", 36) }),
+    lg("NLM-PO", "National League Men — Playoffs", "men", 3, { table: false, results: 4, won: won("Wazalendo Masters") })] },
+  { label: "2013", title: "2013 season", note: "", leagues: [
+    lg("PLM", "Premier League Men", "men", 1, { table: false, won: won("Kenya Police") }),
+    lg("NLW", "National League Women", "women", 1, { table: false, won: won("Telkom Orange", "", { by: "Nation", url: "https://nation.africa/y" }) })] },
+] };
+const row = (position, team, points) => ({ position, team, points, played: 22, won: 1, drawn: 1, lost: 1, goal_diff: 3, team_url: `https://k/${team}` });
+const LEAGUES = [{ key: "premier_league_men", name: "Premier League Men", short: "PLM" }, { key: "premier_league_women", name: "Premier League Women", short: "PLW" }, { key: "nlm_cz", name: "National League Men — Central Zone", short: "NLM-CZ" }];
+const NOW = { league: "Premier League Men", total_teams: 1, standings: [row(1, "Western Jaguars", 38)] };
+const game = (o) => ({ home_team: "Kenya Police", away_team: "Butali Warriors", home_score: 1, away_score: 2, state: "FT", date: "09-12-2018 16:00", league: "Premier League Men", league_short: "PLM", ...o });
+
+function Page({ start = null, league = "premier_league_men", ...props }) {
+  const [past, setPast] = useState(start);
+  const [selected, setSelected] = useState(league);
+  return (
+    <>
+      <output>{past ? `${past.season}/${past.short}` : selected}</output>
+      <TableView leagues={LEAGUES} selectedLeague={selected} setSelectedLeague={setSelected} past={past} setPast={setPast} standings={NOW} loading={false}
+        results={{ results: [game({ date: "06-12-2026 15:00", home_team: "USIU – A" })] }} isFavorite={() => false} {...props} />
+    </>
+  );
+}
+const place = () => document.querySelector("output").textContent;
+const pick = async (year) => {
+  await screen.findByRole("option", { name: year });
+  fireEvent.change(screen.getByLabelText("Season"), { target: { value: year.slice(0, 4) } });
+};
+
+beforeEach(() => {
+  api.getSeasons = vi.fn(() => Promise.resolve(SEASONS));
+  api.getSeason = vi.fn((label) => Promise.resolve({ label, data: { leagues: [
+    { short: "PLM", standings: [row(1, "Butali Warriors", 60), row(2, "Kenya Police", 60)], groups: [], about: "Worked out from the 122 of 132 results we could find.", final: true },
+    { short: "PLW", standings: [row(1, "Telkom Orange", 36)], groups: [], about: "", final: true }] } }));
+  api.getMatchHistory = vi.fn(() => Promise.resolve({ total: 122, matches: [game()] }));
+});
+
+describe("Table page", () => {
+  it("opens on this season and lists every other season once", async () => {
+    render(<Page />);
+    expect(screen.getByText("Western Jaguars")).toBeInTheDocument();
+    await screen.findByRole("option", { name: "2018" });
+    expect(within(screen.getByLabelText("Season")).getAllByRole("option").map((o) => o.textContent)).toEqual(["This season", "2021 (no season)", "2018", "2013"]);
+  });
+
+  it("a past season shows who won, the table and where it comes from", async () => {
+    render(<Page />);
+    await pick("2018");
+    expect(place()).toBe("2018/PLM");
+    expect(await screen.findByText("Worked out from the 122 of 132 results we could find.")).toBeInTheDocument();
+    expect(screen.getByText("Champions").parentElement).toHaveTextContent("Butali Warriors");
+    expect(screen.getByText("points", { exact: false }).textContent).toBe("60 points");
+    expect(document.querySelectorAll(".lt tbody tr").length).toBe(2);
+    expect(document.querySelector(".lt-move, .lt-gain")).toBeNull(); // no arrows left over from this season's table
+    const source = screen.getByRole("link", { name: "Nation" });
+    expect(source).toHaveAttribute("href", "https://nation.africa/x");
+    expect(source).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("shows the season's results of that league, with a page at a time", async () => {
+    render(<Page start={{ season: "2018", short: "PLM" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Results (122)" }));
+    expect(await screen.findByText("Sunday 9 Dec 2018")).toBeInTheDocument();
+    expect(api.getMatchHistory).toHaveBeenCalledWith(expect.objectContaining({ season: "2018", league: "PLM", kind: "results", offset: 0 }));
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 })));
+  });
+
+  it("keeps the league when the season changes, there and back", async () => {
+    render(<Page league="premier_league_women" />);
+    await pick("2018");
+    expect(place()).toBe("2018/PLW");
+    await pick("2013"); // the women's top league was called the National League
+    expect(place()).toBe("2013/NLW");
+    expect(screen.getByText("KHU's website kept no table or results for this league.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Season"), { target: { value: "" } });
+    expect(place()).toBe("premier_league_women");
+  });
+
+  it("a play-off has results and a champion but no table to switch to", async () => {
+    render(<Page start={{ season: "2018", short: "NLM-PO" }} />);
+    expect(await screen.findByText("Sunday 9 Dec 2018")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Table" })).toBeNull();
+    expect(screen.getByText("Wazalendo Masters")).toBeInTheDocument();
+  });
+
+  it("a season that was not played says why", async () => {
+    render(<Page />);
+    await pick("2021 (no season)");
+    expect(screen.getByText("No 2021 season")).toBeInTheDocument();
+    expect(screen.getByText("Not played (Covid-19).")).toBeInTheDocument();
+  });
+
+  it("a year we don't have, or no connection, falls back to this season", async () => {
+    const { unmount } = render(<Page start={{ season: "1999", short: "PLM" }} />);
+    await waitFor(() => expect(place()).toBe("premier_league_men"));
+    unmount();
+    api.getSeasons = () => Promise.reject(new Error("offline"));
+    render(<Page start={{ season: "2018", short: "PLM" }} />);
+    await waitFor(() => expect(place()).toBe("premier_league_men"));
+    expect(screen.getByText("Western Jaguars")).toBeInTheDocument();
+  });
+
+  it("this season has the league's results too", () => {
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Results" }));
+    expect(screen.getByText("USIU – A")).toBeInTheDocument();
+    expect(document.querySelector(".mr-lgh")).toBeNull(); // the league is already named above
+  });
+});
+
+describe("Champions list", () => {
+  it("names the winners year by year and opens a season", async () => {
+    const open = vi.fn();
+    render(<Champions onOpenSeason={open} />);
+    const r = (await screen.findByRole("button", { name: "2013 season: tables and results" })).closest("tr");
+    expect(r).toHaveTextContent("Kenya Police");
+    expect(r).toHaveTextContent("Telkom Orange"); // the National League was the women's top league
+    fireEvent.click(r);
+    expect(open).toHaveBeenCalledWith("2013");
+    expect(screen.getByText("Not played (Covid-19)")).toBeInTheDocument();
+    expect(screen.queryByText("2026")).toBeNull();
+  });
+});
+
+describe("Old games", () => {
+  it("past seasons open on the last one played, with its own leagues to choose from", async () => {
+    render(<PastResults />);
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenCalledWith(expect.objectContaining({ season: "2018", league: "", team: "" })));
+    expect(within(screen.getByLabelText("League")).getAllByRole("option").map((o) => o.textContent)).toEqual(["All leagues", "Premier League Men", "Premier League Women", "National League Men — Playoffs"]);
+    fireEvent.change(screen.getByLabelText("Season"), { target: { value: "" } });
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenLastCalledWith(expect.objectContaining({ season: "" })));
+  });
+  it("waits for the typing to stop before it searches for a team", async () => {
+    render(<PastResults />);
+    await screen.findByText("122 results");
+    for (const t of ["St", "Strath"]) fireEvent.change(screen.getByLabelText("Team"), { target: { value: t } });
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenLastCalledWith(expect.objectContaining({ team: "Strath" })));
+    expect(api.getMatchHistory).not.toHaveBeenCalledWith(expect.objectContaining({ team: "St" }));
+  });
+  it("games with no score yet are this season's only", async () => {
+    render(<UnplayedGames leagues={LEAGUES} />);
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenCalledWith(expect.objectContaining({ kind: "fixtures", season: "2026" })));
+  });
+  it("offers another try when the list cannot be loaded", async () => {
+    api.getMatchHistory = vi.fn(() => Promise.reject(new Error("offline")));
+    render(<PastResults />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenCalledTimes(2));
+  });
+});

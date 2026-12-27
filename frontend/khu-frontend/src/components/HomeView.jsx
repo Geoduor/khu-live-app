@@ -291,7 +291,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
         ) : (
           <AppLink className="hm-tile hm-tile-dark" href="/tournaments/" onOpen={onGoToCups}>
             <span className="hm-tk">Cups &amp; history</span>
-            <span className="hm-ttitle">Tournaments and past seasons</span>
+            <span className="hm-ttitle">Tournaments and champions</span>
             <span className="hm-tfoot"><span className="hm-go">Open</span></span>
           </AppLink>
         )}

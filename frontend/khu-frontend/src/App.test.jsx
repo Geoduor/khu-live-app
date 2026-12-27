@@ -27,7 +27,6 @@ vi.mock('./api', () => {
     getMatchNotices: ok({ notices: [] }),
     getSeasons: ok({ seasons: [] }),
     getSeason: ok({}),
-    getHonours: ok({ honours: [] }),
     getLatestRoundup: ok({}),
     getAllStandings: ok({ standings: {} }),
     getPlayer: ok({}),
@@ -60,7 +59,8 @@ vi.mock('./api', () => {
     peekTopScorers: () => null,
     peekPlayoffBracket: () => null,
     peekMatchHistory: () => null,
-    peekHonours: () => null,
+    peekSeasons: () => null,
+    peekSeason: () => null,
     peekTournaments: () => null,
   };
 });

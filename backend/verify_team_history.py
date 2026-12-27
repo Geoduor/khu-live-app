@@ -93,15 +93,37 @@ check("missing team name refused", c.get("/api/teams/history").status_code == 42
 print("Index")
 calls = []
 orig = db.load_played_archive
-def counting():
-    calls.append(1); return orig()
+def counting(since=""):
+    calls.append(since); return orig(since)
 th._INDEX["at"] = 0
 db.load_played_archive = counting
 for _ in range(5):
     c.get("/api/teams/history", params={"name": "Wazalendo", "league": "PLM"})
 db.load_played_archive = orig
 check("the archive is read once, not on every page open", len(calls) == 1)
-def broken(): raise RuntimeError("db down")
+
+# The refresh every ten minutes: a count, then only what is new. Old seasons are not read again and again.
+calls.clear()
+th._INDEX["full_at"] = 0
+th.refresh(counting, db.count_played_archive)
+check("the first refresh reads everything", calls == [""])
+calls.clear()
+th.refresh(counting, db.count_played_archive)
+check("nothing new: only counted, nothing read", calls == [])
+db.archive_matches([(main._match_key(x), x) for x in [m("20-12-2026 15:00", "Wazalendo", 1, "Sikh Union Nairobi", 0, "PLM")]])
+th.refresh(counting, db.count_played_archive)
+d = c.get("/api/teams/history", params={"name": "Wazalendo", "league": "PLM"}).json()
+check("a new result: only the newest rows are read, and it is on the page", len(calls) == 1 and calls[0] != "" and d["total"]["played"] == 7)
+calls.clear()
+db.delete_archive_matches([main._match_key(m("20-12-2026 15:00", "Wazalendo", 1, "Sikh Union Nairobi", 0, "PLM"))])
+th.refresh(counting, db.count_played_archive)
+d = c.get("/api/teams/history", params={"name": "Wazalendo", "league": "PLM"}).json()
+check("a deleted result: everything is read again and it is gone", calls[-1:] == [""] and d["total"]["played"] == 6)
+main.cache["fixtures_results"]["results"][0]["home_score"] = 5  # the score of a game already in the archive is corrected
+d = c.get("/api/teams/history", params={"name": "Butali Warriors", "league": "PLM"}).json()
+check("a corrected score shows at once, before the archive has it", d["seasons"][0]["goals_for"] == 7)
+main.cache["fixtures_results"]["results"][0]["home_score"] = 3
+def broken(*a): raise RuntimeError("db down")
 th.refresh(broken)
 d = c.get("/api/teams/history", params={"name": "Wazalendo", "league": "PLM"}).json()
 check("a failed archive read keeps the last index", d["total"]["played"] == 6)

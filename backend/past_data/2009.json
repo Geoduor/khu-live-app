@@ -1,0 +1,54 @@
+{
+  "season": "2009",
+  "title": "2009 season",
+  "source": "https://web.archive.org/web/20110308010933/http://kenyahockeyunion.org/index.php?option=com_content&task=view&id=190",
+  "leagues": [
+    {"short": "PLM", "table_from": "khu", "final": false, "as_of": "2009-08-30", "champion": "Strathmore University", "by": "The Standard", "url": "https://www.standardmedia.co.ke/article/2000174907/kenyatta-university-vultures-beat-strathmore-in-kenya-hockey-union-men-s-premier-league", "table": [
+      ["Kenya Police", 10, 7, 3, 0, 32, 6, 24],
+      ["Wazalendo", 10, 6, 2, 2, 12, 6, 20],
+      ["Strathmore University", 10, 6, 2, 2, 16, 10, 20],
+      ["Sikh Union Nairobi", 10, 5, 2, 3, 27, 17, 17],
+      ["Kisumu Simba", 10, 5, 2, 3, 14, 9, 17],
+      ["Greensharks", 10, 4, 4, 2, 18, 14, 16],
+      ["KCA University", 10, 3, 3, 4, 9, 10, 12],
+      ["USIU – A", 10, 2, 3, 5, 8, 15, 9],
+      ["Parkroad Badgers", 9, 2, 2, 5, 10, 14, 8],
+      ["Mvita XI", 10, 2, 2, 6, 9, 16, 8],
+      ["Karate Axiom", 10, 0, 1, 9, 1, 34, 1]
+    ]},
+    {"short": "NLW", "table_from": "khu", "final": false, "as_of": "2009-08-30", "champion": "Telkom Orange", "by": "Nation", "url": "https://nation.africa/kenya/sports/hockey/telkom-clinch-historic-league-title-110318", "note": "KHU called the women's top league the National League then.", "table": [
+      ["Telkom Orange", 6, 5, 1, 0, 19, 2, 16],
+      ["Sliders Hockey Club", 5, 3, 2, 0, 9, 4, 11],
+      ["USIU – A Ladies", 5, 3, 0, 2, 3, 5, 9],
+      ["Vikings Hockey Club", 6, 1, 1, 4, 6, 11, 4],
+      ["Blue Eaglets", 5, 1, 1, 3, 4, 10, 4],
+      ["Mombasa Sports Club Ladies", 5, 0, 1, 4, 1, 9, 1]
+    ]},
+    {"short": "NLM", "table_from": "khu", "final": false, "as_of": "2009-08-30", "table": [
+      ["UON Men", 8, 5, 2, 1, 8, 3, 17],
+      ["Western Jaguars", 8, 4, 0, 4, 25, 16, 12],
+      ["Parklands Sports Club", 7, 3, 2, 2, 16, 11, 11],
+      ["Mombasa Institute", 7, 3, 2, 2, 14, 12, 11],
+      ["Mombasa Sports Club", 7, 3, 1, 3, 12, 9, 10],
+      ["Barbarians", 5, 3, 1, 1, 9, 10, 10],
+      ["National Youth Service", 8, 2, 2, 4, 13, 17, 8],
+      ["Dedan Kimathi University", 6, 0, 0, 6, 6, 24, 0]
+    ]}
+  ],
+  "matches": [
+    ["PLM", "2009-05-23 15:00", "Mvita XI", 0, 1, "Greensharks", "Mombasa Institute"],
+    ["NLW", "2009-05-23 15:00", "Mombasa Sports Club Ladies", 0, 4, "Telkom Orange", "Mombasa Sports Club"],
+    ["NLM", "2009-05-23 15:00", "Western Jaguars", 0, 2, "Mombasa Sports Club", "City Park"],
+    ["NLM", "2009-05-24 09:00", "UON Men", 1, 0, "Mombasa Sports Club", "City Park"],
+    ["NLM", "2009-05-24 11:00", "Dedan Kimathi University", 0, 7, "Western Jaguars", "City Park"],
+    ["NLW", "2009-06-27 14:00", "Vikings Hockey Club", 2, 0, "Mombasa Sports Club Ladies"],
+    ["PLM", "2009-06-27 16:00", "Sikh Union Nairobi", 4, 1, "Kisumu Simba"],
+    ["NLM", "2009-06-27 16:00", "Mombasa Institute", 3, 2, "Dedan Kimathi University"],
+    ["PLM", "2009-07-25 14:00", "Kenya Police", 12, 0, "Karate Axiom", "City Park"],
+    ["PLM", "2009-07-25 16:00", "Sikh Union Nairobi", 3, 0, "USIU – A", "City Park"],
+    ["PLM", "2009-07-26 12:00", "Kenya Police", 3, 0, "KCA University", "City Park"],
+    ["PLM", "2009-07-26 14:00", "USIU – A", 1, 1, "Parkroad Badgers", "City Park"],
+    ["PLM", "2009-08-29 14:00", "Kenya Police", 4, 0, "Parkroad Badgers", "City Park"],
+    ["PLM", "2009-08-29 16:00", "Wazalendo", 0, 1, "Strathmore University", "City Park"]
+  ]
+}

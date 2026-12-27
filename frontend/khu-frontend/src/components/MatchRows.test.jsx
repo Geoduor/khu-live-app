@@ -95,4 +95,23 @@ describe("MatchRows", () => {
     const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(heads[heads.length - 1]).toBe("Date to be confirmed");
   });
+
+  it("names a play-off round and a shoot-out, never KHU's own file labels", () => {
+    render(<MatchRows matches={[
+      fx({ state: "FT", home_score: 2, away_score: 2, matchday: "Semi-final", score_note: "Butali Warriors won 3-2 on shoot-outs" }),
+      fx({ home_team: "Sailors", state: "FT", home_score: 1, away_score: 0, matchday: "PLM Match Sheets 2023 ssn" })]} />);
+    expect(screen.getByText("Semi-final · Butali Warriors won 3-2 on shoot-outs")).toBeTruthy();
+    expect(screen.queryByText(/Match Sheets/)).toBeNull();
+  });
+
+  it("old games of which only the year is known are not given a day", () => {
+    render(<MatchRows matches={[fx({ date: "2019", state: "FT", home_score: 2, away_score: 1 })]} unit="results" />);
+    expect(screen.getByRole("heading", { name: "Dates not recorded" })).toBeTruthy();
+  });
+
+  it("does not repeat the league over every day when the list is of one league", () => {
+    const { container } = render(<MatchRows matches={res.slice(0, 1)} oneLeague withYear />);
+    expect(container.querySelector(".mr-lgh")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Sunday 13 Dec 2026" })).toBeTruthy();
+  });
 });
