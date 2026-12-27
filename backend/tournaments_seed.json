@@ -17,6 +17,15 @@
    "venue": "Zamalek Sporting Club, Cairo",
    "description": "Kenya's U18 teams at the FIH Youth Hockey5s World Cup in Cairo. 12 teams per gender in 3 pools of 4. Kenya Women are in Pool B (Iran, Kenya, Poland, Ukraine) and Kenya Men in Pool C (Austria, Egypt, Iran, Kenya). Pool games are on 9 and 10 December; playoffs and finals on 11-12 December. All times are East Africa Time (Cairo is 1 hour behind). Fixtures from the official FIH schedule.",
    "status": "upcoming"
+  },
+  {
+   "id": "junior-africa-cup-2027",
+   "name": "Junior Africa Cup 2027",
+   "start_date": "2027-01-22",
+   "end_date": "2027-01-30",
+   "venue": "Nairobi, Kenya",
+   "description": "Africa's U21 hockey championship, run by the African Hockey Federation, with separate men's and women's competitions.\nTeams play for places at the 2027 FIH Hockey Junior World Cups, men's and women's.\nSouth Africa won both titles at the last edition, in Windhoek.\nThe venue, the teams and the fixtures have not been published yet. Dates and city from the FIH 2027 calendar.",
+   "status": "upcoming"
   }
  ],
  "matches": [
