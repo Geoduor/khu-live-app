@@ -26,6 +26,9 @@ export function whyNotPaid(reason) {
   return r;
 }
 
+/** Words that stay on one line together: a narrow phone must not leave "Oct" or "more" alone on the next one. */
+export const together = (words) => String(words).replace(/ /g, "\u00a0");
+
 /** "Composite hockey stick and 1 more": an order is called by its first product, not by its code. */
 export function orderName(items) {
   const list = items || [];

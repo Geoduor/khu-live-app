@@ -4,7 +4,7 @@ import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import HumanCheck, { humanCheckOn } from "./HumanCheck";
 import { newAttemptId } from "../utils/checkoutAttempt";
-import { STEPS, orderName, orderState, whyNotPaid } from "../utils/shopOrder";
+import { STEPS, orderName, orderState, together, whyNotPaid } from "../utils/shopOrder";
 import { todayKey } from "../utils/days";
 import { friendlyDate, shortDate } from "../utils/khuDate";
 import { BagIcon } from "./HeaderIcons";
@@ -502,8 +502,8 @@ export default function ShopView({ onBack }) {
                 <button key={o.order_id} type="button" className="so-item so-row" onClick={() => trackOrder(o)}>
                   <Pic className="so-pic" id={st.image} />
                   <span className="so-text">
-                    <b>{st.name || `Order ${o.order_id}`}</b>
-                    <small><span className={state.act ? "so-act" : ""}>{!st.status && now === "failed" ? "Could not check it now" : state.title}</span>{when && `, ordered ${when}`}</small>
+                    <b>{(st.name || `Order ${o.order_id}`).replace(/and \d+ more$/, together)}</b>
+                    <small><span className={state.act ? "so-act" : ""}>{!st.status && now === "failed" ? "Could not check it now" : state.title}</span>{when && `, ${together(`ordered ${when}`)}`}</small>
                   </span>
                   <span className="so-chev" aria-hidden="true">›</span>
                 </button>
