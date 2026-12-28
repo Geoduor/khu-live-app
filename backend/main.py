@@ -2074,82 +2074,95 @@ def _scorer_alerts():
     matchday_push.send_events(matchday_push.detect_scorers((cache.get("fixtures_results") or {}).get("results"), followed, pages_of))
 
 
-def refresh_fixtures_results(only_team_names=None):
-    """
-    Scrape fixtures/results/live for every league by visiting each
-    team's own page (filtered to the current season), NOT via the
-    old per-league calendar URL. Also detects newly-LIVE matches
-    (weren't live last refresh) and triggers a push notification —
-    same pattern FotMob uses for "match started" alerts.
+# KHU's games of each league as its pages last gave them, before anything of ours is laid over them. The quick look
+# (refresh_live_watch) reads some leagues again and takes the others from here, so corrections, hidden games and results
+# entered by hand come out exactly as in a full refresh.
+_khu_games: dict = {}  # league_key -> matches
 
-    WHY team pages instead of the league calendar: directly verified
-    that {season_url}/?action=calendar returns the exact same
-    standings-only HTML as the plain season URL — no match data at
-    all server-side. See scraper.py's "TEAM-PAGE-BASED RESULTS
-    SCRAPING" section for the full story. This depends on standings
-    having already been refreshed THIS cycle (refresh_all_data() does
-    standings before fixtures/results, so this is always true in
-    practice) — each league's team list (with real team_url values)
-    comes from cache["standings"], never guessed.
+
+def _held_games(league_key: str) -> list:
+    """KHU's games of a league as last read; after a restart, those the app showed before it."""
+    if league_key in _khu_games:
+        return _khu_games[league_key]
+    fr, short = cache.get("fixtures_results") or {}, LEAGUES[league_key]["short"]
+    return [m for bucket in ("fixtures", "results", "live") for m in fr.get(bucket) or []
+            if m.get("league_short") == short and m.get("source") not in ("manual", "pdf")]
+
+
+def _read_league(league_key: str, held: list, ask_clubs: bool) -> dict:
+    """A league's games from its calendar page, which lists the whole season: {matches, complete, why}.
+
+    The page is not taken at its word when it cannot be read or lacks a game we hold. With ask_clubs the page of every
+    club is read then, and what those say goes: a game on neither has really gone. "complete" is False when games may
+    be missing; the caller then keeps the ones it has."""
+    short, found = LEAGUES[league_key]["short"], scrape_league_calendar(league_key)
+    matches = found.get("matches") or []
+    listed = {m["match_url"] for m in matches}
+    gone = sum(1 for m in held if m.get("match_url") and m["match_url"] not in listed)
+    if matches and not gone:
+        return {"matches": matches, "complete": True, "why": ""}
+    why = found.get("error") or (f"{gone} of the {len(held)} games we have are not on it" if matches else "it lists no games")
+    clubs = (cache["standings"].get(league_key) or {}).get("standings") or []
+    if not ask_clubs or not clubs:
+        logger.warning(f"{short}: KHU's calendar page is not enough: {why}")
+        return {"matches": matches, "complete": False, "why": why}
+    logger.warning(f"{short}: KHU's calendar page is not enough: {why}. Reading the pages of its {len(clubs)} clubs instead")
+    polite_delay()
+    found = scrape_league_results_via_teams(league_key, clubs)
+    if found.get("matches") and not found.get("incomplete"):
+        return {"matches": found["matches"], "complete": True, "why": ""}
+    return {"matches": matches + [m for m in found.get("matches") or [] if m["match_url"] not in listed], "complete": False,
+            "why": f"{why}; {found.get('teams_failed', 0)} club page(s) failed too"}
+
+
+def _finals(matches: list) -> set:
+    return {(m.get("match_url"), m.get("home_score"), m.get("away_score")) for m in matches if m.get("state") == "FT"}
+
+
+def refresh_fixtures_results(only_leagues=None):
+    """
+    Read every league's games from KHU (one calendar page per league, see _read_league), lay corrections, PDF fixtures
+    and results entered by hand over them, and tell the followers what is new: live, goal, full time.
+
+    only_leagues: the quick look at the leagues with a game on now. The others are taken as last read, and a league
+    with a new final score gets its table read again too.
     """
     try:
+        quick = only_leagues is not None
         all_matches = []
         errors = []
-        stale_leagues = []   # leagues whose data was carried over from the previous cycle
+        stale_leagues = []   # leagues that still show (some) games of an earlier read
         fresh_scraped = 0    # matches genuinely scraped this cycle
-        complete_shorts = set()   # leagues scraped in FULL this cycle (every team page answered)
+        complete_shorts = set()   # leagues read in FULL this cycle
+        silent = 0           # leagues in a row that gave nothing: at two, KHU's site is not answering
 
-        for league_key in LEAGUES:
-            standings_data = cache["standings"].get(league_key)
-            teams = standings_data.get("standings", []) if standings_data else []
-            if not teams:
-                errors.append({"league": league_key, "error": "No standings cached yet for this league — can't determine its team list."})
+        for league_key, league in LEAGUES.items():
+            held = _held_games(league_key)
+            if quick and (league_key not in only_leagues or silent > 1):
+                all_matches.extend(dict(m) for m in held)
                 continue
-            if only_team_names is not None:
-                # Live-watch pass: fetch ONLY the teams playing today; every
-                # other match in the league is carried over from the last
-                # full scrape by the "incomplete" branch below.
-                teams = [t for t in teams
-                         if _normalize_team_name(t.get("team", "")) in only_team_names]
-                if not teams:
-                    result = {"matches": [], "incomplete": True, "teams_failed": 0, "teams_fetched": 0}
-                else:
-                    result = scrape_league_results_via_teams(league_key, teams)
-                    result["incomplete"] = True  # never authoritative for the whole league
-                    if result.get("matches"):
-                        fresh_scraped += len(result["matches"])
-            else:
-                result = scrape_league_results_via_teams(league_key, teams)
-            if result.get("error"):
-                errors.append({"league": league_key, "error": result["error"]})
-            league_matches = result.get("matches", [])
-            if result.get("incomplete"):
-                # Some/all team pages were blocked or failed. Never let a
-                # partial scrape erase what users already see: keep this
-                # league's last-known-good SCRAPED matches (not PDF/manual
-                # ones — those are re-merged below and may have been
-                # deleted since) and fill in anything the partial scrape
-                # did find on top.
-                short = LEAGUES[league_key]["short"]
-                prev = cache.get("fixtures_results") or {}
-                prev_league = [
-                    m for bucket in ("fixtures", "results", "live")
-                    for m in prev.get(bucket, [])
-                    if m.get("league_short") == short and m.get("source") not in ("manual", "pdf")
-                ]
-                fresh_keys = {_result_signature(m) for m in league_matches}
-                league_matches = league_matches + [
-                    m for m in prev_league if _result_signature(m) not in fresh_keys
-                ]
-                if only_team_names is None:
-                    stale_leagues.append(league_key)
-                    errors.append({"league": league_key,
-                                   "error": f"Partial scrape ({result.get('teams_failed', 0)} team page(s) failed) — kept previous data."})
-            else:
-                fresh_scraped += len(league_matches)
-                if league_matches and not result.get("error"):
-                    complete_shorts.add(LEAGUES[league_key]["short"])
-            all_matches.extend(league_matches)
+            read = _read_league(league_key, held, ask_clubs=not quick and silent < 2)
+            matches, silent = read["matches"], 0 if read["matches"] else silent + 1
+            if read["complete"]:
+                complete_shorts.add(league["short"])
+            if read["complete"] or quick:
+                fresh_scraped += len(matches)
+            if matches:
+                # Never let a partial read erase what users already see: the games it lacks stay as they were.
+                pages, keys = {m["match_url"] for m in matches} - {""}, {_result_signature(m) for m in matches}
+                kept = [] if read["complete"] else [m for m in held if m.get("match_url") not in pages and _result_signature(m) not in keys]
+                _khu_games[league_key] = matches + kept
+            if not read["complete"]:
+                errors.append({"league": league_key, "error": f"Not all of KHU's games could be read ({read['why']}); the earlier ones are kept."})
+                stale_leagues.append(league_key)
+            polite_delay()
+            games = _held_games(league_key)
+            if quick and _finals(games) != _finals(held):
+                refresh_standings_for(league_key)
+                polite_delay()
+            all_matches.extend(dict(m) for m in games)
+        if quick and not fresh_scraped:
+            return False  # KHU gave nothing: everything stays as it is
 
         fixtures = _group_and_sort_matches([m for m in all_matches if m["state"] == "NS"])
         results = _group_and_sort_matches([m for m in all_matches if m["state"] == "FT"])
@@ -2231,15 +2244,19 @@ def refresh_fixtures_results(only_team_names=None):
             matchday_events = []
 
         data["stale_leagues"] = stale_leagues
-        db.save_fixtures_results(data, success=success)
+        # A quick look finds nothing new most of the time: then there is nothing to write. The archive follows with the
+        # next full refresh; until then this season's results come from the cache everywhere.
+        if not quick or any(data[bucket] != (prev_data or {}).get(bucket) for bucket in ("fixtures", "results", "live")):
+            db.save_fixtures_results(data, success=success)
         data["_cache_scraped_at"] = datetime.now().isoformat()
         data["_cache_success"] = success
         cache["fixtures_results"] = data
-        archive_current_matches()
+        if not quick:
+            archive_current_matches()
 
         # ── Delete hand-made edits KHU has now caught up with ──
-        # Only after a full, successful scrape (never the partial live-watch pass).
-        if success and only_team_names is None:
+        # Only after a full, successful refresh (never a quick look).
+        if success and not quick:
             try:
                 retire_caught_up_manual_edits(data, complete_shorts)
             except Exception as e:  # noqa: BLE001 — cleanup must never break a refresh
@@ -2265,7 +2282,7 @@ def refresh_fixtures_results(only_team_names=None):
 
         if success:
             logger.info(
-                f"✅ fixtures/results: {data.get('total_live',0)} live, "
+                f"✅ fixtures/results{' (quick look: ' + ', '.join(LEAGUES[k]['short'] for k in only_leagues) + ')' if quick else ''}: {data.get('total_live',0)} live, "
                 f"{data.get('total_fixtures',0)} fixtures, {data.get('total_results',0)} results"
                 + (f" | {len(matchday_events)} match-day alert(s)" if matchday_events else "")
             )
@@ -2280,45 +2297,36 @@ def refresh_fixtures_results(only_team_names=None):
 _refresh_lock = threading.Lock()
 
 LIVE_WATCH_MINUTES = int(os.environ.get("KHU_LIVE_WATCH_MINUTES", "2"))
-_LIVE_WATCH_MAX_TEAMS = 12
+_looks_failed = 0  # quick looks in a row that got nothing from KHU
 
 
-def _teams_playing_today(now=None) -> set:
-    """Normalized names of teams in a match today (Kenya time) or LIVE now,
-    from the last full scrape (+PDF/manual) — the only matches whose score
-    can change in the next few minutes."""
-    fr = cache.get("fixtures_results") or {}
-    now = now or (datetime.utcnow() + timedelta(hours=3))
-    today = now.strftime("%Y-%m-%d")
-    names = set()
-    for bucket in ("fixtures", "live", "results"):
-        for m in fr.get(bucket, []):
-            if bucket != "live" and match_calendar_date_key(m.get("date", "")) != today:
-                continue
-            for k in ("home_team", "away_team"):
-                n = _normalize_team_name(m.get(k, ""))
-                if n:
-                    names.add(n)
-    return names
+def _leagues_on(now=None) -> list:
+    """The leagues where a score can change in the next minutes: those with a game KHU shows as live, or one of today
+    (Kenya time) that has started and has no final score yet, or started less than three hours ago."""
+    fr, now = cache.get("fixtures_results") or {}, now or matchday_push.kenya_now()
+    shorts = {m.get("league_short") for m in fr.get("live") or []}
+    for m in [*(fr.get("fixtures") or []), *(fr.get("results") or [])]:
+        start = _parse_match_date(m.get("date", ""))  # midnight when KHU gives no time
+        if start.date() == now.date() and start <= now and (m.get("state") != "FT" or now - start < timedelta(hours=3)):
+            shorts.add(m.get("league_short"))
+    return [key for key, league in LEAGUES.items() if league["short"] in shorts]
 
 
 def refresh_live_watch():
-    """Cheap, frequent scrape of ONLY today's teams (a handful of pages)
-    so live scores/finals show within minutes, instead of waiting for the
-    15-minute full scrape that visits every team in every league. Does
-    nothing on days without matches, while a full refresh is running, or
-    while the circuit breaker is open."""
-    if LIVE_WATCH_MINUTES <= 0:
-        return False
-    names = _teams_playing_today()
-    if not names or len(names) > _LIVE_WATCH_MAX_TEAMS:
-        return False  # nothing today (or a huge match day: leave it to the full scrape)
-    if not db.should_attempt_scrape(cooldown_seconds=300):
+    """The quick look: while games are on, read the calendar page of their leagues every LIVE_WATCH_MINUTES (one page
+    per league, however many games it has today), so scores and finals show within minutes instead of with the next full
+    refresh. Nothing happens when no game is on, while a full refresh runs or while the circuit breaker is open."""
+    global _looks_failed
+    if LIVE_WATCH_MINUTES <= 0 or _looks_failed > 1:
+        return False  # after two looks for nothing, wait for a full refresh that works
+    keys = _leagues_on()
+    if not keys or not db.should_attempt_scrape(cooldown_seconds=300):
         return False
     if not _refresh_lock.acquire(blocking=False):
         return False
     try:
-        ok = refresh_fixtures_results(only_team_names=names)
+        ok = refresh_fixtures_results(only_leagues=keys)
+        _looks_failed = 0 if ok else _looks_failed + 1
         if ok:
             cache["last_live_watch"] = datetime.now().isoformat()
         return ok
@@ -2356,6 +2364,7 @@ def _refresh_all_data_locked(force: bool = False):
         user action is a stronger signal than a scheduled guess — this
         matches how Gmail/Twitter/FotMob treat pull-to-refresh.
     """
+    global _looks_failed
     logger.info("═" * 50)
 
     if not force and not db.should_attempt_scrape(cooldown_seconds=300):
@@ -2377,6 +2386,8 @@ def _refresh_all_data_locked(force: bool = False):
 
     any_success = any(results)
     all_success = all(results)
+    if any_success:
+        _looks_failed = 0
 
     # Update circuit breaker based on this cycle's overall outcome
     db.record_scrape_result(success=any_success, failure_threshold=3)
@@ -2435,8 +2446,10 @@ def load_from_cache_on_boot():
 scheduler = BackgroundScheduler()
 scheduler.add_job(refresh_all_data, "interval", minutes=REFRESH_INTERVAL_MINUTES)
 if LIVE_WATCH_MINUTES > 0:
+    # Half a minute out of step: a quick look that starts in the same second as a full refresh would make that one skip.
     scheduler.add_job(refresh_live_watch, "interval", minutes=LIVE_WATCH_MINUTES,
-                      id="live_watch", max_instances=1, coalesce=True, replace_existing=True)
+                      id="live_watch", max_instances=1, coalesce=True, replace_existing=True,
+                      next_run_time=datetime.now() + timedelta(minutes=LIVE_WATCH_MINUTES, seconds=30))
 scheduler.start()
 
 
@@ -2451,10 +2464,10 @@ async def startup_event():
     seed_tournaments_from_file()
     push.init_push_table()
     load_from_cache_on_boot()
-    # Run the first scrape in the background: it makes ~90 polite requests
-    # and can take minutes (longer if bot-protection slows it down). Doing
-    # it inline kept the server from accepting connections until it ended,
-    # which can fail Render's health check on deploy / cold start.
+    # Run the first refresh in the background: it makes 16 polite requests
+    # and takes about half a minute (minutes if bot-protection slows it down).
+    # Doing it inline kept the server from accepting connections until it
+    # ended, which can fail Render's health check on deploy / cold start.
     logger.info("KHU API starting up — kicking off first live scrape in the background...")
     threading.Thread(target=refresh_all_data, name="initial-refresh", daemon=True).start()
     threading.Thread(target=add_past_data, name="past-data", daemon=True).start()
@@ -2737,19 +2750,26 @@ def _archive_item(m: dict) -> tuple:
     return key, m if season == key.rsplit("|", 1)[1][:4] else {**m, "season": season}
 
 
+def _each_once(games) -> list:
+    """[(key, game)] for the archive, each game once: a game can come as KHU's copy and again from the season's PDF or a
+    result entered by hand. The first copy counts and takes only what it lacks from the others: the ground from the
+    PDF, KHU's page for a result entered by hand."""
+    out = {}
+    for m in games:
+        if m.get("home_team") and m.get("away_team") and m.get("date"):
+            key, m = _archive_item(m)
+            first = out.get(key, m)
+            out[key] = {**first, **{f: m[f] for f in ("venue", "match_no", "match_url", "home_team_url", "away_team_url", "home_logo_url", "away_logo_url")
+                                    if m.get(f) and not first.get(f)}}
+    return list(out.items())
+
+
 def archive_current_matches():
     """Copy everything the cache currently shows into the permanent archive.
     Never raises (a failed archive write must not break a refresh)."""
     try:
         fr = cache.get("fixtures_results") or {}
-        items = []
-        for bucket in ("fixtures", "results", "live"):
-            for m in fr.get(bucket, []) or []:
-                if m.get("home_team") and m.get("away_team") and m.get("date"):
-                    items.append(_archive_item(m))
-        for m in db.load_pdf_fixtures():
-            if m.get("home_team") and m.get("away_team") and m.get("date"):
-                items.append(_archive_item(m))
+        items = _each_once(m for games in (fr.get("live"), fr.get("results"), fr.get("fixtures"), db.load_pdf_fixtures()) for m in games or [])
         n = db.archive_matches(items)
         if n:
             logger.info(f"Match archive: {n} new/updated record(s)")
@@ -3127,7 +3147,7 @@ def manual_refresh(x_admin_token: str = Header(default="")):
 
     logger.info("Manual refresh triggered by user — bypassing circuit breaker.")
     db.record_manual_refresh()
-    # A full scrape takes minutes — never hold the HTTP request open for it.
+    # A full refresh takes half a minute or more — never hold the HTTP request open for it.
     threading.Thread(target=refresh_all_data, kwargs={"force": True}, name="manual-refresh", daemon=True).start()
 
     return {
@@ -5546,6 +5566,7 @@ def _change_season(key: str, season: dict) -> bool:
     db.set_aside(league["short"], league["year"])
     db.set_aside(league["short"], season["year"], back=True)
     _lseasons.show(key, season, LEAGUES_BY_SHORT[league["short"]])
+    _khu_games.pop(key, None)
     fr = dict(cache.get("fixtures_results") or {})
     for bucket in ("fixtures", "results", "live"):
         fr[bucket] = [m for m in fr.get(bucket) or [] if (m.get("league_short") or "").upper() != league["short"]]
@@ -5590,34 +5611,12 @@ def _season_back(key: str) -> str:
     return ""
 
 
-_calendar_checked = False
-
-
-def _check_calendar():
-    """Once per server start: can this server read KHU's calendar page? A new season only starts by itself if it can,
-    and that is needed once a year, so a change on KHU's side must show in the log long before."""
-    global _calendar_checked
-    if _calendar_checked:
-        return
-    _calendar_checked = True
-    key = next(iter(LEAGUES))
-    seen = _lseasons.look({}, scrape_league_calendar(key).get("matches") or [], datetime.now(_seo.EAT).date())
-    held = sum(1 for m in (cache.get("fixtures_results") or {}).get("results") or [] if m.get("league_short") == LEAGUES[key]["short"])
-    if 0 < seen["games"] < held:
-        logger.warning(f"KHU's calendar page of {LEAGUES[key]['short']} lists only {seen['games']} of its {held} games: a new season could start late")
-    elif seen["games"]:
-        logger.info(f"KHU's calendar page of {LEAGUES[key]['short']} lists {seen['games']} games, {seen['played']} played")
-    else:
-        logger.warning("KHU's calendar page shows no games: a new season would not start by itself")
-
-
 def _season_job():
     """Look at KHU's list of seasons and start those whose time has come."""
     fr = cache.get("fixtures_results") or {}
     if not db.should_attempt_scrape(cooldown_seconds=300) or not (fr.get("fixtures") or fr.get("results")):
         return  # KHU's site is not answering, or we do not know yet what is left to play
     try:
-        _check_calendar()
         feed, states = _lseasons.read_feed(), _lseasons.load(db)
     except Exception as e:  # noqa: BLE001 - the app goes on with the seasons it shows
         logger.warning(f"KHU's list of seasons could not be read: {type(e).__name__}: {e}")
@@ -6248,6 +6247,7 @@ def _seo_refresh_answer(updated) -> str:
     """How fresh the page is, in one sentence an answer engine can quote."""
     when = _seo._as_eat(updated)
     base = f"KHU Live reads results and tables from kenyahockeyunion.org every {REFRESH_INTERVAL_MINUTES} minutes"
+    base += f", and every {LIVE_WATCH_MINUTES} minutes while games are on" if LIVE_WATCH_MINUTES > 0 else ""
     return f"{base}; this page was last updated {_seo._nice_when(when)} (Kenya time)." if when else base + "."
 
 

@@ -29,6 +29,8 @@ main.cache["standings"]["premier_league_men"] = {"standings": [{"team": "A", "te
 for k in list(main.LEAGUES):
     if k != "premier_league_men":
         main.cache["standings"].pop(k, None)
+main.polite_delay = lambda: None
+main.scrape_league_calendar = lambda k, season_url="": {"matches": [], "error": "Could not reach KHU"}
 main.scrape_league_results_via_teams = lambda k, t: {"matches": [], "total": 0, "incomplete": True, "teams_failed": 2}
 ok = main.refresh_fixtures_results()
 res = main.cache["fixtures_results"]["results"]
@@ -37,7 +39,7 @@ check("cycle reported as NOT successful", ok is False)
 check("league flagged stale", "premier_league_men" in main.cache["fixtures_results"]["stale_leagues"])
 
 print("2. Complete scrape counts as success")
-main.scrape_league_results_via_teams = lambda k, t: {"matches": [dict(good, match_url="u2")], "total": 1, "incomplete": False}
+main.scrape_league_calendar = lambda k, season_url="": {"matches": [dict(good, match_url="u1"), dict(good, date="08-06-2026 15:00", match_url="u2")] if k == "premier_league_men" else []}
 check("success when fresh data scraped", main.refresh_fixtures_results() is True)
 
 print("3. Agent accounts survive a 'cold start' via AGENTS_SEED")

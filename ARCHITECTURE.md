@@ -35,7 +35,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | File | Responsibility |
 |---|---|
 | `main.py` | FastAPI app, all routes, in-memory cache, scheduler, merge/backfill logic |
-| `scraper.py` | Everything that talks to kenyahockeyunion.org — standings, fixtures/results, team pages |
+| `scraper.py` | Everything that talks to kenyahockeyunion.org — tables, calendar pages, club pages, match pages |
 | `pdf_fixtures.py` | Parses KHU's season-calendar PDF into the same match schema as the live scraper |
 | `database.py` | All persistence (through `dbconn.py`) — cache, PDF fixtures, manual results, agents/sessions, tournaments, shop, archive |
 | `push.py` | Web Push (VAPID) subscriptions, favourites, and sending; `push_events` records alerts already sent |
@@ -61,15 +61,14 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 
 ### Data flow per refresh cycle (every 15 minutes, plus on-demand)
 
-On match days a lighter **live-watch** pass (`refresh_live_watch`, every 2 minutes) repeats steps 2 to 6 for ONLY the teams playing today; every other match is carried over from the last full scrape. It is skipped while a full refresh runs or the circuit breaker is open, never counts as a complete scrape of a league, and never retires manual edits (step 5b).
+While games are on, a **quick look** (`refresh_live_watch`, every 2 minutes) runs steps 2 to 7 with fresh calendar pages for ONLY the leagues that play (`_leagues_on`), one page per league. The other leagues go through the same steps with KHU's games as last read (`_khu_games`), so corrections, hidden games and hand-made results come out the same. A league with a new final score gets its table read again too. A quick look writes to the database only when something changed, leaves the archive to the full refresh and never retires manual edits (step 5b). It is skipped while a full refresh runs or the circuit breaker is open, and after two looks in a row that got nothing it waits for a full refresh that works.
 
 1. **Standings** are scraped first, per league, from each league's
    season-specific URL (e.g. `.../premier-league-men-plm-2026/`). This
    also captures each team's real page URL and logo — both needed by
    later steps.
-2. **Fixtures/results/live** are built by visiting **every team's own
-   page**, filtered to the current season (see §3 for why this replaced
-   a much simpler-looking approach).
+2. **Fixtures/results/live** come from each league's **calendar page**,
+   which lists every game of the season (see §3).
 3. **PDF-sourced fixtures** (if any have been uploaded) are merged in —
    filling gaps the live scrape hasn't caught, never overwriting a live
    match that's already present.
@@ -100,35 +99,33 @@ On match days a lighter **live-watch** pass (`refresh_live_watch`, every 2 minut
    (not just at refresh time), so staleness never depends on when the
    last scheduled refresh happened to run.
 
-## 3. Why fixtures/results come from team pages, not the season calendar
+## 3. Where fixtures and results come from
 
-The obvious approach — fetch `{season_url}/?action=calendar`, since that's
-the URL JoomSport's own "Calendar" tab links to — **does not work**. This
-was verified by directly fetching that exact URL: it returns the
-identical standings-only HTML as the base season URL. The calendar tab's
-content isn't something a plain HTTP GET ever receives; whatever populates
-it client-side isn't present in the server-rendered page at all.
+`{season_url}/?action=calendar&jslimit=0` is the calendar page of a league:
+every game of the season, played or not, on one page. Without `jslimit=0` it
+has only the last 15. When the app was built that page came without any games,
+so the app read the page of every club instead, 73 pages each time. On
+28 December 2026 the eight calendar pages were compared with those 73 pages:
+the same 490 games, and no difference in any field. Reading them takes
+8 requests, and KHU's server makes them afresh for every request, so a result
+is there as soon as KHU has saved it.
 
-What **does** reliably contain full match history, confirmed by direct
-inspection, is each team's own page
-(`kenyahockeyunion.org/joomsport_team/<slug>/`). The catch: by default it
-mixes together every season a team has ever played. The fix is a
-`?sid=<season_id>` query parameter that scopes the page to one season.
-The real season ID for each of KHU's 8 current leagues was obtained
-directly from their own site (visible in standings-widget links) and is
-hardcoded in `scraper.py`'s `LEAGUES` dict.
+The calendar page is **not taken at its word** (`_read_league` in `main.py`).
+If it cannot be read, or lacks a game the app has, a full refresh reads the
+pages of that league's clubs (`scrape_league_results_via_teams`): one request
+per club, independent of the calendar. What those say goes, so a game that KHU
+really removed disappears, and one that only the calendar page lost stays. If
+a club's page fails as well, nothing is removed. A quick look never asks the
+clubs; it keeps the games it has until the next full refresh. When two leagues
+in a row give nothing at all, KHU's site is not answering, and the clubs of the
+others are not tried.
 
-As of December 2026 the calendar page does arrive complete, with
-`&jslimit=0`: every game of the league, on one page (without it only the
-last 15). The refresh still reads the team pages; only
-`league_seasons.py` uses the calendar, to see whether a new season has
-games with dates.
-
-**Tradeoff**: this means one HTTP request per team instead of one per
-league — roughly 70-90 requests per refresh cycle instead of 8. A small
-courtesy delay is added between requests to avoid hammering KHU's server.
-Matches that appear on both participating teams' pages are deduplicated
-by their match URL.
+A club's page holds every season it ever played; `?sid=<season_id>` keeps it
+to one. The season ids are in `scraper.py`'s `LEAGUES`, and
+`league_seasons.py` moves them on when KHU starts a new season. Both kinds of
+page use the same rows and are read by the same function
+(`_parse_match_rows`). Games are recognised by their page on KHU's site
+(`match_url`), so a game that is moved to another day is still the same game.
 
 ### 3b. The season is not the calendar year
 

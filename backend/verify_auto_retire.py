@@ -156,20 +156,18 @@ for _ in range(4):
     d = snapshot(); main.apply_match_corrections(d); run(d)
 check("kept", len(db.load_match_corrections()) == 1)
 
-print("12. Wired into the real refresh: only a full scrape retires, never the live-watch pass")
+print("12. Wired into the real refresh: only a full one retires, never a quick look")
 reset()
 mk = manual("Kisii Falcons", "kisii-falcons", "Bay Club", "bay-club", "2026-11-14 10:00", 2, 1)
 khu_match = m("Kisii Falcons", "kisii-falcons", "Bay Club", "bay-club", "14-11-2026 10:00", 2, 1)
-def fake_scrape(league_key, teams):
-    if league_key == KEY:
-        return {"matches": [dict(khu_match)], "incomplete": False, "teams_failed": 0, "teams_fetched": len(teams)}
-    return {"matches": [], "incomplete": False, "teams_failed": 0, "teams_fetched": 0}
-main.scrape_league_results_via_teams = fake_scrape
+main.scrape_league_calendar = lambda league_key, season_url="": {"matches": [dict(khu_match)] if league_key == KEY else []}
+main.scrape_league_results_via_teams = lambda league_key, teams: {"matches": [], "incomplete": False}
+main.refresh_standings_for, main.polite_delay = lambda league_key, data=None: True, lambda: None
 main.db.save_fixtures_results = lambda *a, **k: None
 main.archive_current_matches = lambda: None
 main.cache["fixtures_results"] = snapshot()
-for _ in range(4): REAL_REFRESH(only_team_names={"kisii falcons", "bay club"})
-check("live-watch passes never delete it", exists(mk))
+looks = [REAL_REFRESH(only_leagues=[KEY]) for _ in range(4)]
+check("quick looks never delete it", looks == [True] * 4 and exists(mk), str(looks))
 REAL_REFRESH()
 check("first full scrape: kept", exists(mk))
 REAL_REFRESH()

@@ -130,8 +130,9 @@ main.cache["fixtures_results"] = {"fixtures": [], "results": [], "live": [MS(0, 
 main.cache["standings"] = {k: {"standings": [{"team": n, "team_url": f"https://kenyahockeyunion.org/joomsport_team/{n.lower()}/"}
                                              for n in ("Strathmore", "Kenyatta")]} for k in list(main.LEAGUES)[:1]}
 scraped = {"m": MS(1, 0)}
-main.scrape_league_results_via_teams = lambda league_key, teams: {"matches": [scraped["m"]], "teams_fetched": len(teams),
-                                                                  "teams_failed": 0, "incomplete": False}
+main.scrape_league_calendar = lambda league_key, season_url="": {"matches": [scraped["m"]]}
+main.refresh_standings_for = lambda league_key, data=None: True
+main.polite_delay = lambda: None
 main.db.save_fixtures_results = lambda *a, **k: None
 main.archive_current_matches = lambda: None
 main.db.load_pdf_fixtures = lambda: []

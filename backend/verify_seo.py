@@ -108,7 +108,7 @@ check("league page: each section opens with the question and a one-sentence answ
 check("league page: quick answers in the page and as FAQPage, asking other things", '<h2>Quick answers</h2>' in t and faq is not None
       and faq["mainEntity"][0]["name"] == "How many teams are in the Premier League Men?"
       and faq["mainEntity"][0]["acceptedAnswer"]["text"].startswith("3 teams this season: Butali Warriors, Kenya Police")
-      and "every 15 minutes" in faq["mainEntity"][1]["acceptedAnswer"]["text"]
+      and "every 15 minutes, and every 2 minutes while games are on; this page was last updated" in faq["mainEntity"][1]["acceptedAnswer"]["text"]
       and faq["mainEntity"][2]["acceptedAnswer"]["text"].startswith("No. KHU Live is an unofficial fan app"))
 check("league page: latest result and next match answered in one sentence",
       "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026, 15:00 at City Park." in t
