@@ -33,7 +33,7 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/stats?league=PLM&season=` | One league in one season (default: this one): `scorers` and `cards` by player, `named` (games and goals KHU's sheets cover), `teams` (`attack`, `defence`, `clean_sheets`, `unbeaten`, `home` and `away`; `complete` is false when too many results are missing and only the table's goals are given; `home` and `away` are empty when any club lacks a game), `games` (totals, `biggest_wins`, `most_goals`). 404 when nothing is on record. Rate-limited |
 | GET | `/api/players/top-scorers?league_short=` | This season's goals leaderboard. Merges admin/agent season stat lines (authoritative) with goals tallied from the scorers of results — no double counting. The app uses `/api/stats` |
 | GET | `/api/news` | What KHU published on its website, newest first: `items` with `kind` (`magazine` or `news`), `title`, `date`, `issue` (0 when KHU gives no number), `text` (the first lines of a news text), `url` (KHU's page), `pdf` and its size in `bytes`, `image` and `cover` (small and large picture on KHU's site; load them through `/api/logo`) |
-| GET | `/api/teams/history?name=&league=` | A club's results season by season, back to the first we hold (also under its earlier names): `total`, `seasons`, and its `titles`, `best_finish` and `records` (biggest win and defeat, most goals, longest unbeaten and winning runs, `on` while a run goes on) |
+| GET | `/api/teams/history?name=&league=` | A club's results season by season, back to the first we hold (also under its earlier names): `total`, `seasons`, and its `titles`, `best_finish` and `records` (biggest win and defeat, most goals, longest unbeaten and winning runs, `on` while a run goes on) and `africa` (its medals at Africa's club cup: `cup`, `titles`, `as`, `second`, `third`; empty without one) |
 | GET | `/api/search/index` | Everything the app's search can find: `clubs` (this season's, with earlier names in `was`; then those of earlier seasons, with the last one in `until`), `players` as `[id, name, club, season, 1 with a photo]`, `cups`. The phone keeps it and searches it itself |
 | GET | `/api/calendar.ics?match=` | A game to come as a calendar file (KHU match page). Times in UTC; a whole day when KHU gives no time. 404 for a game that was played or called off |
 | GET | `/api/on-this-day?day=` | Games played on this day of the year in earlier years, the highest league first: `day` (MM-DD, Kenya time), `total`, up to 12 `games` |
@@ -46,7 +46,10 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/tournaments` | All tournaments with `matches_total` / `matches_played`. Separate from league data |
 | GET | `/api/tournaments/{id}` | One tournament: details, matches grouped by stage (chronological: first game at the top, Final last), computed group tables and `rosters` (real team names per gender/section, used for dropdowns) |
 | GET | `/api/kenya` | Kenya's six national teams and what each plays `next`: the tournament (`out`: are its fixtures out?) and the next `game`, with the score while it is on. At the top level `next` is the soonest of them |
-| GET | `/api/kenya/{team}` | One team (`men`, `women`, `men-u21`, `women-u21`, `men-u18`, `women-u18`): `next`, `events` (every tournament: place, totals, games seen from Kenya's side, squad with goals and caps), `finishes`, and `kinds` (eleven-a-side and Hockey5s apart: record, opponents, scorers) |
+| GET | `/api/kenya/{team}` | One team (`men`, `women`, `men-u21`, `women-u21`, `men-u18`, `women-u18`): `next`, `events` (every tournament: place, totals, games seen from Kenya's side, squad with goals and caps), `finishes`, `kinds` (eleven-a-side and Hockey5s apart: record, opponents, scorers, and `records`: biggest `win`, `defeat`, most `goals` at one tournament), `ranking` (FIH's world ranking, the eleven first: `rank`, `of`, `points`, `place` in Africa, `africa`, and for the senior eleven `games` with the points and places before and after), `road` (the way to the Olympic Games or the Junior World Cup: `steps` with a `state` of open, through, next, out, done or off), `caps` (most caps, seniors only; `legend`: a player FIH's count has not got) and `prizes` |
+| GET | `/api/kenya/game/{number}` | One of Kenya's games in full, by its number at FIH (`fih` in the lists of games): `home`, `away`, `score`, `so`, `live`, `ranking` (what it did to the points and the place) and `sheet`: `events` (goals and cards; `how` for a penalty corner, a stroke, an own goal), `kicks` (the shoot-out), `lineups` (`home`/`away`: `players` with `start` or the minute they came `on`, `coach`) and `officials`; `sheet` is null while FIH's page has not been read. 404 for any other number |
+| GET | `/api/kenya/umpires` | Kenya's umpires and officials at international tournaments, those on FIH's list first (`panel` at the top: the day of that list; on a person: which panel). For each: `caps` (internationals: games between two senior eleven-a-side teams), `umpired` (all games), `video`, `judge`, `officer`, `since`, and `events` (tournament, place, days and what they `did` there) |
+| GET | `/api/kenya/clubs` | Kenyan clubs at the Africa Cup for Club Champions, `women` and `men`: `medals` (by club: `gold`, `silver`, `bronze`, `titles`, names it had `before`) and `editions` (newest first; `clubs` with `pos` and a `note`). A club with a page here has its `url`, `badge` and `league`. `sources` has where it comes from |
 | POST | `/api/votes` | "Who will win?" Body: `{game, answer, voter}`: the game's KHU page or the id of a tournament's game; `home`, `draw` or `away`; 32 hex digits the phone made up. Returns the votes so far. 409 when voting is closed, 422 for a draw in a knockout game. The votes come with `/api/match`, `/api/tournaments/{id}/match/{match_id}` and the next game of `/api/kenya/{team}` as `votes`: `{game, open, home, draw, away, knockout?}` |
 | GET | `/api/playoffs/nlm` | National League playoff bracket of 2026; 404 once a zone shows a later season |
 | GET | `/api/logo?url=` | Proxies a KHU-hosted team logo image (works around suspected hotlink protection) |
@@ -307,10 +310,21 @@ of countries in the app with Kenya in it. Every minute while a game is on, every
 every three hours from 45 days before until three days after; then never again.
 
 * It looks for the men's and the women's competition by name and dates, adds and moves their games (`match_id` = `tms-<number at FIH>`, `entered_by` = `tms-feed`), shows live scores, and saves results, goal scorers, cards, Kenya's squads and final place. A score or game a person entered stays; a score filled into such a game is marked `tms-feed (score)`.
-* `GET /api/admin/tms-feed/status`, `POST /api/admin/tms-feed/run` (6/min): what it found and when it last looked; look now.
+* The page of each finished game, and of Kenya's from an hour before the start, is kept in full (`tms_games.py`): `GET /api/tournaments/{id}/match/{match_id}` then has `sheet` with `kicks`, `lineups` and `officials`.
+* Once a day the newest competitions there are looked through (`tms_new.py`); one with Kenya among its teams that the app does not have is added as a tournament and linked. Which are done is kept in `tms_competitions`.
+* `GET /api/admin/tms-feed/status`, `POST /api/admin/tms-feed/run` (6/min): what it found and when it last looked, `new` (the look for new tournaments) and `past_games` (how many of the past games' pages have been read); look now.
 * `POST /api/admin/tms-feed/link` `{tournament_id, men, women}`: name the competitions by their number at FIH (0: look for it again).
 * `GET /api/tournaments/{id}` has `scorers_from: "fih"` for such a tournament, and `kenya`: Kenya's own pages for it.
 * Off: `TMS_FEED_ENABLED=0`.
+
+## FIH's world rankings
+
+`backend/rankings.py` reads the six data files behind the ranking pages of `https://www.fih.hockey` that have Kenya in them, one every ten
+minutes at most and each every six hours. `past_data/ranking.json` is what they said on 28 December 2026 and shows until the first look;
+after that the last one read is kept in `fih_rankings`. A file without Kenya, or that looks different, changes nothing.
+
+* `GET /api/admin/rankings/status`, `POST /api/admin/rankings/run` (3 in 5 minutes): when each was read and what went wrong; read all six now.
+* Off: `RANKINGS_ENABLED=0`.
 
 ## Match highlight videos (tournaments)
 
@@ -345,7 +359,7 @@ every three hours from 45 days before until three days after; then never again.
 | GET | `/api/seo/leagues`, `/api/seo/leagues/{league-slug}` | Served on the site as `/leagues/…`; league slug = league key with `-` (e.g. `premier-league-men`) |
 | GET | `/api/seo/teams`, `/api/seo/teams/{team-slug}` | Served as `/teams/…`; team slug from the team's name |
 | GET | `/api/seo/seasons`, `/api/seo/seasons/{label}` | Served as `/seasons/…` |
-| GET | `/api/seo/kenya`, `/api/seo/kenya/{team}` | Served as `/kenya/…`: Kenya's national teams |
+| GET | `/api/seo/kenya`, `/api/seo/kenya/{team}` | Served as `/kenya/…`: Kenya's national teams; `umpires` and `clubs` in place of a team: Kenyan umpires abroad, Kenyan clubs in Africa |
 | GET | `/api/seo/news`, `/api/seo/news/{slug}` | Served as `/news/…`: weekly round-ups (published only) |
 | GET | `/api/seo/sitemap.xml` | Served as `/sitemap.xml`; every page above plus the static pages |
 

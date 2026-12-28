@@ -53,7 +53,14 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `tournament_ingest.py` | Safe rules for filling tournament scores from pasted text or a feed (never overwrites a person's score, never invents teams) |
 | `fih_feed.py` / `match_centre.py` / `yt_highlights.py` | Automatic FIH scores and live state, scorers/cards, YouTube highlights for FIH-covered tournaments (see §9) |
 | `kenya.py` | Kenya's national teams (pure): the past from `past_data/kenya.json` plus the app's own tournaments; records, opponents, scorers, finishes, what comes next, and their games for the alerts |
+| `rankings.py` | FIH's world rankings for Kenya's teams, from the data files behind its ranking pages; the last one read is kept in `fih_rankings` |
+| `kenya_road.py` | The rules for reaching the next Olympic Games and Junior World Cup (pure), each with its source at FIH. When FIH changes a rule or a day, change `ROADS` there and nothing else |
+| `officials.py` | Kenya's umpires and officials: what `past_data/officials.json` says and, from then on, one person's page at FIH every three hours; kept in `tms_people`. FIH's list of active umpires is a PDF, so the panels in the file are changed by hand |
+| `africa_clubs.py` | Kenyan clubs at Africa's club cup (pure), from `past_data/africa_clubs.json`: medals by club under today's name, every edition, and a club's own medals for its page |
 | `tms_feed.py` | Kenya's tournaments, read from FIH's match system (tms.fih.ch): fixtures, live and final scores, scorers, cards, squads, final place |
+| `tms_pages.py` | Reads the pages of FIH's match system (a page in, plain values out). When FIH changes how a page looks, this is the only file to change |
+| `tms_games.py` | One game in full from its page there: scorers, cards, shoot-out, line-ups, umpires; kept in `tms_games` under FIH's number of the game. Past games are read once each, one a minute until all 185 are here, or at once when a fan opens one |
+| `tms_new.py` | Once a day: competitions at FIH with Kenya in them that the app does not have yet are added as tournaments; which competition is which tournament is kept in `tms_competitions` |
 | `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |
 | `home_videos.py` | Highlight videos that rotate on the home screen (Kenyan games only) |
@@ -291,7 +298,9 @@ scheduler, each only on the tournament's dates:
 African championships are not in that feed. For every tournament of countries with Kenya in it `tms_feed.run_once` (called
 every 60 s by `_kenya_job`, which then sends the alerts to whoever follows Kenya) reads FIH's match system instead and
 writes the same tables: games (`entered_by = tms-feed`), `fih_feed.LIVE`, `tournament_match_details` (`source = tms`), and what only
-Kenya's pages need in `tms_tournaments`.
+Kenya's pages need in `tms_tournaments` and `tms_games`. The same job reads one page a minute for the look for new tournaments
+(`tms_new.look`) and for past games that are not here yet (`tms_games.fill`), and every three hours one umpire's page
+(`officials.look`).
 
 All three go through the same rules as manual entry
 (`backend/tournament_ingest.py`): only existing games are scored, a score a

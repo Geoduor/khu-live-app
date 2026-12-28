@@ -60,9 +60,15 @@ import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
 import fan_votes
+import africa_clubs
 import kenya as _kenya
 import sheet_feed
+import officials
+import rankings
 import tms_feed
+import tms_games
+import tms_new
+import tms_pages
 import yt_highlights
 import league_seasons as _lseasons
 import match_centre
@@ -4908,6 +4914,7 @@ def admin_delete_tournament(tournament_id: str, x_admin_token: str = Header(defa
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     if not db.delete_tournament(tournament_id):
         raise HTTPException(status_code=404, detail="Tournament not found.")
+    tms_feed.forget(db, tournament_id)
     return {"message": "Tournament and its matches deleted."}
 
 
@@ -4986,13 +4993,14 @@ def _khu_page_of(name: str, side: str) -> str:
 def _kenya_extra(tid: str) -> dict:
     """What FIH's match system says about Kenya's teams at one tournament, with the names the players go by here."""
     senior = not _kenya.age((db.get_tournament(tid) or {}).get("name") or "")
-    return {side: {**x, "squad": _kenya.dress(x.get("squad") or [], side, senior, _khu_page_of)} for side, x in tms_feed.extra(db, tid).items()}
+    return {side: {**x, "squad": _kenya.dress(x.get("squad") or [], side, senior, _khu_page_of), "prizes": [{**p, "name": _kenya.known_as(p["name"], side)} for p in x.get("prizes") or []]}
+            for side, x in tms_feed.extra(db, tid).items()}
 
 
 def _kenya_events() -> list:
     """Every event of Kenya's teams, newest first."""
     every = [t for t in _seo_tournaments() if _kenya.national(*t)]
-    return _kenya.events(every, _seo_today().isoformat(), _kenya_extra, fih_feed.live_for)
+    return _kenya.events(every, _seo_today().isoformat(), _kenya_extra, fih_feed.live_for, lambda tid, mid: tms_feed.number(db, tid, mid))
 
 
 def _player_page(khu: str):
@@ -5007,16 +5015,45 @@ def kenya_teams():
     return _kenya.front(_kenya_events(), _seo_today().isoformat())
 
 
+@app.get("/api/kenya/umpires")
+def kenya_umpires():
+    """Kenya's umpires and officials at international tournaments: internationals, and every tournament they worked at."""
+    return officials.page(db)
+
+
+@app.get("/api/kenya/clubs")
+def kenya_clubs():
+    """Kenyan clubs at Africa's club cup: medals by club, and every edition."""
+    return africa_clubs.page(_seo_today().isoformat(), _club_link)
+
+
+def _club_link(club: str, side: str) -> dict:
+    """{url, badge, league} for opening a club's page here; {} for a club that has none."""
+    url, short = _pdata.page(club), "PLW" if side == "women" else "PLM"
+    return {"url": url, "badge": _badge_of(club, short), "league": short} if url else {}
+
+
 @app.get("/api/kenya/{team}")
 def kenya_team(team: str):
-    """One national team: next game, every tournament with its games and squad, finishes, opponents and scorers."""
+    """One national team: next game, world ranking, the road to the next big tournaments, every tournament with its games and
+    squad, finishes, opponents, scorers, caps, records and prizes."""
     if team not in _kenya.TEAMS:
         raise HTTPException(status_code=404, detail="Team not found.")
-    page = _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page)
+    page = _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page, rankings.current(db))
     game = (page["next"] or {}).get("game")
     if game:
         page["next"]["game"] = {**game, **_cup_ballot(game["id"])}
     return page
+
+
+@app.get("/api/kenya/game/{number}")
+def kenya_game(number: int):
+    """One of Kenya's games in full: scorers, cards, the shoot-out, line-ups and umpires. number: the one it has at FIH, `fih` in the
+    lists of games. The page of a past game nobody has opened yet is read from FIH now (tms_games.py)."""
+    found = _kenya.find_game(_kenya_events(), number)
+    if not found:
+        raise HTTPException(status_code=404, detail="Game not found.")
+    return _kenya.game_page(*found, tms_games.sheet(db, number, found[1]), _player_page, rankings.current(db))
 
 
 @app.get("/api/admin/tms-feed/status")
@@ -5024,16 +5061,39 @@ def tms_feed_status(x_admin_token: str = Header(default="")):
     """Admin: which of Kenya's tournaments FIH's match system fills in, when it was last read, and what went wrong."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    return tms_feed.STATUS
+    return _tms_status()
+
+
+def _tms_status() -> dict:
+    return {**tms_feed.STATUS, "past_games": {**tms_games.STATUS, "all": len(_kenya.past_games())}, "new": tms_new.STATUS, "officials": officials.STATUS}
+
+
+@app.get("/api/admin/rankings/status")
+def rankings_status(x_admin_token: str = Header(default="")):
+    """Admin: when each of FIH's world rankings was last read, and what went wrong."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {**rankings.STATUS, "shown": {k: {x: r[x] for x in ("updated", "rank", "of")} for k, r in rankings.current(db).items()}}
+
+
+@app.post("/api/admin/rankings/run")
+def rankings_run(request: Request, x_admin_token: str = Header(default="")):
+    """Admin: read all six rankings right now."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "rankrun", 3, 300)
+    return rankings.run_once(db, force=True)
 
 
 @app.post("/api/admin/tms-feed/run")
 def tms_feed_run(request: Request, x_admin_token: str = Header(default="")):
-    """Admin: look at FIH's match system right now."""
+    """Admin: look at FIH's match system right now. The look for new tournaments starts within a minute and takes some fifteen."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     _rate_limit(request, "tmsrun", 6, 60)
-    return tms_feed.run_once(db, force=True)
+    tms_feed.run_once(db, force=True)
+    tms_new.look_now()
+    return _tms_status()
 
 
 class TmsLinkInput(BaseModel):
@@ -5155,11 +5215,26 @@ def yt_highlights_run(request: Request, x_admin_token: str = Header(default=""))
 
 @app.get("/api/tournaments/{tournament_id}/match/{match_id}")
 def tournament_match_centre(tournament_id: str, match_id: str):
-    """Public: one game's match centre — goal scorers with minutes, cards, strokes, score by half."""
+    """Public: one game's match centre — goal scorers with minutes, cards, strokes, score by half; line-ups and umpires of a game
+    that FIH's match system fills in."""
     m = next((x for x in db.load_tournament_matches(tournament_id) if x["match_id"] == match_id), None)
     if not m:
         raise HTTPException(status_code=404, detail="Game not found.")
-    return {"match_id": match_id, "details": db.load_match_detail(match_id), **_cup_ballot(match_id)}
+    return {"match_id": match_id, "details": db.load_match_detail(match_id), **_cup_sheet(tournament_id, m), **_cup_ballot(match_id)}
+
+
+def _cup_sheet(tid: str, m: dict) -> dict:
+    """{sheet: {kicks, lineups, officials}} of a tournament's game, the teams in our order; {} when it has none."""
+    number = tms_feed.number(db, tid, m["match_id"])
+    sheet = tms_games.load(db, number) if number else {}
+    if not sheet:
+        return {}
+    if sheet["home"] != m["home_team"]:
+        sheet = tms_pages.turned(sheet)
+    event = next((e for e in _kenya_events() if any(g.get("fih") == number for g in e["games"])), None)
+    if event:
+        sheet = _kenya.named(sheet, event, _player_page)
+    return {"sheet": {k: sheet[k] for k in ("kicks", "lineups", "officials")}}
 
 
 @app.get("/api/admin/match-centre/status")
@@ -5690,7 +5765,7 @@ def team_history(request: Request, name: str = "", league: str = ""):
 
 
 def _club_records(name: str, gender: str, seasons: list) -> dict:
-    """{titles, best_finish, records} of a club (club_records.py). seasons: those of team_history."""
+    """{titles, best_finish, records} of a club (club_records.py), and its medals in Africa. seasons: those of team_history."""
     mine = lambda club, of: (not gender or not of or gender == of) and (club.strip().lower() == name.lower() or _th_same_team(name, club))
     places, listed = [], collections.Counter()  # its row in every table we have, and how many games those say it played
     for season, short, league, tier, of, rows, final in _saved_tables():
@@ -5701,7 +5776,7 @@ def _club_records(name: str, gender: str, seasons: list) -> dict:
                     places.append((season, league, tier, i))
     held = {s["season"]: s["played"] for s in seasons}
     games = [{**g, "season": s["season"], "opponent_logo_url": _badge_of(g["opponent"], g["league_short"])} for s in seasons for g in s["matches"]]
-    return {"titles": _crec.titles([*_titles_now(), *_all_seasons()], mine), "best_finish": _crec.best_finish(places),
+    return {"titles": _crec.titles([*_titles_now(), *_all_seasons()], mine), "best_finish": _crec.best_finish(places), "africa": africa_clubs.of_club(mine),
             "records": _crec.records(games, {s for s, n in listed.items() if n and held.get(s, 0) >= n},
                                      {g["season"] for g in games if g["season"] == _year_of(g["league_short"])})}
 
@@ -5953,18 +6028,23 @@ _kenya_before = {}  # Kenya's games as they were a minute ago
 
 def _kenya_job():
     """Every minute: Kenya's tournaments from FIH's match system, then the alerts for those who follow Kenya: starting soon,
-    live, goals and full time. With no game of Kenya around, the second part costs nothing."""
+    live, goals and full time. With no game of Kenya around, the second part costs nothing. Last, one page of the daily look for new
+    tournaments, the page of one past game, until all of them have been read once, and every three hours that of an umpire."""
     try:
         tms_feed.run_once(db)
         now = _kenya.alert_data(_kenya_events())
         found = matchday_push.detect_score_events(_kenya_before.get("games"), now) + matchday_push.detect_kickoff_events(now)
         _kenya_before["games"] = now
         matchday_push.send_events(found, lambda m: [_kenya.KENYA])
+        tms_new.look(db)
+        tms_games.fill(db, _kenya.past_games())
+        officials.look(db, tms_games.KENYANS)
     except Exception as e:  # noqa: BLE001: a failed look or alert must never stop the scheduler
         logger.error(f"Kenya's games skipped ({type(e).__name__}: {str(e)[:120]})")
 
 
 scheduler.add_job(_kenya_job, "interval", seconds=60, id="kenya", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: rankings.run_once(db), "interval", minutes=10, id="rankings", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: match_centre.run_once(db, live_ids=set(fih_feed.LIVE)), "interval", seconds=30, id="match_centre", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
@@ -6518,7 +6598,17 @@ def seo_tournament(tournament_id: str):
 @app.get("/api/seo/kenya")
 def seo_kenya_index():
     every, today = _kenya_events(), _seo_today()
-    return _seo_html(_seo.page(**_seok.index_page([_kenya.team_page(t, every, today.isoformat(), _player_page) for t in _kenya.TEAMS], today)))
+    return _seo_html(_seo.page(**_seok.index_page([_kenya.team_page(t, every, today.isoformat(), _player_page, rankings.current(db)) for t in _kenya.TEAMS], today)))
+
+
+@app.get("/api/seo/kenya/umpires")
+def seo_kenya_umpires():
+    return _seo_html(_seo.page(**_seok.umpires_page(officials.page(db))))
+
+
+@app.get("/api/seo/kenya/clubs")
+def seo_kenya_clubs():
+    return _seo_html(_seo.page(**_seok.clubs_page(africa_clubs.page(_seo_today().isoformat()), {t["name"]: s for s, t in _seo_teams().items()})))
 
 
 @app.get("/api/seo/kenya/{team}")
@@ -6526,7 +6616,7 @@ def seo_kenya_team(team: str):
     if team not in _kenya.TEAMS:
         return _seo_not_found("Team")
     others = [(t, _seok.TITLE[t]) for t in _kenya.TEAMS if t != team]
-    return _seo_html(_seo.page(**_seok.team_page(_kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page), others)))
+    return _seo_html(_seo.page(**_seok.team_page(_kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page, rankings.current(db)), others)))
 
 
 @app.get("/api/seo/results")
@@ -6637,7 +6727,7 @@ def _seo_sitemap_urls() -> list:
     kenya_days = {}  # the last day each of Kenya's teams played
     for ev in _kenya_events():
         kenya_days.setdefault(ev["team"], newest(*(g["date"] for g in ev["games"] if g.get("for") is not None and g["date"] <= today)))
-    kenya_urls = [(f"/kenya/{t}", "weekly", "0.8", kenya_days.get(t)) for t in _kenya.TEAMS]
+    kenya_urls = [(f"/kenya/{t}", "weekly", "0.8", kenya_days.get(t)) for t in _kenya.TEAMS] + [("/kenya/umpires", "monthly", "0.6", None), ("/kenya/clubs", "monthly", "0.6", None)]
 
     any_result = newest(*(d for _, d in played))
     urls = [("/", "hourly", "1.0", any_result),

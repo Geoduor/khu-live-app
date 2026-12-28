@@ -8,7 +8,7 @@ const MODES = [["cups", "Tournaments"], ["kenya", "Kenya"], ["seasons", "Champio
 const CLOSED = { tid: null, cat: null, view: null };
 
 /** The Cups tab: tournaments, Kenya's national teams, and the league champions of every season. */
-export default function CupsTab({ place, onPlace, onOpenSeason, onOpenPlayer }) {
+export default function CupsTab({ place, onPlace, onOpenSeason, onOpenPlayer, onOpenTeam }) {
   // Where we are is owned by App (so it can be kept in the address); fall back to local state if used alone.
   const [own, setOwn] = useState({ mode: "cups", ...CLOSED });
   const cur = place || own;
@@ -22,7 +22,7 @@ export default function CupsTab({ place, onPlace, onOpenSeason, onOpenPlayer }) 
         {MODES.map(([m, label]) => <button key={m} className={mode === m ? "active" : ""} aria-pressed={mode === m} onClick={() => set({ mode: m, ...CLOSED })}>{label}</button>)}
       </div>
       {mode === "kenya" ? (
-        <KenyaView place={cur} onPlace={(p) => set({ ...CLOSED, mode: "kenya", ...p })} onOpenPlayer={onOpenPlayer} onOpenTournament={openTournament} />
+        <KenyaView place={cur} onPlace={(p) => set({ ...CLOSED, mode: "kenya", ...p })} onOpenPlayer={onOpenPlayer} onOpenTeam={onOpenTeam} onOpenTournament={openTournament} />
       ) : mode === "cups" ? (
         <TournamentsView
           selectedId={cur.tid}

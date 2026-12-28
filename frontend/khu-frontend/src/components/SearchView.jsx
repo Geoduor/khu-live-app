@@ -20,6 +20,8 @@ const PAGES = [
   ["stats", "Top scorers and stats", "top scorers stats goals cards clean sheets"],
   ["moves", "Transfers", "transfers moves new players"],
   ["champions", "League champions", "champions winners titles history"],
+  ["umpires", "Kenyan umpires abroad", "umpires referees officials judges fih kabaso mulwa majimbo barasa"],
+  ["africa", "Kenyan clubs in Africa", "africa cup for club champions medals continental lakers blazers telkom"],
   ["news", "News and magazine from KHU", "news magazine hockey jamii khu"],
   ["following", "Following and alerts", "following alerts notifications favourites"],
   ["bracket", "National League play-offs", "national league play offs playoffs bracket"],

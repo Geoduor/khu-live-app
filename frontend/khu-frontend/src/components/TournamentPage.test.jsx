@@ -35,13 +35,13 @@ const SATURDAY = {
     { group: "Women Pool A", rows: [row("Legends", 1), row("Sheywe", 2)] },
   ],
 };
-let sheetDetails = null;
+let sheetDetails = null, lineupSheet = null;
 let detail = { tournament: GESOKO, matches: [], group_tables: [], totals: { matches: 0, played: 0 }, live_count: 0 };
 vi.mock("../api", () => ({
   getTournaments: () => Promise.resolve({ tournaments: [{ ...GESOKO, matches_total: 0, matches_played: 0 }] }),
   peekTournaments: () => null,
   getTournament: () => Promise.resolve(detail),
-  getTournamentMatch: () => Promise.resolve({ details: sheetDetails }),
+  getTournamentMatch: () => Promise.resolve({ details: sheetDetails, ...(lineupSheet ? { sheet: lineupSheet } : {}) }),
 }));
 import TournamentsView, { shootout, stageLabel, orderDivisions, buildPools, teamDivisions, confirmedTeams } from "./TournamentsView";
 import { daysBetween, startsLabel, weekdayRange } from "../utils/days";
@@ -233,6 +233,8 @@ describe("tournament page", () => {
     detail = { ...SATURDAY, scorers_from: "fih", top_scorers: [{ player: "Constant Wakhura", team: "UOE", division: "Men", goals: 3 }],
       kenya: [{ team: "men-u21", id: "jac.men", name: "Kenya under-21 men" }, { team: "women-u21", id: 1771, name: "Kenya under-21 women" }] };
     sheetDetails = { source: "tms", periods: [], events: [{ kind: "goal", team: "home", player: "Constant Wakhura", time: "40'", how: "penalty corner" }, { kind: "yellow", team: "away", player: "B Two", time: "50'" }] };
+    lineupSheet = { kicks: [], officials: [{ role: "Umpire", name: "Peter Kabaso", country: "Kenya" }],
+      lineups: { home: { players: [{ no: 9, name: "Constant Wakhura", start: true }, { no: 12, name: "A Sub", on: "31" }] }, away: { players: [{ no: 3, name: "B Two", start: true }] } } };
     const open = vi.fn();
     render(<TournamentsView selectedId="gesoko" onSelect={() => {}} onOpenKenya={open} />);
     fireEvent.click(await screen.findByRole("button", { name: "Kenya under-21 men: results and squads" }));
@@ -247,7 +249,12 @@ describe("tournament page", () => {
     expect(await screen.findByText("penalty corner")).toBeInTheDocument();
     expect(screen.getByText("Yellow card")).toBeInTheDocument();
     expect(screen.getByText("Match data: FIH match centre")).toBeInTheDocument();
-    sheetDetails = null;
+    const lineups = screen.getByRole("region", { name: "Line-ups" });
+    expect(within(lineups).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["9Constant WakhuraGoal ", "12A Sub31'"]);
+    fireEvent.click(within(lineups).getByRole("button", { name: "BMF" }));
+    expect(within(lineups).getByText("B Two")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Umpires" })).toHaveTextContent("Peter Kabaso");
+    sheetDetails = lineupSheet = null;
   });
   it("has no Scorers tab when the sheet names no scorers", async () => {
     vi.setSystemTime(new Date(2026, 11, 19, 20, 0));

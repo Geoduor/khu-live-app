@@ -8,6 +8,7 @@ import { isKenya, flagFor } from "../utils/flags";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import FanVote from "./FanVote";
+import { Lineups, Officials, Shootout } from "./GameDetail";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 import { daysBetween, parseDate, startsLabel, todayKey, weekdayRange } from "../utils/days";
 
@@ -371,9 +372,10 @@ function EvIcon({ kind }) {
 function MatchSheet({ tid, m, fih, onClose, onWatch }) {
   const [det, setDet] = useState(undefined);
   const [votes, setVotes] = useState(null);
+  const [sheet, setSheet] = useState(null); // line-ups and umpires
   useEffect(() => {
     let alive = true;
-    const load = () => getTournamentMatch(tid, m.match_id).then((r) => { if (alive) { setDet(r.details || null); setVotes(r.votes || null); } }).catch(() => alive && setDet((d) => (d === undefined ? null : d)));
+    const load = () => getTournamentMatch(tid, m.match_id).then((r) => { if (alive) { setDet(r.details || null); setVotes(r.votes || null); setSheet(r.sheet || null); } }).catch(() => alive && setDet((d) => (d === undefined ? null : d)));
     load();
     const iv = setInterval(() => { if (document.visibilityState === "visible") load(); }, 20000);
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -426,6 +428,13 @@ function MatchSheet({ tid, m, fih, onClose, onWatch }) {
                   ))}
                 </ol>
               )}
+          </div>
+        )}
+        {sheet && (
+          <div className="ms-more">
+            <Shootout kicks={sheet.kicks} />
+            <Lineups lineups={sheet.lineups} home={m.home_team} away={m.away_team} events={events} over={done} />
+            <Officials rows={sheet.officials} />
           </div>
         )}
         <div className="ms-foot">

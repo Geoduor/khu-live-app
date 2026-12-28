@@ -66,6 +66,21 @@ check("scorers since 2013, two goals or more", top[0]["name"] == "Constant Wakhu
 sq = next(e for e in men["events"] if e["id"] == 1815)["squad"]
 check("caps in the senior eleven, not in Hockey5s", next(p for p in sq if p["name"] == "Moses Muigai")["caps"] == 15 and all("caps" not in p for e in men["events"] if e.get("five") for p in e.get("squad", [])))
 
+R = men["kinds"][0]["records"]
+check("the biggest win and defeat, the most goals at one tournament", ((R["win"]["for"], R["win"]["against"], R["win"]["opp"], R["win"]["event"]["name"]), (R["defeat"]["for"], R["defeat"]["against"], R["defeat"]["event"]["name"]), (R["goals"]["name"], R["goals"]["goals"]))
+      == ((9, 0, "Afghanistan", "Olympic Games 1956"), (0, 8, "Olympic Games 1988"), ("Constant Wakhura", 4)), R)
+W = k.team_page("women", E, "2026-12-28")
+check("a walkover is no record, and Hockey5s has its own", W["kinds"][0]["records"]["win"]["for"] == 22 and W["kinds"][1]["records"]["defeat"]["against"] == 2, W["kinds"][1]["records"])
+check("records of nothing", k.records([]) == {"win": None, "defeat": None, "goals": None} and k.records([{"id": 1, "name": "x", "start": "2020-01-01", "games": [{"date": "2020-01-01", "opp": "y", "for": 1, "against": 1}]}])["win"] is None)
+check("most caps, the seniors only", [(c["name"], c["caps"]) for c in W["caps"][:2]] == [("Teresa Nekesa Juma", 87), ("Caroline Guchu", 66)] and len(men["caps"]) == 10 and k.team_page("men-u21", E, "2026-12-28")["caps"] == [])
+check("caps grow with a new tournament", k.most_caps("men", [{"id": "n", "squad": [{"name": "Constant Wakhura", "caps": 46, "khu": "constant"}, {"name": "New Boy", "caps": 1}]}])[0] == {"name": "Constant Wakhura", "caps": 46, "khu": "constant"}
+      and k.most_caps("men", [{"id": "n", "five": True, "squad": [{"name": "Constant Wakhura", "caps": 99}]}])[0]["caps"] == 40)
+check("the player of long ago is named beside the list, not in it", men["legend"]["games"] == 167 and "Avtar Singh Sohal" not in [c["name"] for c in men["caps"]] and W["legend"] is None and k.team_page("men-u21", E, "2026-12-28")["legend"] is None)
+check("prizes: everyone who won one is in that squad", all(p["name"] in {q["name"] for q in e["squad"]} for e in E for p in e.get("prizes", [])) and [(p["name"], p["what"], p["event"]["name"]) for p in men["prizes"]]
+      == [("Samuel Silong", ["Goalkeeper of the tournament"], "Africa Cup of Nations 2025"), ("Constant Wakhura", ["Top scorer"], "World League Round 1, 2016")])
+check("two prizes of one player at one tournament are one row", [p["what"] for p in k.team_page("men-u18", E, "2026-12-28")["prizes"]] == [["Player of the tournament", "Top scorer"]] and all("prizes" not in e for e in men["events"]))
+check("a page at FIH belongs to one game, and no walkover has one", (lambda n: len(n) == len(set(n)) == 185)([g["fih"] for e in E for g in e["games"] if g.get("fih")]) and not [g for e in E for g in e["games"] if g.get("fih") and g.get("forfeit")])
+
 print("── the app's tournaments ──")
 jac = {"id": "junior-africa-cup-2027", "name": "Junior Africa Cup 2027", "start_date": "2027-01-22", "end_date": "2027-01-30", "venue": "Dashmesh Hockey Stadium, Sikh Union Club, Nairobi"}
 g = lambda i, stage, h, a, d, hs=None, as_=None, **x: {"match_id": i, "tournament_id": jac["id"], "stage": stage, "group_name": x.pop("group", ""), "home_team": h, "away_team": a, "date": d, "venue": "", "home_score": hs, "away_score": as_, "home_so": None, "away_so": None, **x}
@@ -126,6 +141,7 @@ check("a page for every team, each with its own title", all(p[0] == 200 for p in
 check("titles and descriptions fit a search result", all(len(re.search("<title>(.*?)</title>", p[1])[1]) <= 72 and len(re.search('name="description" content="(.*?)"', p[1])[1]) <= 175 for p in [*pages.values(), (200, home)]))
 m = pages["men"][1]
 check("the men: fourth in 1971, the shoot-out of 2014, a walkover said as such", all(x in m for x in ("4th</b> in 1971", "Kenya won 4–2 on a shoot-out", "World Cup 1971", "Best: 4th at the World Cup in 1971")) and "a walkover: not played" in m)
+check("records, caps and prizes", all(x in m for x in ("Biggest win:</b>", "against Afghanistan, Olympic Games 1956", "Most caps", "Avtar Singh Sohal played 167 games for Kenya from 1957 to 1972", "<b>Samuel Silong:</b> Goalkeeper of the tournament")) and "Teresa Nekesa Juma" in pages["women"][1])
 check("squads and scorers of the seniors", all(x in m for x in ("Kennedy Munialo (captain)", "Samuel Silong (goalkeeper)", "Constant Wakhura")) and "Flavia Mutiva" in pages["women"][1])
 kids = {p["name"] for e in E if e["team"].endswith("u18") for p in e.get("squad") or []}
 check("no under-18 player is named in the page of the under-18s", not [n for n in kids for t in ("men-u18", "women-u18") if n in pages[t][1]] and not [n for n in kids if n in home])

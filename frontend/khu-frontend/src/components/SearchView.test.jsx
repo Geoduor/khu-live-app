@@ -37,6 +37,8 @@ describe("SearchView", () => {
     expect(group("National teams")).toEqual(["Kenya under-21 menGames, squads and records", "Kenya under-21 womenGames, squads and records"]);
     type("top scorers");
     expect(group("In the app")).toEqual(["Top scorers and stats"]);
+    type("umpires");
+    expect(group("In the app")).toEqual(["Kenyan umpires abroad"]);
     type("shop");
     expect(screen.getByText(/Nothing found for “shop”/)).toBeInTheDocument(); // no store is open
   });
