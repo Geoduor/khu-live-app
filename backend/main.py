@@ -5447,7 +5447,10 @@ def _check_calendar():
     _calendar_checked = True
     key = next(iter(LEAGUES))
     seen = _lseasons.look({}, scrape_league_calendar(key).get("matches") or [], datetime.now(_seo.EAT).date())
-    if seen["games"]:
+    held = sum(1 for m in (cache.get("fixtures_results") or {}).get("results") or [] if m.get("league_short") == LEAGUES[key]["short"])
+    if 0 < seen["games"] < held:
+        logger.warning(f"KHU's calendar page of {LEAGUES[key]['short']} lists only {seen['games']} of its {held} games: a new season could start late")
+    elif seen["games"]:
         logger.info(f"KHU's calendar page of {LEAGUES[key]['short']} lists {seen['games']} games, {seen['played']} played")
     else:
         logger.warning("KHU's calendar page shows no games: a new season would not start by itself")
