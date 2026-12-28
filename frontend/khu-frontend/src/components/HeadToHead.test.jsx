@@ -35,7 +35,7 @@ describe("HeadToHead", () => {
     expect(screen.getByText("4")).toBeTruthy();
     expect(screen.getByText("Draw")).toBeTruthy();
     expect(screen.getByText(/Before this match · 6 meetings/)).toBeTruthy();
-    expect(screen.getByText("5 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("5 Dec 2026, Premier Men")).toBeTruthy();
     expect(calls.at(-1)).toEqual(["Butali Warriors", "Wazalendo", "PLM", "2026-12-13"]);
   });
   it("shows a few with a button for the rest", async () => {
@@ -43,7 +43,7 @@ describe("HeadToHead", () => {
     render(<HeadToHead a="Butali Warriors" b="Wazalendo" league="PLM" limit={2} onOpenVersus={open} />);
     fireEvent.click(await screen.findByText("See all 6 meetings"));
     expect(open).toHaveBeenCalledWith({ a: "Butali Warriors", b: "Wazalendo", league: "PLM" });
-    expect(screen.queryByText("11 May 2023")).toBeNull();
+    expect(screen.queryByText(/11 May 2023/)).toBeNull();
   });
   it("says so when the teams never met", async () => {
     render(<HeadToHead a="Butali Warriors" b="Nobody" />);
@@ -55,16 +55,18 @@ describe("TeamHistory", () => {
   it("shows the record over all seasons, the newest season open", async () => {
     render(<TeamHistory teamName="Wazalendo" league="PLM" />);
     expect(await screen.findByText(/All seasons · 2023–2026/)).toBeTruthy();
-    expect(screen.getByText("at Sailors")).toBeTruthy();
-    expect(screen.queryByText("vs Kenya Police")).toBeNull();
+    expect(screen.getByText("Sailors").closest("button")).toHaveTextContent(/6 Dec 2026, away/);
+    expect(screen.getByText("Butali Warriors").closest("button")).toHaveTextContent(/13 Dec 2026, home/);
+    expect(screen.getByText("2026").closest("button")).toHaveTextContent("2026Premier MenWon 1, drew 1, lost 0"); // the league once, not on every game
+    expect(screen.queryByText("Kenya Police")).toBeNull();
   });
   it("opens an older season, and a game opens every meeting with that team", async () => {
     const open = vi.fn();
     render(<TeamHistory teamName="Wazalendo" league="PLM" onOpenVersus={open} />);
     fireEvent.click(await screen.findByText("2023"));
-    expect(screen.getByText("vs Kenya Police")).toBeTruthy();
-    expect(screen.queryByText("at Sailors")).toBeNull();
-    fireEvent.click(screen.getByText("vs Kenya Police"));
+    expect(screen.getByText("Kenya Police")).toBeTruthy();
+    expect(screen.queryByText("Sailors")).toBeNull();
+    fireEvent.click(screen.getByText("Kenya Police"));
     expect(open).toHaveBeenCalledWith({ a: "Wazalendo", b: "Kenya Police", league: "PLM" });
   });
 });

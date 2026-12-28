@@ -123,6 +123,8 @@ check("a genuine report marks it paid with the M-Pesa receipt once Safaricom con
 c.post("/api/shop/mpesa/callback/cb-secret-xyz", json=cb("ws_CO_0001", code=1032))
 check("a repeated or contradicting callback cannot undo a payment", st(o["order_id"]).json()["status"] == "paid")
 check("no personal details in the customer's view", "phone" not in got and "address" not in got and "customer_name" not in got)
+check("the buyer sees a picture of each product and how to reach the store", {i["product_id"]: i["image"] for i in got["items"]} == {p1: iid, p2: ""}
+      and got["store_id"] == sid and got["store_whatsapp"] == "254712345678", str(got)[:300])
 check("order can only be seen with the right phone", st(o["order_id"], "0799999999").status_code == 404 and st("KHU-NOPE12").status_code == 404)
 
 print("6. Payment fails or never happens")

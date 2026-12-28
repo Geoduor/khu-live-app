@@ -12,7 +12,6 @@ h1{font-size:26px;line-height:1.2;margin:14px 0 8px}
 .card.current{border-color:var(--red);box-shadow:0 0 0 3px rgba(187,0,0,.12)}
 .card.ok{border-color:var(--green)}
 .card h2{font-size:17px;margin:0 0 10px;display:flex;align-items:center;gap:10px}
-.dot{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--red);color:#fff;font-size:13px;font-weight:800}
 ol{margin:8px 0 0;padding-left:22px}li{margin:6px 0}
 .kbd{display:inline-block}
 .btn{display:block;width:100%;text-align:center;text-decoration:none;border:0;border-radius:12px;background:var(--red);color:#fff;font:700 16px/1 inherit;padding:15px 16px;margin:8px 0;cursor:pointer}

@@ -6,6 +6,7 @@ import { KENYA } from "../utils/kenya";
 import { FollowContext } from "../utils/navContext";
 import Flag from "./Flag";
 import FollowStar from "./FollowStar";
+import { pillLabel } from "./LeaguePills";
 import { PlayerAvatar } from "./PlayerProfile";
 import TeamLogo from "./TeamLogo";
 
@@ -103,7 +104,7 @@ export default function FollowingView({ teams, onAddTeams, onSearch, onOpenTeam,
         action={<button type="button" className="find-clear" onClick={onSearch}>Find a player</button>}
         rows={rows("players", (id, p) => ({ name: p.name, sub: p.team, icon: <PlayerAvatar id={id} name={p.name} hasPhoto={p.photo} size={28} />, onOpen: () => onOpenPlayer(id) }))} />
       <List title="Matches" empty="Open a match that is still to come and tap Alert me."
-        rows={rows("matches", (url, m) => ({ name: `${m.home} v ${m.away}`, sub: [friendlyDate(m.date), m.league].filter(Boolean).join(" · "), onOpen: () => onOpenMatch(url) }))} />
+        rows={rows("matches", (url, m) => ({ name: `${m.home} v ${m.away}`, sub: [friendlyDate(m.date).replace(" · ", ", "), pillLabel("", m.league)].filter(Boolean).join(", "), onOpen: () => onOpenMatch(url) }))} />
     </div>
   );
 }

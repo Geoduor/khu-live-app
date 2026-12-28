@@ -494,6 +494,17 @@ def _order_public(r) -> dict:
             "failure_reason": r["failure_reason"] or "", "mpesa_receipt": r["mpesa_receipt"] or "", "created_at": r["created_at"]}
 
 
+def _order_for_customer(conn, r) -> dict:
+    """What the buyer sees: the order, a picture of each product, and how to reach the store (also once it is hidden)."""
+    d = _order_public(r)
+    s = conn.execute("SELECT whatsapp, delivery_note FROM shop_stores WHERE store_id = ?", (r["store_id"],)).fetchone()
+    d.update({"store_id": r["store_id"], "store_whatsapp": (s["whatsapp"] or "") if s else "", "delivery_note": (s["delivery_note"] or "") if s else ""})
+    for i in d["items"]:
+        pic = conn.execute("SELECT image_id FROM shop_images WHERE product_id = ? ORDER BY position LIMIT 1", (i["product_id"],)).fetchone()
+        i["image"] = pic["image_id"] if pic else ""
+    return d
+
+
 def get_order_for_customer(order_id: str, phone: str):
     import mpesa
     p = mpesa.normalize_phone(phone)
@@ -504,7 +515,7 @@ def get_order_for_customer(order_id: str, phone: str):
         r = conn.execute("SELECT * FROM shop_orders WHERE order_id = ?", (order_id[:12].upper(),)).fetchone()
         if not r or not p or r["phone"] != p:
             return None, None
-        return _order_public(r), r["checkout_request_id"] if r["status"] == "pending_payment" else None
+        return _order_for_customer(conn, r), r["checkout_request_id"] if r["status"] == "pending_payment" else None
     finally:
         conn.close()
 

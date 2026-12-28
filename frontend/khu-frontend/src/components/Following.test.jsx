@@ -33,7 +33,7 @@ describe("the page behind the bell", () => {
     expect(await screen.findByText("Premier League Women")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Kisumu Queens")); fireEvent.click(screen.getByText("Festus Onyango")); fireEvent.click(screen.getByText("A v B"));
     expect([openTeam.mock.calls, openPlayer.mock.calls, openMatch.mock.calls]).toEqual([[["Kisumu Queens", "Kisumu Queens", "PLW"]], [["a1"]], [[M]]]);
-    expect(region("Matches").getByRole("listitem")).toHaveTextContent("Fri 16 Jan 2099 · 14:00 · SLM");
+    expect(region("Matches").getByRole("listitem")).toHaveTextContent("Fri 16 Jan 2099, 14:00, Super Men");
     fireEvent.click(screen.getByRole("button", { name: "Stop following Festus Onyango" }));
     expect(last.players).toEqual({});
     fireEvent.click(screen.getByRole("button", { name: "Follow Festus Onyango" })); // still on the page
@@ -105,6 +105,15 @@ describe("a match to come: alerts, calendar, directions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Alert me" }));
     await waitFor(() => expect(follow.open).toHaveBeenCalled());
   });
+  it("has one main button, and none once the match is followed", () => {
+    const { container, unmount } = show();
+    const main = () => [...container.querySelectorAll(".ma-main:not(.on):not(.ma-later)")].map((x) => x.textContent);
+    expect(main()).toEqual(["Alert me"]);
+    unmount();
+    follow.matches = { [M]: {} };
+    const again = show().container;
+    expect(again.querySelectorAll(".ma-main:not(.on):not(.ma-later)")).toHaveLength(0);
+  });
   it("a second tap stops it and asks for nothing", () => {
     follow.matches = { [M]: {} };
     show();
@@ -123,7 +132,7 @@ describe("a match to come: alerts, calendar, directions", () => {
   });
   it("a ground we are not sure of is a search on the map; without a ground or a date there is no button", () => {
     const { container, unmount } = show({ ...match, calendar: undefined, ground: { ...match.ground, sure: false } });
-    expect([...container.querySelectorAll(".ma > *")].map((x) => x.textContent)).toEqual(["Alert me", "Find on map"]);
+    expect([...container.querySelectorAll(".ma button, .ma a")].map((x) => x.textContent)).toEqual(["Alert me", "Find on map"]);
     unmount();
     follow = null;
     expect(show({ ...match, calendar: undefined, ground: null }).container.innerHTML).toBe("");

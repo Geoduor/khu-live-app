@@ -4,7 +4,8 @@ import FanVote from "./FanVote";
 import HeadToHead from "./HeadToHead";
 import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
-import { statusLine } from "./MatchRows";
+import { roundOf, statusLine } from "./MatchRows";
+import { daysBetween, inDays, todayKey } from "../utils/days";
 import { isoDay, friendlyDate, kickoff, parseKhuDate } from "../utils/khuDate";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
@@ -22,6 +23,14 @@ function stateOf(m, now = new Date()) {
   if (m.home_score != null) return "Full time";
   const day = parseKhuDate(m.date);
   return day && day < new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? "No score yet" : "Upcoming";
+}
+
+/** The same for the reader: a game in the next two months says when, "In 18 days", "Tomorrow", "Saturday". */
+function stateWords(m) {
+  const state = stateOf(m), day = isoDay(m.date);
+  if (state !== "Upcoming" || !day || daysBetween(todayKey(), day) > 60) return state;
+  const when = inDays(day);
+  return when[0].toUpperCase() + when.slice(1);
 }
 
 /** Which answer to "Who will win?" was right: "home", "draw" or "away"; "" before full time. */
@@ -116,10 +125,10 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             <div className="mh-kicker">
               <span className="mh-league">{data.league || data.league_short || "Match"}</span>
               <span className={`mh-state ${data.is_live ? "mh-state-live" : ""}`}>
-                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />Live</> : stateOf(data)}
+                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />Live</> : stateWords(data)}
               </span>
             </div>
-            {data.matchday && <div className="mh-matchday">{data.matchday}</div>}
+            {roundOf(data) && <div className="mh-matchday">{roundOf(data)}</div>}
             {data.score_note && <div className="mh-matchday">{data.score_note}</div>}
             {data.status_info && <div className="mh-matchday">{[statusLine(data), data.status_info.reason, data.status_info.note].filter(Boolean).join(" ")}</div>}
             <div className="mh-board">
@@ -137,7 +146,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             </div>
             {(data.date || data.venue) && (
               <div className="mh-meta">
-                {data.date && <span><CalIcon />{friendlyDate(data.date)}</span>}
+                {data.date && <span><CalIcon />{data.home_score == null ? friendlyDate(data.date).split(" · ")[0] : friendlyDate(data.date)}</span>}
                 {data.venue && <span><PinIcon />{data.venue}</span>}
               </div>
             )}
@@ -148,7 +157,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
 
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">
-              <div className="md-events-title">Match events</div>
+              <div className="md-events-title">Goals and cards</div>
               {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} onOpenPlayer={onOpenPlayer} />)}
               {data.scorers?.length < data.home_score + data.away_score && <p className="md-events-note">{data.scorers.length || "None"} of the {data.home_score + data.away_score} goals {data.scorers.length === 1 ? "is" : "are"} named{data.scorers_from === "khu" ? " on KHU's match sheet" : ""}.</p>}
             </div>

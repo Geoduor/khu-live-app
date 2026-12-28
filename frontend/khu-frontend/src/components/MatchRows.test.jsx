@@ -48,14 +48,14 @@ describe("MatchRows", () => {
 
   it("a postponed match says so in plain words, with no score", () => {
     const { container } = render(<MatchRows matches={[fx({ home_score: 2, away_score: 1, status_info: { status: "postponed", reason: "Waterlogged pitch" } })]} />);
-    expect(screen.getByText("PPD")).toBeTruthy();
+    expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.getByText(/Postponed — new date to be announced\. Reason: Waterlogged pitch/)).toBeTruthy();
     expect(container.querySelector(".mr-s")).toBeNull();
   });
 
   it("a stopped match shows the score when play stopped", () => {
     render(<MatchRows matches={[fx({ status_info: { status: "suspended", minute: 41, home_score: 1, away_score: 1 } })]} />);
-    expect(screen.getByText("STOP")).toBeTruthy();
+    expect(screen.getByText("Stopped")).toBeTruthy();
     expect(screen.getByText(/Play stopped at 41' with the score 1–1/)).toBeTruthy();
   });
 
@@ -66,6 +66,12 @@ describe("MatchRows", () => {
     const names = container.querySelectorAll(".mr-goals");
     expect([...names].map((n) => n.textContent)).toEqual(["James Otieno 12', 45' · Festus Onyango 30'", "Moses Ademba"]);
     expect([...names].map((n) => n.previousSibling.querySelector(".mr-n").textContent)).toEqual(["Butali Warriors", "Kenya Police"]);
+  });
+
+  it("names the league over its games and never shows KHU's code, not even when the name is missing", () => {
+    const { container } = render(<MatchRows matches={[fx({}), fx({ home_team: "Lakers", league: "", league_short: "SLW" }), fx({ home_team: "Bay Club", league: "", league_short: "NLM-SZ" })]} />);
+    expect([...container.querySelectorAll(".mr-lgh")].map((x) => x.textContent).sort()).toEqual(["National · Southern", "Premier League Men", "Super Women"]);
+    expect(container.textContent).not.toMatch(/PLM|SLW|NLM/);
   });
 
   it("marks followed teams", () => {

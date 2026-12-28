@@ -174,7 +174,9 @@ part = c.get("/api/seasons/2026").json()["data"]["leagues"]
 check("the admin can start one that waits; the old table says it is not final", r.status_code == 200 and main.LEAGUES["super_league_men"]["year"] == "2027" and part[0]["short"] == "SLM" and part[0]["final"] is False and "as it stood on" in part[0]["about"], part)
 
 print("6. What belongs to 2026 only")
-check("the 2026 play-off bracket is there", c.get("/api/playoffs/nlm").status_code == 200)
+po = c.get("/api/playoffs/nlm")
+check("the 2026 play-off bracket is there, in plain words", po.status_code == 200 and po.json()["quarter_finals"][0]["home"]["seed_label"] == "1st, Eastern Zone"
+      and po.json()["final"]["away"]["name"] == "Winner of semi-final 2" and "NLM-" not in str(po.json()["quarter_finals"]), po.text[:200])
 ls.show("national_league_men_ez", {**ls.BASE["national_league_men_ez"], "year": "2027"}, main.LEAGUES_BY_SHORT["NLM-EZ"])
 check("and gone when a zone goes on", c.get("/api/playoffs/nlm").status_code == 404)
 check("the team rules checked for 2026 are not used for 2027", sc.is_excluded_from_league("Kenyatta University", "super_league_women") and not sc.is_excluded_from_league("Kenyatta University", "super_league_women", "2027"))

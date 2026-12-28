@@ -7,6 +7,8 @@ import { HomeNews } from "./KhuNews";
 import HomeKenya from "./HomeKenya";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
+import { cardLabel } from "./LeaguePills";
+import { STATUS_SHORT } from "./MatchRows";
 import { parseKhuDate } from "../utils/khuDate";
 import { FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
@@ -108,9 +110,9 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   const hw = scored && m.home_score > m.away_score;
   const aw = scored && m.away_score > m.home_score;
   const when = mode === "live" ? "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
-    : info && info.status !== "awarded" ? info.status.toUpperCase()
-      : mode === "fixtures" ? `${d ? DAYS[d.getDay()] : ""}${d && hasTime(d) ? ` ${hhmm(d)}` : ""}`
-        : `${d ? DAYS[d.getDay()] : ""} · FT`;
+    : info && info.status !== "awarded" ? STATUS_SHORT[info.status] || info.status
+      : mode === "fixtures" ? [dayLabel(d), d && hasTime(d) && hhmm(d)].filter(Boolean).join(", ")
+        : d ? DAYS[d.getDay()] : "";
   const row = (name, logo, score, won, lost) => (
     <span className={`hm-mrow ${won ? "hm-won" : ""} ${lost ? "hm-lost" : ""}`}>
       <TeamLogo src={logo} name={name} className="hm-crest-sm" />
@@ -123,11 +125,12 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
       href={versus ? buildHash({ tab: "home", overlay: versus }) : matchLink(m.match_url)} onOpen={() => (versus ? openVersus(versus) : onOpenMatch && onOpenMatch(m.match_url))}
       aria-label={m.match_url || versus ? `${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}` : undefined}>
       <span className="hm-mtop">
-        <span className="hm-badge">{m.league_short}</span>
-        <span className={`hm-mwhen ${mode === "fixtures" ? "hm-mwhen-fix" : ""} ${mode === "live" ? "hm-mwhen-live" : ""}`}>{when}</span>
+        <span className="hm-mleague">{cardLabel(m.league, m.league_short)}</span>
+        {mode !== "fixtures" && <span className={`hm-mwhen ${mode === "live" ? "hm-mwhen-live" : ""}`}>{when}</span>}
       </span>
       {row(m.home_team, m.home_logo_url, m.home_score, hw, aw)}
       {row(m.away_team, m.away_logo_url, m.away_score, aw, hw)}
+      {mode === "fixtures" && <span className="hm-mwhen hm-mwhen-fix">{when}</span>}
     </AppLink>
   );
 }
@@ -349,15 +352,10 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
               const top = leaders[l.key];
               return (
                 <AppLink key={l.key} className="hm-league" href={`/leagues/${l.key.replace(/_/g, "-")}`} onOpen={() => onSelectLeague(l.key)}>
-                  <span className="hm-badge">{l.short}</span>
+                  {top ? <TeamLogo src={top.team_logo_url} name={top.team} className="hm-crest-lg" /> : <span className="hm-crest-lg" />}
                   <span className="hm-league-txt">
                     <span className="hm-league-name">{l.name.replace("National League Men — ", "National League · ").replace(/ Zone$/, "")}</span>
-                    {top && (
-                      <span className="hm-leader">
-                        <TeamLogo src={top.team_logo_url} name={top.team} className="hm-crest-xs" />
-                        <span className="hm-leader-name">{top.team}</span>
-                      </span>
-                    )}
+                    {top && <span className="hm-leader-name">{top.team}</span>}
                   </span>
                   {top && <span className="hm-pts">{top.points}<small>pts</small></span>}
                 </AppLink>
@@ -365,8 +363,8 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
             })}
             {allLeagues && nationals.length > 0 && (
               <button className="hm-league" onClick={onOpenBracket}>
-                <span className="hm-badge hm-badge-gold"><TrophyIcon size={13} /></span>
-                <span className="hm-league-txt"><span className="hm-league-name">National League playoff bracket</span></span>
+                <span className="hm-crest-lg hm-cup" aria-hidden="true"><TrophyIcon size={20} /></span>
+                <span className="hm-league-txt"><span className="hm-league-name">National League play-offs</span></span>
               </button>
             )}
             {leagues.length > LEAGUE_SHORTLIST && (

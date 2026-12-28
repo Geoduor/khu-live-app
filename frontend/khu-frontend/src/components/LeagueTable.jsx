@@ -35,9 +35,9 @@ export function ZoneKey({ zones }) {
 
 /**
  * The league table. One line per team (no wrapping names): Short shows P, GD
- * and points; Full adds W, D, L; Form shows the last five results. The leader's
- * position is red, followed teams are tinted with a star, a team that moved
- * shows an arrow and fresh points flash. Tap a team for its page. zones: see ZoneKey.
+ * and points; Full adds W, D, L; Form shows the last five results. Colour is
+ * kept for what matters: the places that lead somewhere (zones), a team you
+ * follow (tinted, with a star), and a team that just moved or got points. Tap a team for its page. zones: see ZoneKey.
  */
 export default function LeagueTable({ data, view = "short", leagueShort = "", onOpenTeam, isFavorite, zones = [] }) {
   const rows = useDiffedStandings(data);
@@ -95,7 +95,7 @@ export default function LeagueTable({ data, view = "short", leagueShort = "", on
                 {t.is_placeholder && <span className="lt-yet">Yet to play</span>}
               </td>
               {cols.map((c) => {
-                if (c === "gd") return <td key={c} className={`lt-gd ${gd > 0 ? "pos" : gd < 0 ? "neg" : ""}`}>{gdText}</td>;
+                if (c === "gd") return <td key={c} className="lt-gd">{gdText}</td>;
                 if (c === "points") {
                   return (
                     <td key={c} className="lt-points">

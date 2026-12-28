@@ -54,7 +54,7 @@ describe("Stats", () => {
     expect(within(clubs).getByText("Butali Warriors").closest(".st-row")).toHaveTextContent("573.2 a game");
     expect(within(clubs).queryByRole("button", { name: "Away" })).toBeNull(); // nothing to show there
     fireEvent.click(within(clubs).getByRole("button", { name: "Home" }));
-    expect(within(clubs).getByRole("listitem")).toHaveTextContent("Sikh Union Nairobi22points, 7W 1D 1L");
+    expect(within(clubs).getByRole("listitem")).toHaveTextContent("Sikh Union Nairobi7 won, 1 drawn, 1 lost22points");
     fireEvent.click(within(clubs).getByRole("button", { name: "Unbeaten" }));
     const list = screen.getByRole("region", { name: "Clubs" });
     expect(within(list).getAllByRole("listitem").map((l) => l.textContent)).toEqual([expect.stringContaining("Western Jaguars12still going"), expect.stringContaining("Kenya Police7in a row")]);

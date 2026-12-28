@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { getTournaments, getTournament } from "../api";
 import Flag from "./Flag";
+import { roundOf } from "./MatchRows";
+import { stageLabel } from "./TournamentsView";
 import { flagFor } from "../utils/flags";
+import { friendlyDate, isoDay, kickoff, parseKhuDate } from "../utils/khuDate";
 
 /**
  * ScoreTicker — a small floating card (like fih.hockey's) that rotates through games,
  * with a Live / Results / Next toggle. Covers the leagues AND any tournament that is on
  * now (e.g. the Hockey5s World Cup). Tap a game to open it; tap the side tab to tuck it away.
+ * The tab is red only while a game is live. onlyLive: on Fixtures and Results the page itself has the rest, so
+ * there it shows for a live game alone.
  */
 const MODES = [
   { id: "live", label: "Live" },
@@ -19,24 +24,11 @@ const todayKey = () => {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
 };
-const parseWhen = (s) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(s || "");
-  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
-};
-function whenLabel(s) {
-  const d = parseWhen(s);
-  if (!d) return s || "";
-  const k = (s || "").slice(0, 10);
-  const t = (s || "").length >= 16 ? s.slice(11, 16) : "";
-  if (k === todayKey()) return t ? `Today ${t}` : "Today";
-  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + (t ? ` ${t}` : "");
+/** "Sun 6 Dec", "Today"; with the time for a game to come. KHU writes its dates another way than the tournaments do. */
+function whenLabel(s, withTime) {
+  const day = isoDay(s) === todayKey() ? "Today" : friendlyDate(s).split(" · ")[0];
+  return [day, withTime && kickoff(s)].filter(Boolean).join(", ");
 }
-const short = (name) => {
-  const n = (name || "").trim();
-  const codes = { kenya: "KEN", nigeria: "NGR", "south africa": "RSA", iran: "IRI", switzerland: "SUI", bangladesh: "BAN", chile: "CHI",
-    uruguay: "URU", poland: "POL", austria: "AUT", egypt: "EGY", india: "IND", brazil: "BRA", kazakhstan: "KAZ", ukraine: "UKR", china: "CHN" };
-  return codes[n.toLowerCase()] || n;
-};
 function tournamentStatus(t) {
   const today = todayKey();
   const end = t.end_date || t.start_date;
@@ -54,7 +46,7 @@ function readCollapsed() {
   return typeof window !== "undefined" && window.matchMedia ? !window.matchMedia("(min-width: 900px)").matches : true;
 }
 
-export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOpenTournament, hidden }) {
+export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOpenTournament, hidden, onlyLive = false }) {
   const [tours, setTours] = useState([]); // [{t, matches}]
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mode, setMode] = useState(null);
@@ -87,7 +79,7 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
       matches.forEach((m) => {
         const cat = m.stage.includes(SEP) ? m.stage.split(SEP)[0] : "";
         const stage = m.stage.includes(SEP) ? m.stage.split(SEP).slice(1).join(SEP) : m.stage;
-        const base = { key: `t:${m.match_id}`, comp: `${t.name.replace(/^FIH\s+/i, "").replace(/\s+20\d\d$/, "")}${cat ? ` · ${cat}` : ""}`, sub: stage,
+        const base = { key: `t:${m.match_id}`, comp: `${t.name.replace(/^FIH\s+/i, "").replace(/\s+20\d\d$/, "")}${cat ? ` · ${cat}` : ""}`, sub: stageLabel(stage),
           home: m.home_team, away: m.away_team, date: m.date, open: () => onOpenTournament(t.id, cat.toLowerCase() || null) };
         if (m.home_score != null && m.away_score != null) out.results.push({ ...base, hs: m.home_score, as: m.away_score });
         else if (m.live) out.live.push({ ...base, hs: m.live.home_score, as: m.live.away_score });
@@ -96,15 +88,15 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
     });
     // leagues
     const L = (m) => ({ key: `l:${m.match_url || `${m.home_team}-${m.away_team}-${m.date}`}`, comp: m.league || m.league_short || "League",
-      sub: m.matchday || "", home: m.home_team, away: m.away_team, date: m.date, open: m.match_url ? () => onOpenMatch(m.match_url) : null });
+      sub: roundOf(m), home: m.home_team, away: m.away_team, date: m.date, open: m.match_url ? () => onOpenMatch(m.match_url) : null });
     ((live && live.live) || []).forEach((m) => { if (!m.status_info) out.live.push({ ...L(m), hs: m.home_score, as: m.away_score }); });
     ((results && results.results) || []).forEach((m) => { if (m.home_score != null && !m.status_info) out.results.push({ ...L(m), hs: m.home_score, as: m.away_score }); });
     ((fixtures && fixtures.fixtures) || []).forEach((m) => { if (!m.status_info) out.next.push(L(m)); });
     // newest results first, soonest fixtures first; keep it short
-    const t = (x) => (parseWhen(x.date) || new Date(0)).getTime();
+    const t = (x) => (parseKhuDate(x.date) || new Date(0)).getTime();
     out.results.sort((a, b) => t(b) - t(a));
     const now = Date.now() - 3 * 3600 * 1000;
-    out.next = out.next.filter((x) => !parseWhen(x.date) || t(x) >= now).sort((a, b) => (t(a) || 9e15) - (t(b) || 9e15));
+    out.next = out.next.filter((x) => !parseKhuDate(x.date) || t(x) >= now).sort((a, b) => (t(a) || 9e15) - (t(b) || 9e15));
     return { live: out.live.slice(0, 12), results: out.results.slice(0, 12), next: out.next.slice(0, 12) };
   }, [tours, live, results, fixtures, onOpenMatch, onOpenTournament]);
 
@@ -130,11 +122,11 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
     });
   };
 
-  if (hidden || total === 0) return null;
   const liveOn = items.live.length > 0;
+  if (hidden || total === 0 || (onlyLive && !liveOn)) return null;
 
   return (
-    <aside className={`tk ${collapsed ? "tk-closed" : ""}`} aria-label="Scores ticker"
+    <aside className={`tk ${collapsed ? "tk-closed" : ""} ${liveOn ? "tk-on" : ""}`} aria-label="Scores ticker"
       onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
       <button type="button" className="tk-tab" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? "Show scores" : "Hide scores"}>
         {liveOn && <i className="tk-dot" aria-hidden="true" />}
@@ -154,15 +146,16 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
           {it && (
             <button type="button" className={`tk-game ${it.open ? "" : "tk-noopen"}`} onClick={() => it.open && it.open()} aria-label={`${it.home} ${it.hs ?? ""} ${it.away} ${it.as ?? ""} — ${it.comp}`} key={it.key}>
               <span className="tk-comp">{it.comp}</span>
-              <span className="tk-row">
-                <span className="tk-team">{flagFor(it.home) && <Flag name={it.home} size="xs" />}{short(it.home)}</span>
-                <span className={`tk-score ${cur === "live" ? "tk-score-live" : ""}`}>
-                  {it.hs != null && it.as != null ? `${it.hs} – ${it.as}` : "vs"}
+              {/* One line for each team, so that a long name can be read. */}
+              {[[it.home, it.hs], [it.away, it.as]].map(([name, goals], n) => (
+                <span key={n} className="tk-line">
+                  {flagFor(name) && <Flag name={name} size="xs" />}
+                  <span className="tk-name">{name}</span>
+                  {goals != null && <b className={cur === "live" ? "on" : ""}>{goals}</b>}
                 </span>
-                <span className="tk-team tk-away">{short(it.away)}{flagFor(it.away) && <Flag name={it.away} size="xs" />}</span>
-              </span>
+              ))}
               <span className="tk-foot">
-                <span>{cur === "live" ? "LIVE" : cur === "results" ? `FT · ${whenLabel(it.date)}` : whenLabel(it.date) || "Time TBC"}</span>
+                <span>{cur === "live" ? "LIVE" : whenLabel(it.date, cur === "next") || "Time not known yet"}</span>
                 {it.sub && <span className="tk-sub">{it.sub}</span>}
               </span>
             </button>

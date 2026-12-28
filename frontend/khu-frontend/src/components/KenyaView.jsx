@@ -58,9 +58,13 @@ function Top({ data, last, onOpenTournament, onEvent }) {
         )}
       </header>
       <div className="ma ke-ma">
-        <AlertButton kind="nations" id={KENYA} info={KENYA} />
-        {n?.tid && <button type="button" onClick={() => onOpenTournament(n.tid, data.team.split("-")[0])}><TrophyIcon size={20} />Tournament</button>}
-        <GroundLink ground={n?.ground} />
+        <AlertButton kind="nations" id={KENYA} info={KENYA} main={Boolean(n)} />
+        {(n?.tid || n?.ground) && (
+          <div className="ma-more">
+            {n.tid && <button type="button" onClick={() => onOpenTournament(n.tid, data.team.split("-")[0])}><TrophyIcon size={20} />Tournament</button>}
+            <GroundLink ground={n.ground} />
+          </div>
+        )}
       </div>
       {g?.votes && <div className="ke-vote"><FanVote votes={g.votes} home={g.away ? g.opp : KENYA} away={g.away ? KENYA : g.opp} /></div>}
     </>

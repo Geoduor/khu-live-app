@@ -1092,6 +1092,7 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
     result = {
         "team_name": canonical_name or "",
         "league_short": league_short,
+        "league": (LEAGUES_BY_SHORT.get(league_short) or {}).get("name", ""),
         "logo_url": (standings_entry or {}).get("team_logo_url", ""),
         "position": (standings_entry or {}).get("position"),
         "form": (standings_entry or {}).get("form", []),
@@ -2970,9 +2971,8 @@ def get_nlm_playoff_bracket():
 
     What this endpoint does NOT yet have: real playoff MATCH results
     (scores). KHU's site doesn't expose a confirmed scraped source for
-    these cross-zone playoff fixtures yet — every playoff round below
-    shows "TBD"/no score until we locate and build a scraper for that
-    specific data once the playoffs actually begin.
+    these cross-zone playoff fixtures yet, so no score is shown and the
+    app says so once the dates have passed (PlayoffBracket.jsx).
     """
     if any(lg["year"] != "2026" for key, lg in LEAGUES.items() if key.startswith("national_league_men")):
         raise HTTPException(status_code=404, detail="KHU has not published the playoffs of this season yet.")
@@ -2989,48 +2989,34 @@ def get_nlm_playoff_bracket():
     wz1, wz2 = top_two("national_league_men_wz")
     sz1, sz2 = top_two("national_league_men_sz")
 
-    def seed(team):
-        if not team:
-            return {"name": "TBD", "team_url": "", "logo_url": "", "seed_label": ""}
-        return {
-            "name": team.get("team", "TBD"),
-            "team_url": team.get("team_url", ""),
-            "logo_url": team.get("team_logo_url", ""),
-        }
+    def seed(team, place):  # place: "1st, Eastern Zone"
+        return {"name": (team or {}).get("team") or "To be decided", "team_url": (team or {}).get("team_url", ""),
+                "logo_url": (team or {}).get("team_logo_url", ""), "seed_label": place}
+
+    def after(which, game):  # "Winner of quarter-final 1"
+        return {"name": f"{which} of {game}", "team_url": "", "logo_url": "", "seed_label": ""}
 
     bracket = {
         "quarter_finals": [
             {"id": "QF1", "venue": "Impala Club", "status": "TBA", "date": "2026-11-27 15:00", "match_no": "365",
-             "home": {**seed(ez1), "seed_label": "NLM-EZ #1"},
-             "away": {**seed(cz2), "seed_label": "NLM-CZ #2"}},
+             "home": seed(ez1, "1st, Eastern Zone"), "away": seed(cz2, "2nd, Central Zone")},
             {"id": "QF2", "venue": "UoN Grounds", "status": "TBA", "date": "2026-11-27 15:00", "match_no": "366",
-             "home": {**seed(ez2), "seed_label": "NLM-EZ #2"},
-             "away": {**seed(cz1), "seed_label": "NLM-CZ #1"}},
+             "home": seed(ez2, "2nd, Eastern Zone"), "away": seed(cz1, "1st, Central Zone")},
             {"id": "QF3", "venue": "Jamhuri HS", "status": "TBA", "date": "2026-11-27 15:00", "match_no": "367",
-             "home": {**seed(wz1), "seed_label": "NLM-WZ #1"},
-             "away": {**seed(sz2), "seed_label": "NLM-SZ #2"}},
+             "home": seed(wz1, "1st, Western Zone"), "away": seed(sz2, "2nd, Southern Zone")},
             {"id": "QF4", "venue": "Mathare Depot", "status": "TBA", "date": "2026-11-27 15:00", "match_no": "368",
-             "home": {**seed(wz2), "seed_label": "NLM-WZ #2"},
-             "away": {**seed(sz1), "seed_label": "NLM-SZ #1"}},
+             "home": seed(wz2, "2nd, Western Zone"), "away": seed(sz1, "1st, Southern Zone")},
         ],
         "semi_finals": [
             {"id": "SF1", "venue": "Impala Club", "status": "TBA", "date": "2026-11-28 13:00", "match_no": "369",
-             "home": {"name": "Winner QF1", "team_url": "", "logo_url": "", "seed_label": ""},
-             "away": {"name": "Winner QF2", "team_url": "", "logo_url": "", "seed_label": ""}},
+             "home": after("Winner", "quarter-final 1"), "away": after("Winner", "quarter-final 2")},
             {"id": "SF2", "venue": "Impala Club", "status": "TBA", "date": "2026-11-28 15:00", "match_no": "370",
-             "home": {"name": "Winner QF3", "team_url": "", "logo_url": "", "seed_label": ""},
-             "away": {"name": "Winner QF4", "team_url": "", "logo_url": "", "seed_label": ""}},
+             "home": after("Winner", "quarter-final 3"), "away": after("Winner", "quarter-final 4")},
         ],
-        "third_place": {
-            "id": "3RD", "venue": "Impala Club", "status": "TBA", "date": "2026-11-29 09:00", "match_no": "371",
-            "home": {"name": "Loser SF1", "team_url": "", "logo_url": "", "seed_label": ""},
-            "away": {"name": "Loser SF2", "team_url": "", "logo_url": "", "seed_label": ""},
-        },
-        "final": {
-            "id": "FINAL", "venue": "Impala Club", "status": "TBA", "date": "2026-11-29 11:00", "match_no": "372",
-            "home": {"name": "Winner SF1", "team_url": "", "logo_url": "", "seed_label": ""},
-            "away": {"name": "Winner SF2", "team_url": "", "logo_url": "", "seed_label": ""},
-        },
+        "third_place": {"id": "3RD", "venue": "Impala Club", "status": "TBA", "date": "2026-11-29 09:00", "match_no": "371",
+                        "home": after("Loser", "semi-final 1"), "away": after("Loser", "semi-final 2")},
+        "final": {"id": "FINAL", "venue": "Impala Club", "status": "TBA", "date": "2026-11-29 11:00", "match_no": "372",
+                  "home": after("Winner", "semi-final 1"), "away": after("Winner", "semi-final 2")},
         "seeding_source": "Live NLM zone standings (kenyahockeyunion.org)",
         "match_results_note": "Playoff match scores are not yet available from a confirmed scraped source — will populate automatically once KHU publishes cross-zone playoff fixtures.",
         "scraped_at": datetime.now().isoformat(),
@@ -4835,7 +4821,7 @@ class TournamentMatchInput(BaseModel):
 
 def _tournament_summary(t: dict, matches: list) -> dict:
     mine = [m for m in matches if m["tournament_id"] == t["id"]]
-    return {**t, "matches_total": len(mine),
+    return {**t, "matches_total": len(mine), "winners": _seot.winners_short(mine),
             "matches_played": sum(1 for m in mine if tn.match_state(m) == "FT")}
 
 

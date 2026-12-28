@@ -5,6 +5,7 @@ const api = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
   teamLogoUrl: (u) => u, playerPhotoUrl: (id) => `/photo/${id}`, peekMoves: () => null, peekTeamProfile: () => null, peekTeamHistory: () => null,
   getMoves: (...a) => api.getMoves(...a), getPlayer: (...a) => api.getPlayer(...a), getTeamProfile: (...a) => api.getTeamProfile(...a), getTeamHistory: () => Promise.resolve({ seasons: [] }),
+  peekAllStandings: () => ({ standings: {} }),
 }));
 import Transfers from "./Transfers";
 import TeamProfile from "./TeamProfile";
@@ -106,9 +107,9 @@ describe("A player's page", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Kenya Police/ }));
     expect(open).toHaveBeenCalledWith("https://k/m");
     expect(screen.getByText("6 Dec 2026")).toBeInTheDocument();
-    expect([...document.querySelectorAll(".pl-stats > div")].map((d) => d.textContent)).toEqual(["1Goals", "2green"]); // no box for a colour never shown
+    expect([...document.querySelectorAll(".pl-stats > div")].map((d) => d.textContent)).toEqual(["1Goal", "2Green cards"]); // no box for a colour never shown
     expect(screen.getByText("Top scorer, Premier League Men")).toBeInTheDocument();
     const clubs = screen.getByText("Clubs").parentElement.querySelectorAll("li");
-    expect([...clubs].map((l) => l.textContent)).toEqual([expect.stringMatching(/Warriors1 goal, 2 green$/), expect.stringMatching(/University6 goals, 1 yellow$/), expect.stringMatching(/Sailors$/), expect.stringMatching(/Sailors$/)]);
+    expect([...clubs].map((l) => l.textContent)).toEqual([expect.stringMatching(/Warriors1 goal, 2 green cards$/), expect.stringMatching(/University6 goals, 1 yellow card$/), expect.stringMatching(/Sailors$/), expect.stringMatching(/Sailors$/)]);
   });
 });
