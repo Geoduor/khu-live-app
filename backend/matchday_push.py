@@ -1,15 +1,17 @@
 """
-matchday_push.py: match-day alerts for the teams a fan follows.
+matchday_push.py: match-day alerts for the teams, matches and players a fan follows.
 
-Four alerts, each sent at most once per match (recorded in `push_events`):
+Five alerts, each sent at most once per match (recorded in `push_events`):
   kickoff  "Starting soon"  about 30 minutes before a fixture's kick-off time
   live     "Live now"       the first time a match shows as live
   goal     "Goal"           a live match's score goes UP (one alert per new score)
   ft       "Full time"      a match from today appears in the results
+  scorer   "… scored"       KHU's match sheet, an admin or an agent names a followed player as scorer
 
-Who gets them: devices that follow one of the two teams. Devices that follow
-nobody get only the "live" alert (the app's original behaviour), so they are
-not flooded with every goal in every league.
+Who gets them: devices that follow one of the two teams or the match itself;
+"scorer" goes to those who follow the player. Devices that follow nothing get
+only the "live" alert (the app's original behaviour), so they are not flooded
+with every goal in every league.
 
 Rules that keep it honest (see AGENT.md, "no hallucinated data"):
   - Every alert comes from a change between two snapshots of data the app
@@ -17,6 +19,8 @@ Rules that keep it honest (see AGENT.md, "no hallucinated data"):
   - A score that goes DOWN or sideways (a correction) never sends a goal alert.
   - Full time is only sent for a match whose kick-off date is today (Kenya
     time), so a backfilled old result never alerts anyone.
+  - Scorers are named late and for some games only: no alert once a game is
+    more than SCORER_DAYS days old.
   - If one refresh produces more than MAX_EVENTS_PER_RUN alerts (e.g. the first
     scrape after a long outage), nothing is sent and it is logged instead.
   - MATCHDAY_PUSH_ENABLED=0 switches every alert off.
@@ -38,6 +42,9 @@ logger = logging.getLogger(__name__)
 
 KICKOFF_LEAD_MINUTES = int(os.environ.get("MATCHDAY_KICKOFF_LEAD_MINUTES", "30"))
 MAX_EVENTS_PER_RUN = int(os.environ.get("MATCHDAY_MAX_EVENTS_PER_RUN", "40"))
+SCORER_DAYS = 4
+# For how many minutes a phone that was asleep or offline should still get an alert. Later it is no news any more.
+KEEP_MINUTES = {"kickoff": KICKOFF_LEAD_MINUTES, "live": 60, "goal": 60, "ft": 12 * 60, "scorer": 24 * 60}
 
 
 def enabled() -> bool:
@@ -125,6 +132,24 @@ def detect_kickoff_events(data: dict, now: datetime = None, lead_minutes: int = 
     return events
 
 
+def detect_scorers(results: list, followed: set, pages_of, now: datetime = None) -> list:
+    """Goals of followed players in games of the last days. followed: ids somebody follows. pages_of(match, scorer) -> every
+    id that opens that player's page. One event for each player and game, with the number of goals named so far."""
+    now, events = now or kenya_now(), []
+    for m in (results or []) if followed else []:
+        played = _parse_match_date(m.get("date", ""))
+        if not m.get("scorers") or not _score(m) or played == datetime.min or not timedelta(0) <= now - played <= timedelta(days=SCORER_DAYS):
+            continue
+        found = {}
+        for s in m["scorers"]:
+            ids = frozenset(pages_of(m, s))
+            if ids & followed:
+                p = found.setdefault(ids, {"ids": ids, "name": s.get("player_name") or "", "goals": 0})
+                p["goals"] += 1
+        events += [{"kind": "scorer", "match": m, "score": _score(m), "player": p} for p in found.values()]
+    return events
+
+
 # ── Wording ───────────────────────────────────────────────────────────────
 def _versus(m: dict, score) -> str:
     h, a = m.get("home_team", "?"), m.get("away_team", "?")
@@ -142,9 +167,14 @@ def render(event: dict) -> dict:
         title, body = f"Live now: {_versus(m, None)}", f"{league} · kicking off now"
     elif kind == "goal":
         title, body = f"Goal: {_versus(m, s)}", f"{league} · live"
+    elif kind == "scorer":
+        p = event["player"]
+        many = "" if p["goals"] == 1 else f" {p['goals']} goals"
+        title, body = f"{p['name']} scored{many}", f"{_versus(m, s)} · {league}"
     else:
         title, body = f"Full time: {_versus(m, s)}", league
-    return {"title": title, "body": body, "url": match_link(m), "tag": "match-" + hashlib.sha1(match_id(m).encode()).hexdigest()[:12]}
+    tag = hashlib.sha1(f"{match_id(m)}{min(event['player']['ids']) if kind == 'scorer' else ''}".encode()).hexdigest()[:12]
+    return {"title": title, "body": body, "url": match_link(m), "tag": f"{'player' if kind == 'scorer' else 'match'}-{tag}"}
 
 
 def match_link(m: dict) -> str:
@@ -162,12 +192,15 @@ def match_link(m: dict) -> str:
 def event_key(event: dict) -> str:
     s = event["score"]
     tail = f"|{s[0]}-{s[1]}" if (event["kind"] == "goal" and s) else ""
+    if event["kind"] == "scorer":
+        tail = f"|{min(event['player']['ids'])}|{event['player']['goals']}"
     return f"{event['kind']}|{match_id(event['match'])}{tail}"
 
 
 # ── Sending ───────────────────────────────────────────────────────────────
-def send_events(events: list) -> dict:
-    """Record and send each event once. Returns counts for the log."""
+def send_events(events: list, teams_of=None) -> dict:
+    """Record and send each event once. Returns counts for the log. teams_of(match) -> what its two clubs can be
+    followed by (KHU page or name); without it, their pages in the match."""
     out = {"events": len(events), "sent": 0, "skipped_seen": 0, "skipped_no_team": 0}
     if not events or not enabled():
         return out
@@ -178,8 +211,9 @@ def send_events(events: list) -> dict:
         return out
     for ev in events:
         m = ev["match"]
-        team_urls = [u for u in (m.get("home_team_url"), m.get("away_team_url")) if u]
-        if not team_urls:
+        scorer = ev["kind"] == "scorer"
+        team_urls = [] if scorer else [u for u in (teams_of(m) if teams_of else (m.get("home_team_url"), m.get("away_team_url"))) if u]
+        if not team_urls and not scorer:
             out["skipped_no_team"] += 1  # e.g. a PDF/manual fixture without team pages: cannot target fans
             continue
         if not push.claim_event(event_key(ev)):
@@ -190,6 +224,8 @@ def send_events(events: list) -> dict:
             push.send_notification_to_favoriters(
                 team_urls=team_urls, title=msg["title"], body=msg["body"], url=msg["url"],
                 tag=msg["tag"], include_unscoped=(ev["kind"] == "live"),
+                match="" if scorer else m.get("match_url") or "", players=ev["player"]["ids"] if scorer else (),
+                keep=KEEP_MINUTES[ev["kind"]] * 60, urgent=not scorer,
             )
             out["sent"] += 1
         except Exception as e:  # noqa: BLE001 — one failed alert must not stop the rest or the refresh

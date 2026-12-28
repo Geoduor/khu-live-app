@@ -1,78 +1,89 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import api from "../api";
+import { parseKhuDate } from "../utils/khuDate";
 
-const STORAGE_KEY = "khu_favorite_teams";
+const TEAMS_KEY = "khu_favorite_teams"; // {team: name}
+const MORE_KEY = "khu_follows"; // {players: {id: {name, team}}, matches: {address: {home, away, date, league}}, only}
+
+/** What a followed club is kept under: its KHU page, or its name (KHU gives about 20 clubs no page). */
+export const teamKey = (url, name) => url || name || "";
+
+const read = (key) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+};
+const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private browsing: kept for this visit only */ } };
+
+/** What this phone follows, without the matches that are over. */
+export function readFollows(now = new Date()) {
+  const teams = read(TEAMS_KEY), more = read(MORE_KEY);
+  if ("" in teams) { // the star of a club without a page used to be kept under nothing, for all such clubs at once
+    const name = teams[""];
+    delete teams[""];
+    if (name) teams[name] = name;
+  }
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const matches = Object.fromEntries(Object.entries(more.matches || {}).filter(([, m]) => { const d = parseKhuDate(m?.date); return !d || d >= yesterday; }));
+  const players = more.players || {};
+  return { teams, players, matches, only: Boolean(more.only || Object.keys(teams).length || Object.keys(players).length || Object.keys(matches).length) };
+}
+
+/** The same as the server wants it, with a phone's alert address. only: no alerts about anything that is not followed. */
+export const followPayload = (f) => ({
+  favoriteTeams: Object.keys(f.teams),
+  follows: { players: Object.keys(f.players), matches: Object.keys(f.matches), only: f.only },
+});
 
 /**
- * useFavorites — device-local favorite teams (Finding 4 from research).
+ * useFavorites — the clubs, players and matches this device follows.
  *
  * Deliberately NOT account-based: KHU's audience is casual fans checking
  * scores, not power users needing cross-device sync. Zero-friction
  * localStorage matches how regional sports apps (as opposed to global
  * giants like ESPN, who need accounts for other business reasons) ship this.
- *
- * Stored as { team_url: team_name } rather than just names, because the
- * backend scopes push notifications by team_url (the same value already
- * present on standings rows and match cards) — this lets a favorite
- * survive two clubs sharing a display name across different leagues,
- * and lets us sync straight to the push subscription without a lookup.
  */
 export function useFavorites() {
-  const [favorites, setFavorites] = useState(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const favoritesRef = useRef(favorites);
-  useEffect(() => { favoritesRef.current = favorites; }, [favorites]);
+  const [state, setState] = useState(() => readFollows());
+  const now = useRef(state); // up to date within one tap, before React draws again
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(favorites));
-    } catch {
-      // localStorage unavailable (private browsing etc) — fail silently,
-      // favorites just won't persist across reloads this session
-    }
-  }, [favorites]);
+    write(TEAMS_KEY, state.teams);
+    write(MORE_KEY, { players: state.players, matches: state.matches, only: state.only });
+  }, [state]);
 
-  // ── Push this device's current favorites list to its push subscription ──
-  // (no-op if the user hasn't enabled notifications — that's fine, they
-  // can still use favorites purely for the personalized home feed)
-  const syncToPushSubscription = useCallback(async (teamUrls) => {
+  // ── Tell this device's alert subscription what it follows now ──
+  // (nothing to do while alerts are off: following also works without them)
+  const sync = useCallback(async () => {
     if (!("serviceWorker" in navigator)) return;
     try {
       const reg = await navigator.serviceWorker.ready;
       const subscription = await reg.pushManager.getSubscription();
-      if (subscription) {
-        await api.post("/api/push/update-favorites", {
-          endpoint: subscription.endpoint,
-          favoriteTeams: teamUrls,
-        });
-      }
+      if (subscription) await api.post("/api/push/update-favorites", { endpoint: subscription.endpoint, ...followPayload(now.current) });
     } catch (e) {
-      console.warn("Could not sync favorites to push subscription:", e);
+      console.warn("Could not sync what you follow to your alerts:", e);
     }
   }, []);
 
-  const isFavorite = useCallback((teamUrl) => Boolean(favorites[teamUrl]), [favorites]);
+  const change = useCallback((next) => { now.current = next; setState(next); sync(); }, [sync]);
 
-  const toggleFavorite = useCallback((teamUrl, teamName) => {
-    const next = { ...favoritesRef.current };
-    if (next[teamUrl]) {
-      delete next[teamUrl];
-    } else {
-      next[teamUrl] = teamName || teamUrl;
-    }
-    favoritesRef.current = next;
-    setFavorites(next);
-    syncToPushSubscription(Object.keys(next));
-  }, [syncToPushSubscription]);
+  /** kind: "teams", "players" or "matches". info: what to show for it later ({name, …}; a team's name). */
+  const toggle = useCallback((kind, key, info) => {
+    if (!key) return;
+    const list = { ...now.current[kind] };
+    if (key in list) delete list[key]; else list[key] = info;
+    change({ ...now.current, [kind]: list, only: true });
+  }, [change]);
 
-  const favoriteList = Object.entries(favorites).map(([team_url, team_name]) => ({ team_url, team_name }));
-
-  return { favorites, favoriteList, isFavorite, toggleFavorite };
+  const isFavorite = useCallback((team) => Boolean(team && state.teams[team]), [state.teams]);
+  const toggleFavorite = useCallback((team, name) => toggle("teams", team, name || team), [toggle]);
+  const favoriteList = useMemo(() => Object.entries(state.teams).map(([team_url, team_name]) => ({ team_url, team_name })), [state.teams]);
+  return {
+    favoriteList, isFavorite, toggleFavorite,
+    players: state.players, matches: state.matches, only: state.only, toggle,
+    /** Alerts about every match that goes live, for a phone that follows nothing. */
+    hearAll: useCallback(() => change({ ...now.current, only: false }), [change]),
+    payload: useCallback(() => followPayload(now.current), []),
+  };
 }

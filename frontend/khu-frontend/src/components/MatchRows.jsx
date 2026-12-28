@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { OpenVersusContext } from "../utils/navContext";
+import { teamKey } from "../hooks/useFavorites";
 import TeamLogo from "./TeamLogo";
 import { parseKhuDate, dayHeading, kickoff } from "../utils/khuDate";
 
@@ -139,7 +140,7 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
   const goals = (side) => { const names = formatScorers((m.scorers || []).filter((s) => s.team === side)); return names && <div className="mr-goals">{names}</div>; };
   // "Final", "Semi-final · Multimedia University won 3-2 on shoot-outs". KHU's other labels ("PLM Match Sheets 2023 ssn") say nothing.
   const round = [/^(quarter|semi)?-?final$|^third place$/i.test(m.matchday || "") ? m.matchday : "", m.score_note].filter(Boolean).join(" · ");
-  const fav = (url) => Boolean(url && isFavorite && isFavorite(url));
+  const fav = (side) => Boolean(isFavorite && isFavorite(teamKey(m[`${side}_team_url`], m[`${side}_team`])));
 
   return (
     <div
@@ -157,14 +158,14 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
         <div className={`mr-t${hw ? " w" : ""}${aw ? " l" : ""}`}>
           <TeamLogo src={m.home_logo_url} name={m.home_team} className="mr-logo" />
           <span className="mr-n">{m.home_team || "TBD"}</span>
-          {fav(m.home_team_url) && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
+          {fav("home") && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
           {score && <b className="mr-s">{score[0]}</b>}
         </div>
         {goals("home")}
         <div className={`mr-t${aw ? " w" : ""}${hw ? " l" : ""}`}>
           <TeamLogo src={m.away_logo_url} name={m.away_team} className="mr-logo" />
           <span className="mr-n">{m.away_team || "TBD"}</span>
-          {fav(m.away_team_url) && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
+          {fav("away") && <span className="mr-fav" title="You follow this team" aria-hidden="true">★</span>}
           {score && <b className="mr-s">{score[1]}</b>}
         </div>
         {goals("away")}

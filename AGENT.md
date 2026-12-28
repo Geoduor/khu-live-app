@@ -145,6 +145,14 @@ Count nothing from results with gaps. Goals of a club come from its table;
 runs, home and away points and records come from our games, and only where
 none is missing (`season_stats.team_figures`, `club_records.records`).
 
+What is followed goes by KHU's page, or by name for the 20 or so clubs
+without one: use `teamKey` in the app and `push.follow_key` on the server,
+never the address alone. An alert needs a lifetime (`KEEP_MINUTES`): without
+one the push services drop it when the phone is asleep.
+
+Never send a fan to a ground we are not sure of: add a name to `PLACES` in
+`match_plan.py` only after finding it on a map.
+
 KHU's news (`khu_news.py`) is KHU's text: show the title, the first lines
 and a link, never the whole article, and only as plain text.
 

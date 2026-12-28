@@ -7,6 +7,7 @@ only counted through seasons of which we have every game of the club.
 from season_stats import longest_run
 
 # Places of a table that lead to something: (first, last, up or down, what), counted from the bottom when negative.
+# Confirmed by Geofry, who has played in these leagues since 2016, on 28 December 2026.
 # - Africa's club cup: "a top-three finish guarantees qualification" (KHU's magazine Hockey Jamii, December 2026, p. 13).
 # - Up and down: the last two of each Premier League went down and two came up after every season since 2022 (our own
 #   tables; Hockey Jamii of February and November 2026). The Super League Men works the same way; there is no women's

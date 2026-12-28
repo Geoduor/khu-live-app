@@ -73,6 +73,7 @@ describe("tabHash", () => {
       P("results", { overlay: { type: "team", url: "https://kenyahockeyunion.org/teams/x?id=3", name: "Kisumu Youngstars", league: "nlm_south" } }),
       P("home", { overlay: { type: "player", id: "p_42" } }),
       P("tournaments", { overlay: { type: "bracket" } }), P("home", { overlay: { type: "news" } }),
+      P("table", { league: "super_league_men", overlay: { type: "search", q: "festus ony" } }), P("home", { overlay: { type: "search", q: "" } }), P("fixtures", { overlay: { type: "following" } }),
     ];
     for (const p of places) expect(parseHash(buildHash(p))).toEqual(p);
   });
@@ -108,6 +109,14 @@ describe("tabHash", () => {
     win.history.back();
     expect(parseHash(win.location.hash)).toEqual(P("table", { league: "premier_league_men" }));
     writeHash(P("home"), win);                          // tapping Home steps back to the first entry
+    expect(i).toBe(0);
+    writeHash(P("home", { overlay: { type: "search", q: "" } }), win);      // the search is a screen,
+    writeHash(P("home", { overlay: { type: "search", q: "but" } }), win);   // what is typed in it is not
+    expect(log.slice(-2)).toEqual(["push", "replace"]);
+    writeHash(P("home", { overlay: team }), win);       // open a club that was found: Back brings the typed text back
+    win.history.back();
+    expect(parseHash(win.location.hash).overlay).toEqual({ type: "search", q: "but" });
+    writeHash(P("home"), win);
     expect(i).toBe(0);
     expect(win.location.hash).toBe("");
   });

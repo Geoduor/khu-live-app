@@ -71,7 +71,6 @@ export function weekdayRange(t) {
   const sameMonth = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
   return `${wd(a)} ${a.getDate()}${sameMonth ? "" : ` ${mon(a)}`} – ${wd(b)} ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
 }
-const mapsUrl = (venue) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue}, Kenya`)}`;
 
 /**
  * Confirmed teams written into a tournament's description, one line per group:
@@ -518,7 +517,7 @@ function Hero({ t, st, facts, live, champions }) {
       {t.venue && (
         <div className="tn-where">
           <PinIcon size={14} /><span>{t.venue}</span>
-          <a className="tn-dir" href={mapsUrl(t.venue)} target="_blank" rel="noopener noreferrer">Directions</a>
+          {t.ground && <a className="tn-dir" href={t.ground.url} target="_blank" rel="noopener noreferrer">{t.ground.sure ? "Directions" : "Find on map"}</a>}
         </div>
       )}
       {champions.length > 0 ? (

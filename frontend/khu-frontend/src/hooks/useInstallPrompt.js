@@ -4,7 +4,7 @@ const DISMISS_KEY = "khu_install_prompt_dismissed_at";
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // don't re-nag for 7 days after a dismissal
 const ON_SERVER = typeof window === "undefined"; // the home page is also drawn on the server (entry-server.jsx)
 
-function isStandaloneAlready() {
+export function isStandaloneAlready() {
   if (ON_SERVER) return false;
   // True if the app is already running installed (not in a browser tab) —
   // covers both the standard PWA check and iOS's older non-standard flag.
@@ -23,7 +23,7 @@ function isInAppBrowser() {
   return /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|musical_ly|TikTok|Line\/|Telegram|Twitter|; wv\)/i.test(ua);
 }
 
-function isIOSDevice() {
+export function isIOSDevice() {
   if (ON_SERVER) return false;
   const ua = window.navigator.userAgent;
   return (/iPad|iPhone|iPod/.test(ua) || (ua.includes("Mac") && "ontouchend" in document)) && !window.MSStream;

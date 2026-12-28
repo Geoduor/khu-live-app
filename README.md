@@ -71,9 +71,11 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Admin & agent entry** — `admin.html` has a Tournaments section to create tournaments and enter matches; the API also lets authorised agents enter tournament matches.
 
 ### Personalization
-- **Favorites / "Your Teams"** — star any team from the table, a match card, or its profile page. No login required; favorites live on-device (localStorage), the same zero-friction pattern FotMob and SofaScore used before they added accounts.
-- **First-launch onboarding** — a "which teams do you follow?" picker appears once, lets you search and select right away
-- **Match-day push notifications** — Web Push (VAPID) alerts for the teams a device follows: starting soon, live, each goal and full time, each opening the match page. Devices that follow nobody get only the "live" alert
+- **Search** — clubs (also under an earlier name, and those of earlier seasons), players, leagues, tournaments, years and screens, from the top bar. The phone keeps one small list and searches it itself, so results come while typing, without a connection too, and nothing typed is sent anywhere
+- **Following** — the page behind the bell: every club, player and match the phone follows, and one switch for the alerts, with what to do when a phone cannot get them
+- **Favorites / "Your Teams"** — star any team from its page, or a player from theirs. No login required; favorites live on-device (localStorage), the same zero-friction pattern FotMob and SofaScore used before they added accounts.
+- **Match-day push notifications** — Web Push (VAPID) alerts for the teams a device follows, or for a single match ("Alert me" on its page): starting soon, live, each goal and full time, each opening the match page. For a followed player: their goals, once KHU's sheet, an admin or an agent names the scorers. Devices that never followed anything get only the "live" alert. A phone that is asleep or offline still gets an alert while it is news (`KEEP_MINUTES` in `backend/matchday_push.py`)
+- **Going to a match** — on the page of a game to come: *Calendar* (Google Calendar, or a calendar file on iPhones and Macs) and *Directions* to the ground. KHU's short names of grounds are translated in `backend/match_plan.py` (`PLACES`); a ground that is not in that list opens a map search instead
 
 ### Reliability & resilience
 - **SQLite persistent cache** — the app loads instantly from the last successful scrape on startup, never a blank screen
@@ -129,7 +131,10 @@ khu-app/
 │   ├── tournaments.py           Tournament validation, group tables, stage ordering
 │   ├── shop.py, mpesa.py        Optional in-app shop and M-Pesa (Daraja) payments
 │   ├── verify_*.py              Offline test scripts (run before deploying)
-│   ├── push.py                  Web Push system with favorites-based scoping
+│   ├── push.py                  Web Push: who follows what, and sending
+│   ├── matchday_push.py         Which alert is sent when, and its words
+│   ├── search_list.py           The list the app searches on the phone
+│   ├── match_plan.py            Grounds on the map, and matches in a calendar
 │   ├── requirements.txt
 │   ├── .env.example              Template for required environment variables
 │   └── .gitignore
@@ -167,7 +172,7 @@ khu-app/
             └── hooks/
                 ├── useDiffedStandings.js
                 ├── usePushNotifications.js
-                └── useFavorites.js
+                └── useFavorites.js      What the phone follows (clubs, players, matches)
 ```
 
 ## Setup
@@ -236,6 +241,7 @@ python verify_player_lists.py      # players of each club and changes of club, f
 python verify_match_sheets.py      # goals and cards from KHU's match sheets, Stats, old match pages
 python verify_league_seasons.py    # the next season: when it starts, what happens to the old one, going back
 python verify_club_records.py      # places of the table, champions, titles, records, home and away, on this day
+python verify_follow_search.py     # search, following players and matches, calendar and directions
 python verify_khu_news.py          # KHU's magazine and news: read right, a flood of posts waits, hiding one
 python verify_seo.py               # search-engine pages: leagues, teams, seasons, sitemap
 python verify_seo_tournaments.py   # search-engine pages: tournaments, latest results and fixtures
@@ -265,7 +271,7 @@ Backend on Render (paid instance), frontend on Vercel (Hobby). Without `DATABASE
 - Data accuracy depends entirely on kenyahockeyunion.org staying online and unchanged in structure. If they redesign their site, the scraper's selectors may need updating.
 - Before deploying publicly, generate your own VAPID keypair (instructions in `backend/push.py`) rather than reusing any example keys.
 - Requests to KHU respect a 15-minute scheduled refresh (plus the small 2-minute live-watch on match days, which fetches only a handful of pages) and a circuit breaker that stops all automatic requests if the site becomes unreachable, resuming automatically once it recovers.
-- Favorites and push subscriptions are stored per-device, not per-account — there is no login system, and no personal data beyond a browser's push endpoint and chosen team list is ever collected.
+- Favorites and push subscriptions are stored per-device, not per-account — there is no login system, and no personal data beyond a browser's push endpoint and what it follows is ever collected.
 
 ## Contributing
 

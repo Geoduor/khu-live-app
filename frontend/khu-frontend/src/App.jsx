@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import "./App.css";
 import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, getShopStores,
   peekLeagues, peekFixtures, peekResults } from "./api";
@@ -27,16 +27,18 @@ import InstallBanner from "./components/InstallBanner";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
 import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
-import { OpenVersusContext } from "./utils/navContext";
+import { FollowContext, OpenVersusContext } from "./utils/navContext";
 import { lazyPage, preloadWhenIdle } from "./utils/lazyPage";
 
-// The two biggest, least-visited pages load on their own, fetched quietly once the app is open.
+// Pages that are not needed at the start load on their own, fetched quietly once the app is open.
 const CupsTab = lazyPage(() => import("./components/CupsTab"));
 const ShopView = lazyPage(() => import("./components/ShopView"));
+const SearchView = lazyPage(() => import("./components/SearchView"));
+const FollowingView = lazyPage(() => import("./components/FollowingView"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
 import HomeView from "./components/HomeView";
-import { BagIcon, InstallIcon, MoonIcon, SunIcon, BellIcon } from "./components/HeaderIcons";
+import { BagIcon, InstallIcon, MoonIcon, SunIcon, BellIcon, SearchIcon } from "./components/HeaderIcons";
 import { SantaHat, Snowfall, FestiveLights } from "./components/Festive";
 import { isFestive } from "./utils/festive";
 import { statusText } from "./utils/statusText";
@@ -86,13 +88,15 @@ function App() {
   // same pattern FotMob uses for drill-down navigation without full page reloads.
   const [overlay, setOverlay] = useState(initialPlace.overlay); // { type: 'team'|'match'|..., url } | null — restored from the address after a refresh
   const [cups, setCups] = useState(initialPlace.cups); // Cups tab: champions / open tournament / Men-Women / Matches-Tables
-  const openTeam = (url, name = "", league = "") => setOverlay({ type: "team", url, name, league });
+  // Back from a team returns to the list it was opened from; anywhere else it closes, as before. A followed club without
+  // a KHU page is known by its name only (teamKey), which is no address.
+  const openTeam = (url, name = "", league = "") => setOverlay((prev) => ({ type: "team", url: /^https?:/.test(url || "") ? url : "", name, league, from: prev?.type === "following" ? prev : null }));
   const openMatch = (url) => setOverlay((prev) => ({ type: "match", url, from: prev && prev.type !== "match" ? prev : null }));
   const openBracket = () => setOverlay({ type: "bracket" });
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
-  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, ShopView]), []);
+  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView]), []);
   // Head-to-head page for two teams; Back returns to whatever was open before it.
   const openVersus = useCallback(({ a, b, league = "" }) => {
     if (!a || !b) return;
@@ -133,25 +137,40 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", match: "match", bracket: "playoffs", news: "news" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
-  const { favorites, favoriteList, isFavorite, toggleFavorite } = useFavorites();
-  const { supported: pushSupported, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(Object.keys(favorites));
+  const { favoriteList, isFavorite, toggleFavorite, players, matches, only, toggle, hearAll, payload } = useFavorites();
+  const { supported, permission, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(payload);
+  // What the pages need to follow a match or a player, and to turn the alerts on.
+  const follow = useMemo(() => ({
+    players, matches, only, toggle, hearAll,
+    open: () => { setOverlay((prev) => ({ type: "following", from: prev && prev.type !== "following" ? prev : null })); window.scrollTo(0, 0); },
+    alerts: { supported, permission, on: isSubscribed, busy: pushLoading, turnOn: async () => (await subscribe())?.success === true, turnOff: unsubscribe },
+  }), [players, matches, only, toggle, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
   const { toggleTheme, isDark } = useTheme();
   const festive = isFestive();
   const installState = useInstallPrompt();
 
-  const handleBellClick = async () => {
-    if (isSubscribed) {
-      await unsubscribe();
-    } else {
-      const result = await subscribe(Object.keys(favorites));
-      if (!result.success) {
-        alert(result.reason || "Could not enable notifications");
-      }
-    }
+  // ── Search ──
+  const openSearch = useCallback(() => { setOverlay((prev) => (prev?.type === "search" ? prev : { type: "search", q: "", from: prev })); window.scrollTo(0, 0); }, []);
+  const searchText = useCallback((q) => setOverlay((prev) => (prev?.type === "search" ? { ...prev, q } : prev)), []);
+  /** Open what was found. Back returns to the search, with what was typed; a tab closes it. */
+  const openFound = (x, q) => {
+    const from = { ...overlay, q };
+    const goTab = (open) => { setOverlay(null); open(); window.scrollTo(0, 0); };
+    const table = (view) => goTab(() => { setPast(null); setTableView(view); setTab("table"); });
+    if (x.kind === "club") setOverlay({ type: "team", url: x.id, name: x.title, league: x.league, from });
+    else if (x.kind === "player") setOverlay({ type: "player", id: x.id, from });
+    else if (x.kind === "league") { setSelectedLeague(x.id); table("table"); }
+    else if (x.kind === "cup") goTab(() => tickerOpenTournament(x.id));
+    else if (x.kind === "season") goTab(() => openSeason(x.id));
+    else if (x.id === "stats" || x.id === "moves") table(x.id);
+    else if (x.id === "champions") goTab(() => { setTab("tournaments"); setCups({ mode: "seasons", tid: null, cat: null, view: null }); });
+    else if (["news", "following", "bracket", "shop"].includes(x.id)) setOverlay({ type: x.id, from });
+    else goTab(() => setTab(x.id));
+    window.scrollTo(0, 0);
   };
 
   // ── "Which teams do you follow?" ──
@@ -345,6 +364,7 @@ function App() {
   const problem = statusText(health, tab === "table" && !past && Boolean(standings?._is_stale));
 
   return (
+    <FollowContext.Provider value={follow}>
     <OpenVersusContext.Provider value={openVersus}>
     <div className="App">
       {pickingTeams && <OnboardingPicker onComplete={handleTeamsPicked} />}
@@ -369,13 +389,16 @@ function App() {
           </div>
           <div className="header-right">
             {/* Icon buttons, so the bar always fits on one line (with words it overflowed and covered the page). */}
+            <button className="theme-toggle-btn hdr-icon" onClick={openSearch} title="Search" aria-label="Search">
+              <SearchIcon />
+            </button>
             {shopOpen && (
               <button className="theme-toggle-btn hdr-icon" onClick={() => setOverlay({ type: "shop" })} title="Shop hockey gear" aria-label="Shop hockey gear">
                 <BagIcon />
               </button>
             )}
             {!installState.alreadyInstalled && (
-              <a className="theme-toggle-btn hdr-icon" href="/install.html" title="Get the app on your phone" aria-label="Get the app on your phone">
+              <a className="theme-toggle-btn hdr-icon hdr-install" href="/install.html" title="Get the app on your phone" aria-label="Get the app on your phone">
                 <InstallIcon />
               </a>
             )}
@@ -387,17 +410,14 @@ function App() {
             >
               {isDark ? <SunIcon /> : <MoonIcon />}
             </button>
-            {pushSupported && (
-              <button
-                className={`bell-btn hdr-icon ${isSubscribed ? "bell-active" : ""}`}
-                onClick={handleBellClick}
-                disabled={pushLoading}
-                title={isSubscribed ? "Live match alerts ON" : "Get notified when matches go live"}
-                aria-label={isSubscribed ? "Live match alerts are on" : "Turn on live match alerts"}
-              >
-                <BellIcon off={!isSubscribed} />
-              </button>
-            )}
+            <button
+              className={`bell-btn hdr-icon ${isSubscribed ? "bell-active" : ""}`}
+              onClick={follow.open}
+              title="Following and alerts"
+              aria-label={`Following and alerts (${isSubscribed ? "on" : "off"})`}
+            >
+              <BellIcon off={!isSubscribed} />
+            </button>
           </div>
         </div>
         {problem && <div className="status-bar">
@@ -412,7 +432,7 @@ function App() {
             .main sat BEHIND the header and was invisible and untappable. */}
         {!overlay && <InstallBanner />}
         {overlay?.type === "team" && (
-          <TeamProfile teamUrl={overlay.url} teamName={overlay.name} league={overlay.league} onBack={closeOverlay} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenVersus={openVersus} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
+          <TeamProfile teamUrl={overlay.url} teamName={overlay.name} league={overlay.league} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenMatch={openMatch} onOpenVersus={openVersus} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
         )}
         {overlay?.type === "player" && (
           <PlayerProfile playerId={overlay.id} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenMatch={openMatch} />
@@ -423,10 +443,21 @@ function App() {
         {overlay?.type === "versus" && (
           <VersusView a={overlay.a} b={overlay.b} league={overlay.league} onBack={() => setOverlay(overlay.from || null)} />
         )}
-        {overlay?.type === "shop" && <Suspense fallback={<LoadingState message="Opening the shop..." />}><ShopView onBack={closeOverlay} /></Suspense>}
-        {overlay?.type === "news" && <NewsView onBack={closeOverlay} />}
+        {overlay?.type === "shop" && <Suspense fallback={<LoadingState message="Opening the shop..." />}><ShopView onBack={() => setOverlay(overlay.from || null)} /></Suspense>}
+        {overlay?.type === "news" && <NewsView onBack={() => setOverlay(overlay.from || null)} />}
         {overlay?.type === "bracket" && (
-          <PlayoffBracket onBack={closeOverlay} onOpenTeam={openTeam} />
+          <PlayoffBracket onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} />
+        )}
+        {overlay?.type === "search" && (
+          <Suspense fallback={<LoadingState message="Opening the search..." />}>
+            <SearchView text={overlay.q || ""} onText={searchText} leagues={leagues} shop={shopOpen} onOpen={openFound} onBack={() => setOverlay(overlay.from || null)} />
+          </Suspense>
+        )}
+        {overlay?.type === "following" && (
+          <Suspense fallback={<LoadingState message="Opening..." />}>
+            <FollowingView teams={favoriteList} onAddTeams={() => setPickingTeams(true)} onSearch={openSearch} onOpenTeam={openTeam} onOpenPlayer={openPlayer}
+              onOpenMatch={openMatch} onBack={() => setOverlay(overlay.from || null)} />
+          </Suspense>
         )}
 
         {!overlay && tab === "home" && (
@@ -502,6 +533,7 @@ function App() {
       </nav>
     </div>
     </OpenVersusContext.Provider>
+    </FollowContext.Provider>
   );
 }
 

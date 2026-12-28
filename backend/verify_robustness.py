@@ -390,7 +390,7 @@ check("player page links to the team", pr["team_url"] == "https://kenyahockeyuni
 ph = c.get(f"/api/players/{pid}/photo")
 check("photo served as an image with nosniff and sandbox", ph.status_code == 200 and ph.headers["content-type"] == "image/png" and ph.headers["x-content-type-options"] == "nosniff" and "sandbox" in ph.headers["content-security-policy"])
 check("bad player id is a 404, not an error", c.get("/api/players/zzzz").status_code == 404 and c.get("/api/players/" + "0" * 12).status_code == 404)
-check("no personal details beyond the allowed fields", set(pr) <= {"player_id","league_short","team_name","player_name","jersey","position","nationality","captain","bio","has_photo","goals","appearances","yellow_cards","green_cards","red_cards","has_stat_line","league","team_url","team_logo_url","goals_log","clubs","seasons","awards"}, str(sorted(pr)))
+check("no personal details beyond the allowed fields", set(pr) <= {"player_id","ids","league_short","team_name","player_name","jersey","position","nationality","captain","bio","has_photo","goals","appearances","yellow_cards","green_cards","red_cards","has_stat_line","league","team_url","team_logo_url","goals_log","clubs","seasons","awards"}, str(sorted(pr)))
 tp = c.get("/api/team?name=Lakers%20Hockey%20Club&league=PLW").json()
 check("team profile lists the squad with the player", any(p["player_id"] == pid and p["jersey"] == 9 for p in tp.get("squad", [])), str(tp.get("squad"))[:200])
 ts = c.get("/api/players/top-scorers?league_short=PLW").json()["players"]

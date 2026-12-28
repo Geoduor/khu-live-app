@@ -1,14 +1,27 @@
 import React, { useState, useEffect } from "react";
 import { getMatchDetail, peekMatchDetail } from "../api";
 import HeadToHead from "./HeadToHead";
+import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
-import { isoDay, friendlyDate, kickoff } from "../utils/khuDate";
+import { statusLine } from "./MatchRows";
+import { isoDay, friendlyDate, kickoff, parseKhuDate } from "../utils/khuDate";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
 import ShareButton from "./ShareButton";
 import { teamLogoUrl } from "../api";
 import { renderMatchCard, shareCanvas, slug, shareText } from "../utils/shareCard";
+
+const NOTICE = { postponed: "Postponed", suspended: "Stopped", abandoned: "Abandoned", cancelled: "Called off" };
+
+/** What the corner of the score card says. */
+function stateOf(m, now = new Date()) {
+  const notice = NOTICE[m.status_info?.status];
+  if (notice) return notice;
+  if (m.home_score != null) return "Full time";
+  const day = parseKhuDate(m.date);
+  return day && day < new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? "No score yet" : "Upcoming";
+}
 
 const CARD_NAME = { green: "Green card", yellow: "Yellow card", red: "Red card" };
 
@@ -99,11 +112,12 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             <div className="mh-kicker">
               <span className="mh-league">{data.league || data.league_short || "Match"}</span>
               <span className={`mh-state ${data.is_live ? "mh-state-live" : ""}`}>
-                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />Live</> : data.home_score != null ? "Full time" : "Upcoming"}
+                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />Live</> : stateOf(data)}
               </span>
             </div>
             {data.matchday && <div className="mh-matchday">{data.matchday}</div>}
             {data.score_note && <div className="mh-matchday">{data.score_note}</div>}
+            {data.status_info && <div className="mh-matchday">{[statusLine(data), data.status_info.reason, data.status_info.note].filter(Boolean).join(" ")}</div>}
             <div className="mh-board">
               <HeroTeam name={data.home_team} logo={data.home_logo_url} url={data.home_team_url}
                 onOpen={() => onOpenTeam(data.home_team_url, data.home_team, data.league_short)} />
@@ -125,6 +139,8 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             )}
           </div>
 
+          {(data.is_live || stateOf(data) === "Upcoming") && <MatchActions match={{ ...data, match_url: matchUrl }} />}
+
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">
               <div className="md-events-title">Match events</div>
@@ -133,7 +149,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             </div>
           )}
 
-          {data.home_score == null && !data.is_live && <MatchPreview a={data.home_team} b={data.away_team} league={data.league_short || ""} onOpenPlayer={onOpenPlayer} />}
+          {stateOf(data) === "Upcoming" && !data.is_live && <MatchPreview a={data.home_team} b={data.away_team} league={data.league_short || ""} onOpenPlayer={onOpenPlayer} />}
 
           {data.home_team && data.away_team && (
             <HeadToHead

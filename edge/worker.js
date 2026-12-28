@@ -168,6 +168,7 @@ const CACHE_RULES = [
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|stats|players\/top-scorers|players\/moves)$/, 120],
   [/^\/api\/seo\/(leagues|teams|seasons|news|tournaments|results|fixtures)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
   [/^\/api\/(roundups\/latest|highlights\/latest|news|on-this-day)$/, 300],
+  [/^\/api\/search\/index$/, 600],                          // the list the app searches on the phone
   [/^\/api\/seo\/sitemap\.xml$/, 900],
   [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools
   [/^\/api\/logo$/, 86400],                                  // team crests (fetched from KHU by the API)

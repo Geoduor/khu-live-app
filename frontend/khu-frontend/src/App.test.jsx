@@ -31,6 +31,9 @@ vi.mock('./api', () => {
     getKhuNews: ok({ items: [] }),
     peekKhuNews: () => null,
     getOnThisDay: ok({ day: '', games: [] }),
+    getSearchIndex: ok({ clubs: [{ name: 'Butali Warriors', url: 'https://www.kenyahockeyunion.org/joomsport_team/butali-warriors/', league: 'PLM', logo: '' }], players: [], cups: [] }),
+    peekSearchIndex: () => null,
+    apiLink: (p) => p,
     peekOnThisDay: () => null,
     getAllStandings: ok({ standings: {} }),
     getPlayer: ok({}),
@@ -38,8 +41,7 @@ vi.mock('./api', () => {
     getPlayoffBracket: ok({}),
     getTeamProfile: ok({}),
     getMatchDetail: ok({}),
-    getAllTeamsFlat: ok({ teams: [{ name: 'Butali Warriors', team_url: 'u1', league: 'Premier League Men' }] }),
-    updatePushFavorites: ok({}),
+    getAllTeamsFlat: ok({ teams: [{ name: 'Butali Warriors', team_url: 'u1', league: 'Premier League Men' }, { name: 'Kisumu Queens', team_url: '', league: 'Premier League Women' }] }),
     refreshData: ok({}),
     teamLogoUrl: (url) => url,
     getHighlights: ok({ videos: [] }),
@@ -107,6 +109,47 @@ test('the team picker opens only when the "Follow your club" card is tapped', as
   expect(screen.getByText('Butali Warriors')).toBeInTheDocument();
   expect(screen.queryByText('Follow your club to see its next match here')).toBeNull();
   localStorage.clear();
+});
+
+test('a club without a KHU page can be followed and opened by its name', async () => {
+  localStorage.clear();
+  render(<App />);
+  fireEvent.click(await screen.findByText('Follow your club to see its next match here'));
+  fireEvent.click(await screen.findByText('Kisumu Queens', { selector: '.onboarding-team-name' }));
+  fireEvent.click(screen.getByText('Follow 1 team'));
+  fireEvent.click(await screen.findByText('Kisumu Queens'));
+  await waitFor(() => expect(window.location.hash).toBe('#/?o=team&n=Kisumu+Queens'));
+  fireEvent.click(await screen.findByRole('button', { name: /Back/ }));
+  localStorage.clear();
+});
+
+test('search from the top bar: open a club, and Back returns to what was typed', async () => {
+  window.location.hash = '';
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: /Search clubs/ }), { target: { value: 'buta' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Butali Warriors/ }));
+  await waitFor(() => expect(window.location.hash).toContain('o=team'));
+  fireEvent.click(await screen.findByRole('button', { name: /Back/ }));
+  expect(await screen.findByRole('textbox', { name: /Search clubs/ })).toHaveValue('buta');
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'premier men' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Premier League Men/ }));
+  expect(await screen.findByText('League table')).toBeInTheDocument(); // a league is a tab, not a page on top
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(screen.getAllByRole('link', { name: 'Home' })[0]);
+  localStorage.clear();
+});
+
+test('the bell opens the page with what is followed', async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Following and alerts (off)' }));
+  expect(await screen.findByRole('heading', { name: 'Following' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add clubs' }));
+  fireEvent.click(await screen.findByText('Butali Warriors', { selector: '.onboarding-team-name' }));
+  fireEvent.click(screen.getByText('Follow 1 team'));
+  expect(await screen.findByRole('button', { name: 'Stop following Butali Warriors' })).toBeInTheDocument();
+  localStorage.clear();
+  window.location.hash = '';
 });
 
 test('the bottom bar is made of links that open the screens in place', async () => {

@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { getPlayer, playerPhotoUrl } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
+import FollowStar from "./FollowStar";
 import TeamLogo from "./TeamLogo";
 import { TrophyIcon } from "./Icons";
 import { shortDate } from "../utils/khuDate";
+import { FollowContext } from "../utils/navContext";
 
 function initials(name) {
   return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
@@ -31,6 +33,9 @@ function record(s) {
 export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatch }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
+  const follow = useContext(FollowContext);
+  // A player has an address for every club they were at. Followed under any of them is followed.
+  const followed = data && follow ? [data.player_id, ...(data.ids || [])].find((id) => follow.players[id]) : "";
 
   useEffect(() => {
     let alive = true;
@@ -71,6 +76,8 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatc
               </button>
               <div className="pl-league">{data.league}</div>
             </div>
+            {follow && <FollowStar on={Boolean(followed)} name={data.player_name}
+              onToggle={() => follow.toggle("players", followed || data.player_id, { name: data.player_name, team: data.team_name, photo: data.has_photo })} />}
           </div>
 
           {data.bio && <div className="profile-block"><div className="pl-bio">{data.bio}</div></div>}

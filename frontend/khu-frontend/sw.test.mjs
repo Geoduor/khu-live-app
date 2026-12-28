@@ -33,5 +33,29 @@ check("the page comes from the site", await openPage(new Response("new"), "saved
 check("if the site answers with a server error, the saved page is shown", await openPage(new Response("oops", { status: 503 }), "saved") === "200 saved");
 check("a server error with nothing saved is passed on", await openPage(new Response("oops", { status: 503 }), "") === "503 oops");
 check("with no connection, the saved page is shown", await openPage(new Error("offline"), "saved") === "200 saved");
+// An alert arrives, and is tapped.
+const shown = [];
+self_.registration.showNotification = async (title, options) => shown.push([title, options]);
+const push = (json) => { let w; listeners.push({ data: { json: () => json }, waitUntil: (p) => { w = p; } }); return w; };
+await push({ title: "Goal: A 1–0 B", body: "Premier League Men · live", url: "/#/results?o=match&u=x", tag: "match-1" });
+await push({ title: "Goal: A 2–0 B", body: "", url: "/", tag: "<b>" });
+check("an alert is shown, and the next one of the same match takes its place", shown[0][0] === "Goal: A 1–0 B" && shown[0][1].tag === "match-1" && shown[0][1].renotify === true && shown[1][1].tag === undefined);
+async function tap(data, open) {
+  const did = [];
+  const client = (url, ok = true) => ({ url, focus: async () => { did.push("focus"); return client(url, ok); }, navigate: async (to) => { if (!ok) throw new TypeError("not controlled"); did.push(`go ${to}`); } });
+  self_.clients.matchAll = async () => open.map(([url, ok]) => client(url, ok));
+  self_.clients.openWindow = async (url) => { did.push(`open ${url}`); };
+  let w;
+  listeners.notificationclick({ notification: { close() {}, data }, waitUntil: (p) => { w = p; } });
+  await w;
+  return did.join(", ");
+}
+const M = "https://app.test/#/results?o=match&u=x";
+check("tapped with the app closed: it opens at the match", await tap("/#/results?o=match&u=x", []) === `open ${M}`);
+check("tapped with the app open: that app goes there", await tap("/#/results?o=match&u=x", [["https://app.test/#/table"]]) === `focus, go ${M}`);
+check("already there: it only comes to the front", await tap("/#/results?o=match&u=x", [["https://app.test/#/table"], [M]]) === "focus");
+check("another page of the site is left alone, and so is an app this worker does not run", await tap("/#/results?o=match&u=x", [["https://app.test/admin.html"]]) === `open ${M}`
+  && await tap("/#/results?o=match&u=x", [["https://app.test/", false]]) === `focus, open ${M}`);
+check("an alert can never lead to another website", await tap("https://evil.example/x", []) === "open https://app.test/");
 console.log(fails ? `\n${fails} FAILED` : "\nall checks passed");
 process.exit(fails ? 1 : 0);
