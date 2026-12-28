@@ -79,6 +79,7 @@ ev = k.of_tournament(jac, gs, "2027-01-23")
 check("with fixtures: only the side Kenya plays in", [e["team"] for e in ev] == ["men-u21"] and len(ev[0]["games"]) == 2)
 n = k.coming(ev, "2027-01-23")["game"]
 check("the next game, from Kenya's side", (n["opp"], n["away"], n["date"], n["time"], "for" in n) == ("Ghana", True, "2027-01-24", "16:00", False))
+check("a name keeps its own year, one without gets the year it starts in", [k.of_tournament({**jac, "name": n, "start_date": "2028-03-18", "end_date": "2028-03-22"}, [], "2027-01-01")[0]["name"] for n in ("African Games 2027", "Africa Cup of Nations")] == ["African Games 2027", "Africa Cup of Nations 2028"])
 check("tournaments of clubs, and one that ended without Kenya, are left out", not k.of_tournament({**jac, "name": "Africa Cup for Club Champions 2027"}, [], "2026-12-28")
       and not k.of_tournament({**jac, "name": "Gesoko Memorial"}, [], "2026-12-28") and not k.of_tournament(jac, [], "2027-02-02"))
 check("which team a tournament is for", [(k.age(n), k.is_five(n)) for n in ("Junior Africa Cup 2027", "FIH Youth Hockey5s World Cup 2026", "Africa Cup of Nations 2027", "Hockey5s World Cup 2028", "African Youth Games 2027")]

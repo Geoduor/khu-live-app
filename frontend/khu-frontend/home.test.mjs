@@ -45,7 +45,8 @@ const answers = {
   "/api/standings/all": { standings: { premier_league_men: { standings: [{ team: "Western Jaguars", points: "38", team_logo_url: "", played: "18" }, { team: "Second", points: "37" }] } } },
   "/api/fixtures": { fixtures: [game("05-01-2099 15:00", "Kenya Police", null, "Greensharks", null)] },
   "/api/roundups/latest": { slug: "r", title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: Butali go top", days: "", url: "/news/kenya-hockey-round-up-2026-12-13" },
-  "/api/kenya": { teams: [{ key: "men-u21", name: "Kenya under-21 men", short: "U21 men", next: { id: "jac.men", team: "men-u21", name: "Junior Africa Cup", place: "Nairobi", start: soon(5), end: soon(12), tid: "jac", out: false, game: null } }] },
+  "/api/kenya": { teams: [{ key: "men-u21", name: "Kenya under-21 men", short: "U21 men", next: { id: "jac.men", team: "men-u21", name: "Junior Africa Cup", place: "Nairobi", start: soon(5), end: soon(12), tid: "jac", out: false, game: null } },
+    { key: "women", name: "Kenya women", short: "Women", next: { id: "ac.women", team: "women", name: "Africa Cup", place: "Nairobi", start: soon(-1), end: soon(4), tid: "ac", out: true, game: { date: soon(0), time: "14:00", stage: "Pool A", opp: "Egypt", id: "x1", live: { for: 7, against: 8, status: "Q3" } } } }], next: { team: "women" } },
   "/api/highlights/latest": { videos: [{ youtube_id: "abcdefghijk", title: "Butali 4–1 Sikh Union", subtitle: "Premier League Men" }] },
 };
 const quiet = { warn: console.warn, error: console.error };
@@ -65,7 +66,8 @@ const data = JSON.parse(json);
 check("answers with a page", page.status === 200 && /text\/html/.test(page.headers["Content-Type"]), `${page.status}`);
 check("the latest results are in it", drawn.includes("Butali Warriors") && drawn.includes("Sikh Union Nairobi") && /matches · 9 goals/.test(drawn.replace(/<!-- -->/g, "")));
 check("so are the table leader, the next game and the round-up", drawn.includes("Western Jaguars") && drawn.includes("Kenya Police") && drawn.includes("Butali go top"));
-check("Kenya's coming tournament, with a link to the team's page", drawn.includes("Junior Africa Cup") && drawn.includes('href="/kenya/men-u21"') && Boolean(data.data["/api/kenya"]));
+check("Kenya's coming tournament, with a link to the team's page", drawn.includes("Junior Africa Cup") && drawn.includes('href="/kenya/men-u21"') && data.data["/api/kenya"].next.team === "women");
+check("a game that is on: its time, not a score that would be minutes old", drawn.includes("Kenya v Egypt") && drawn.includes("14:00") && !drawn.includes("7 – 8") && !json.includes('"live"'));
 check("one heading, and links to the main pages and each league's table", count(page.body, /<h1/g) === 1 && ["/leagues/", "/results/", "/fixtures/", "/tournaments/", "/teams/", "/seasons/", "/news/", "/leagues/premier-league-men"].every((h) => drawn.includes(`href="${h}"`)));
 check("kick-off times are Kenyan", drawn.includes("15:00"));
 check("a team name can never become code", !page.body.includes("<img src=x") && !json.includes("<"));

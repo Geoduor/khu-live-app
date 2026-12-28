@@ -4,6 +4,7 @@ import { dayText, todayKey, weekdayRange } from "../utils/days";
 import { KENYA, liveScore, whenIs } from "../utils/kenya";
 import { ordinal } from "../utils/ordinal";
 import ErrorState from "./ErrorState";
+import FanVote from "./FanVote";
 import Flag from "./Flag";
 import { PinIcon, TrophyIcon } from "./Icons";
 import LoadingState from "./LoadingState";
@@ -82,6 +83,7 @@ function Top({ data, last, onOpenTournament, onEvent }) {
         {n?.tid && <button type="button" onClick={() => onOpenTournament(n.tid, data.team.split("-")[0])}><TrophyIcon size={20} />Tournament</button>}
         <GroundLink ground={n?.ground} />
       </div>
+      {g?.votes && <div className="ke-vote"><FanVote votes={g.votes} home={g.away ? g.opp : KENYA} away={g.away ? KENYA : g.opp} /></div>}
     </>
   );
 }

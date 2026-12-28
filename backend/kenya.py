@@ -122,7 +122,7 @@ def of_tournament(t: dict, games: list, today: str, extra: dict = None, live_of=
         teams = {n for m in division if (m.get("group_name") or "").strip() for n in (m["home_team"], m["away_team"])}
         pos, of = more.get("pos") or placing(KENYA, mine), more.get("of") or len(teams)
         out.append({"id": f"{t['id']}.{side}", "team": side + age(name), **({"five": True} if is_five(name) else {}),
-                    "name": name if year and year in name else f"{name} {year}".strip(), "place": (t.get("venue") or "").split(",")[-1].strip(), "venue": t.get("venue") or "",
+                    "name": name if re.search(r"\b(19|20)\d\d\b", name) else f"{name} {year}".strip(), "place": (t.get("venue") or "").split(",")[-1].strip(), "venue": t.get("venue") or "",
                     "start": start, "end": end, "tid": t["id"], "games": [_game(m, live_of and live_of(m["match_id"])) for m in sorted(mine, key=lambda m: m.get("date") or "9999")],
                     **({"pos": pos, "of": of} if pos and of else {}), **{k: more[k] for k in ("squad", "coach") if more.get(k)}})
     return out

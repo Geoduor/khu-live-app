@@ -270,6 +270,10 @@ same form: the entry is kept because it carries scorers. Tested in
   a person entered, never invent teams. Add a new FIH tournament by mapping our
   id to its `series_name` in `fih_feed.TOURNAMENTS` (and the YouTube channel in
   `yt_highlights.DEFAULT` or `YT_HIGHLIGHT_CHANNELS`).
+- Kenya's national teams: `kenya.py` counts, `tms_feed.py` fills in their tournaments from FIH's match system. The past is
+  a file (`past_data/kenya.json`); new tournaments come from the app's own. Under-18 players may be named in the app but
+  not on the pages for search engines (`seo_kenya.py`).
+- Fan votes (`fan_votes.py`) store no phone number, name, address or unscrambled id. Keep it so, and never present them as odds.
 - Live data must not be served stale: in `edge/worker.js` live routes carry the
   `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint.
 - Match-centre data comes from FIH's provider (Sportradar). Keep it light and

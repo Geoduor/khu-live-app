@@ -1854,6 +1854,27 @@ span.hm-mini{ cursor:default; }
 .ma > :disabled{ opacity:.6; }
 .ma > :focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 
+/* "Who will win?" (components/FanVote.jsx): on match pages, in the game sheet of a tournament and on Kenya's pages */
+.fv{ margin-top:12px; padding:16px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--card); box-shadow:var(--shadow-sm); }
+.fv-list{ display:grid; gap:8px; }
+.fv-row{ position:relative; display:flex; align-items:center; gap:12px; width:100%; min-height:44px; box-sizing:border-box; padding:8px 12px; border:1px solid var(--border); border-radius:var(--r-sm); background:none; font:inherit; font-size:var(--fs-sm); font-weight:700; line-height:1.25; color:var(--white); text-align:left; overflow:hidden; }
+button.fv-row{ cursor:pointer; color:var(--red); }
+:root[data-theme="dark"] button.fv-row{ color:#ff7a7a; }
+button.fv-row:disabled{ opacity:.6; }
+button.fv-row:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+.fv-row.on{ border-color:var(--red); }
+.fv-bar{ position:absolute; inset:0 auto 0 0; background:var(--surface); transition:width .3s; }
+.fv-row.on .fv-bar{ background:rgba(187,0,0,.1); }
+:root[data-theme="dark"] .fv-row.on .fv-bar{ background:rgba(255,122,122,.16); }
+.fv-name, .fv-row b{ position:relative; }
+.fv-name{ flex:1; min-width:0; overflow-wrap:anywhere; }
+.fv-name small{ margin-left:8px; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
+.fv-name .fv-won{ font-weight:800; color:#0a7a3d; }
+:root[data-theme="dark"] .fv-name .fv-won{ color:#9be3b3; }
+.fv-row b{ font-size:var(--fs-md); font-weight:800; font-variant-numeric:tabular-nums; color:var(--white); }
+.fv-foot{ margin:8px 0 0; font-size:var(--fs-xs); line-height:1.5; color:var(--muted); }
+@media (prefers-reduced-motion:reduce){ .fv-bar{ transition:none; } }
+
 /* ══════════════════════════════════════════════════════════════
    MATCH ROWS (components/MatchRows.jsx): Fixtures, Results and the
    past-matches archive. One compact row per match, grouped by day and
@@ -2253,6 +2274,9 @@ span.mh-team{ cursor:default; }
 .ke-mid{ display:flex; flex-direction:column; align-items:center; gap:4px; min-width:84px; }
 .ke-mid b{ font-size:var(--fs-num); font-weight:800; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .ke-mid small{ font-size:var(--fs-xs); font-weight:600; color:rgba(255,255,255,.75); }
+.ke-vote{ margin:-8px 0 16px; }
+.ms-vote{ padding:8px 16px 12px; }
+.ms-vote .fv{ margin:0; padding:0; border:0; box-shadow:none; }
 .ke-event{ margin-top:8px; font-size:var(--fs-md); font-weight:800; line-height:1.3; }
 .ke-wait{ margin:12px 0 0; padding-top:12px; border-top:1px solid rgba(255,255,255,.14); font-size:var(--fs-sm); line-height:1.45; color:rgba(255,255,255,.9); }
 .ke-last{ display:grid; gap:4px; width:100%; margin:0; padding:0; border:0; background:none; font:inherit; color:inherit; text-align:left; cursor:pointer; }
@@ -2271,7 +2295,7 @@ span.mh-team{ cursor:default; }
 .ke-link:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 .ke-link-flag{ display:flex; align-items:center; justify-content:center; gap:8px; padding:8px 12px; }
 .ke-h{ margin:16px 0 8px; }
-.ke-day{ flex-direction:column; line-height:1.3; text-align:center; }
+.mr-st.ke-day{ flex-direction:column; font-size:var(--fs-xs); line-height:1.3; text-align:center; }
 .ke-day small{ font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
 
 .ms-so{ margin:0; padding:0 16px 8px; text-align:center; font-size:var(--fs-sm); font-weight:700; }

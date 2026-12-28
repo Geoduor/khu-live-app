@@ -175,12 +175,16 @@ export const getTournament = (id) => api.get(`/api/tournaments/${encodeURICompon
 export const getTournamentMatch = (id, matchId) => api.get(`/api/tournaments/${encodeURIComponent(id)}/match/${encodeURIComponent(matchId)}`).then(r => r.data);
 
 // ── Kenya's national teams (backend: kenya.py) ──
-/** The six teams and what each plays next. */
-export const getKenya = () => kept("/api/kenya");
+/** The six teams and what each plays next. Not kept while a game is on: a score is never shown from yesterday. */
+export const getKenya = () => kept("/api/kenya", undefined, (d) => !d.teams?.some((t) => t.next?.game?.live));
 export const peekKenya = () => peek("/api/kenya");
 /** One team: next game, tournaments with games and squads, finishes, opponents, scorers. team: "men", "women-u21", … */
-export const getKenyaTeam = (team) => kept(`/api/kenya/${team}`);
+export const getKenyaTeam = (team) => kept(`/api/kenya/${team}`, undefined, (d) => !d.next?.game?.live);
 export const peekKenyaTeam = (team) => peek(`/api/kenya/${team}`);
+
+// ── "Who will win?" (backend: fan_votes.py; the votes so far come with the game's page) ──
+/** answer: "home", "draw" or "away". voter: this phone's random number. Returns the votes with this one in them. */
+export const sendVote = (game, answer, voter) => api.post("/api/votes", { game, answer, voter }).then((r) => r.data);
 
 // ── Past matches archive + status notices ──
 export const getMatchHistory = (params = {}) => kept("/api/matches/history", params);

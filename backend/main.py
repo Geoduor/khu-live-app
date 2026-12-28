@@ -59,6 +59,7 @@ import dbconn
 import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
+import fan_votes
 import kenya as _kenya
 import sheet_feed
 import tms_feed
@@ -4991,7 +4992,11 @@ def kenya_team(team: str):
     """One national team: next game, every tournament with its games and squad, finishes, opponents and scorers."""
     if team not in _kenya.TEAMS:
         raise HTTPException(status_code=404, detail="Team not found.")
-    return _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page)
+    page = _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page)
+    game = (page["next"] or {}).get("game")
+    if game:
+        page["next"]["game"] = {**game, **_cup_ballot(game["id"])}
+    return page
 
 
 @app.get("/api/admin/tms-feed/status")
@@ -5134,7 +5139,7 @@ def tournament_match_centre(tournament_id: str, match_id: str):
     m = next((x for x in db.load_tournament_matches(tournament_id) if x["match_id"] == match_id), None)
     if not m:
         raise HTTPException(status_code=404, detail="Game not found.")
-    return {"match_id": match_id, "details": db.load_match_detail(match_id)}
+    return {"match_id": match_id, "details": db.load_match_detail(match_id), **_cup_ballot(match_id)}
 
 
 @app.get("/api/admin/match-centre/status")
@@ -7521,6 +7526,66 @@ def calendar_file(request: Request, match: str = Query(max_length=500)):
                     headers={"Content-Disposition": f'inline; filename="{name}.ics"', "Cache-Control": "no-cache"})
 
 
+# ── Fan votes: who will win a game that is still to come (fan_votes.py) ──
+VOTES_PER_ADDRESS = 100  # on one game in a day; whole neighbourhoods share one address on the mobile networks
+_NO_TEAM = re.compile(r"^(winner|loser|runner[- ]?up)\b|^\d+(st|nd|rd|th)\b|^(tbc|tbd|bye)?$", re.I)  # "Winner QF1": nobody to vote for yet
+
+
+def _ballot(game: str, m: dict) -> dict:
+    """{votes: {game, open, home, draw, away, knockout?}} for a game's page: how the fans voted, and whether one still can.
+    {} when there is nothing to show. A knockout game always has a winner, so a draw cannot be voted for."""
+    try:
+        when, status = _parse_match_date(m.get("date") or ""), (m.get("status_info") or {}).get("status")
+        to_come = m.get("home_score") is None and not m.get("is_live") and status in (None, "rescheduled")
+        is_open = (to_come and not any(_NO_TEAM.search((m.get(side) or "").strip()) for side in ("home_team", "away_team"))
+                   and fan_votes.is_open(when, ":" in (m.get("date") or ""), datetime.now(_seo.EAT).replace(tzinfo=None)))
+        n = fan_votes.counts(db, m.get("votes_under") or game)
+    except Exception as e:  # noqa: BLE001: no vote may keep a game's page from opening
+        logger.warning("Fan votes not shown: %s", type(e).__name__)
+        return {}
+    return {"votes": {"game": game, "open": is_open, **n, **({"knockout": True} if m.get("knockout") else {})}} if is_open or any(n.values()) else {}
+
+
+def _cup_game(match_id: str):
+    """A tournament's game for _ballot, or None. Its votes are kept with the names of the teams: should other teams play after
+    all, or the two change sides in the list, the voting starts again."""
+    m = next((x for x in db.load_tournament_matches() if x["match_id"] == match_id), None)
+    return m and {**m, "is_live": bool(fih_feed.live_for(match_id)), "knockout": not (m.get("group_name") or "").strip(), "votes_under": f"{match_id} {m['home_team']} v {m['away_team']}"}
+
+
+def _cup_ballot(match_id: str) -> dict:
+    m = _cup_game(match_id)
+    return _ballot(match_id, m) if m else {}
+
+
+class VoteInput(BaseModel):
+    game: str = Field(min_length=3, max_length=500)  # its page at KHU, or the id of a tournament's game
+    answer: str = Field(pattern="^(home|draw|away)$")
+    voter: str = Field(pattern="^[0-9a-f]{32}$")  # a number the phone made up, so that it counts once
+
+
+@app.post("/api/votes")
+def vote_on_game(payload: VoteInput, request: Request):
+    """Who will win? One vote per phone, which can be changed until the game starts. Returns the votes so far."""
+    _rate_limit(request, "vote", 30, 60)
+    lists = cache.get("fixtures_results") or {}
+    m = next((_with_status([{**x, "is_live": key == "live"}])[0] for key in ("live", "results", "fixtures") for x in lists.get(key) or []
+              if x.get("match_url") == payload.game), None) or _cup_game(payload.game)
+    if not m:
+        raise HTTPException(status_code=404, detail="Game not found.")
+    votes = _ballot(payload.game, m).get("votes")
+    if not votes or not votes["open"]:
+        raise HTTPException(status_code=409, detail="Voting on this game is closed.")
+    if payload.answer == "draw" and votes.get("knockout"):
+        raise HTTPException(status_code=422, detail="This game always has a winner.")
+    _rate_limit(request, f"vote {payload.game}", VOTES_PER_ADDRESS, 86400)
+    return {**votes, **fan_votes.vote(db, m.get("votes_under") or payload.game, payload.voter, payload.answer, _seo_today())}
+
+
+scheduler.add_job(lambda: fan_votes.tidy(db, _seo_today()), "interval", hours=24, id="fan_votes", replace_existing=True, max_instances=1,
+                  coalesce=True, next_run_time=datetime.now() + timedelta(minutes=12))
+
+
 @app.get("/api/match")
 def get_match_detail(url: str, request: Request):
     """
@@ -7529,6 +7594,11 @@ def get_match_detail(url: str, request: Request):
     data — never guessed or constructed.
     """
     _rate_limit(request, "match", 60, 60)
+    page = _match_page(url)
+    return {**page, **_ballot(url, page)}
+
+
+def _match_page(url: str) -> dict:
     if not _is_khu_image_url(url) or len(url) > 500:  # host check (works for any KHU page URL)
         raise HTTPException(status_code=400, detail="Invalid match URL — must be a kenyahockeyunion.org link")
     # Only fetch pages we already know are matches (from the cached fixtures/

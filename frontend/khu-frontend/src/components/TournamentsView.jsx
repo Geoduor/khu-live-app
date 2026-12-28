@@ -7,6 +7,7 @@ import Flag from "./Flag";
 import { isKenya, flagFor } from "../utils/flags";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
+import FanVote from "./FanVote";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 import { daysBetween, parseDate, startsLabel, todayKey, weekdayRange } from "../utils/days";
 
@@ -367,11 +368,12 @@ function EvIcon({ kind }) {
 }
 
 // Match centre sheet: score by half, goal scorers with the minute, cards — where the game is linked to FIH's match centre.
-function MatchSheet({ tid, m, onClose, onWatch }) {
+function MatchSheet({ tid, m, fih, onClose, onWatch }) {
   const [det, setDet] = useState(undefined);
+  const [votes, setVotes] = useState(null);
   useEffect(() => {
     let alive = true;
-    const load = () => getTournamentMatch(tid, m.match_id).then((r) => alive && setDet(r.details || null)).catch(() => alive && setDet((d) => (d === undefined ? null : d)));
+    const load = () => getTournamentMatch(tid, m.match_id).then((r) => { if (alive) { setDet(r.details || null); setVotes(r.votes || null); } }).catch(() => alive && setDet((d) => (d === undefined ? null : d)));
     load();
     const iv = setInterval(() => { if (document.visibilityState === "visible") load(); }, 20000);
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -409,6 +411,7 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
             ))}
           </div>
         )}
+        {votes && <div className="ms-vote"><FanVote votes={votes} home={m.home_team} away={m.away_team} won={done ? (winnerOf(m) === m.home_team ? "home" : winnerOf(m) === m.away_team ? "away" : "draw") : ""} /></div>}
         {det !== null && (
           <div className="ms-body">
             {det === undefined ? <div className="ms-note">Loading game details…</div>
@@ -426,7 +429,7 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
           </div>
         )}
         <div className="ms-foot">
-          <span>{det?.source === "sheet" ? "Goal scorers: organisers' sheet" : det ? "Match data: FIH match centre" : "Score entered by KHU Live"}</span>
+          <span>{det?.source === "sheet" ? "Goal scorers: organisers' sheet" : det || fih ? "Match data: FIH match centre" : "Score entered by KHU Live"}</span>
           {m.highlight && <button type="button" className="cx-hl-link" onClick={() => onWatch(m)}><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>Highlights</button>}
         </div>
       </div>
@@ -797,7 +800,7 @@ function TournamentDetail({ id, onBack, place, onPlace, onOpenKenya }) {
               )}
             </>
           )}
-          {sheet && !watching && <MatchSheet tid={id} m={matches.find((x) => x.match_id === sheet.match_id) || sheet} onClose={closeSheet} onWatch={(m) => setWatching(m)} />}
+          {sheet && !watching && <MatchSheet tid={id} fih={data.scorers_from === "fih"} m={matches.find((x) => x.match_id === sheet.match_id) || sheet} onClose={closeSheet} onWatch={(m) => setWatching(m)} />}
           {watching && watching.highlight && <HighlightModal m={watching} onClose={() => setWatching(null)} />}
         </>
       )}

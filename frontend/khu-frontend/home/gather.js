@@ -49,6 +49,8 @@ export async function gather(now = Date.now()) {
   if (highlights?.videos?.length) {
     data["/api/highlights/latest"] = { videos: highlights.videos.map((v) => ({ youtube_id: v.youtube_id, title: v.title, subtitle: v.subtitle, credit: v.credit })) };
   }
-  if (soon(kenya).length) data["/api/kenya"] = kenya;
+  // Without the score of a game that is on: this page can be ten minutes old, and the app asks for the score itself.
+  const early = (n) => (n?.game?.live ? { ...n, game: { ...n.game, live: undefined } } : n);
+  if (soon(kenya).length) data["/api/kenya"] = { next: { team: kenya.next?.team }, teams: kenya.teams.map((t) => ({ ...t, next: early(t.next) })) };
   return { at: Math.floor(now / HOUR_MS) * HOUR_MS, data, leaders };
 }
