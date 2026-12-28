@@ -32,15 +32,16 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/players/{player_id}/photo` | The player's photo (cached for a day, `nosniff`, sandboxed CSP). 404 when none |
 | GET | `/api/stats?league=PLM&season=` | One league in one season (default: this one): `scorers` and `cards` by player, `named` (games and goals KHU's sheets cover), `teams` (`attack`, `defence`, `clean_sheets`, `unbeaten`; `complete` is false when too many results are missing and only the table's goals are given), `games` (totals, `biggest_wins`, `most_goals`). 404 when nothing is on record. Rate-limited |
 | GET | `/api/players/top-scorers?league_short=` | This season's goals leaderboard. Merges admin/agent season stat lines (authoritative) with goals tallied from the scorers of results — no double counting. The app uses `/api/stats` |
-| GET | `/api/matches/history` | The permanent match archive: filter by `league_short`, `season`, `team`, `kind` (`results` or `fixtures`), `date_from`, `date_to`. Matches with a status notice carry `status_info`, and `scorers` and `cards` where they are known |
-| GET | `/api/seasons` | Every past season since 2009, newest first: its leagues (`table`, number of `results` and of players who changed club (`moves`), who `won` it, with the newspaper that says so where KHU has no final table), the season's `awards`, a `note` for seasons not played, and `current`, this season's year |
+| GET | `/api/news` | What KHU published on its website, newest first: `items` with `kind` (`magazine` or `news`), `title`, `date`, `issue` (0 when KHU gives no number), `text` (the first lines of a news text), `url` (KHU's page), `pdf` and its size in `bytes`, `image` and `cover` (small and large picture on KHU's site; load them through `/api/logo`) |
+| GET | `/api/matches/history` | The permanent match archive: filter by `league_short`, `season` (a year, or `now` for the one each league shows), `team`, `kind` (`results` or `fixtures`), `date_from`, `date_to`. Matches with a status notice carry `status_info`, and `scorers` and `cards` where they are known |
+| GET | `/api/seasons` | Every past season since 2009, newest first: its leagues (`table`, number of `results` and of players who changed club (`moves`), who `won` it, with the newspaper that says so where KHU has no final table), the season's `awards`, a `note` for seasons not played, and `current`, this season's year. A league is not in the season it is still playing: leagues go on to the next one separately, and `season` in `/api/standings/{league}` says which one each shows |
 | GET | `/api/seasons/{label}` | One past season: each league's table, and `about`, where the table comes from when it is not KHU's own final one |
 | GET | `/api/history/honours` | Roll of honour: the team in position 1 of each league, per saved season |
 | GET | `/api/sponsors/active` | The sponsor to show (if any), within its dates |
 | POST | `/api/analytics/hit`, `/api/analytics/install` | Private, cookie-free counts (screen views, installs). Respects Do Not Track |
 | GET | `/api/tournaments` | All tournaments with `matches_total` / `matches_played`. Separate from league data |
 | GET | `/api/tournaments/{id}` | One tournament: details, matches grouped by stage (chronological: first game at the top, Final last), computed group tables and `rosters` (real team names per gender/section, used for dropdowns) |
-| GET | `/api/playoffs/nlm` | National League playoff bracket |
+| GET | `/api/playoffs/nlm` | National League playoff bracket of 2026; 404 once a zone shows a later season |
 | GET | `/api/logo?url=` | Proxies a KHU-hosted team logo image (works around suspected hotlink protection) |
 | POST | `/api/refresh` | Start a background refresh and return immediately (`Refresh started`, or `A refresh is already running`). Rate-limited to once per 60 s; only one scrape runs at a time |
 
@@ -203,6 +204,11 @@ Admin only (`x-admin-token`).
 | GET | `/api/admin/backup/status`, POST `/api/admin/backup/run` | Off-site backup configured? / run it now |
 | POST | `/api/admin/restore` | Restore a backup file. Existing agents and player profiles are kept; never deletes |
 | POST | `/api/admin/seasons/snapshot` | Freeze the current season into history (append-only) |
+| GET | `/api/admin/league-seasons` | Admin: the season each league shows, a newer one of KHU's with what it waits for (`found`), and the one it can go back to |
+| POST | `/api/admin/league-seasons/{league}/{start or back}` | Admin: start the season that waits now, or go back to the one before. 409 with the reason when it cannot be done; nothing changes then |
+| GET | `/api/admin/news` | Admin: every post of KHU, with `hidden`, and how many new ones are `held` back |
+| POST | `/api/admin/news/read` | Admin: read KHU's website now and take whatever is new |
+| POST | `/api/admin/news/{id}/{hide or show}` | Admin: take a post off the app, or put it back |
 | POST | `/api/admin/seasons/import`, GET `/api/admin/seasons/export` | Add a past season from a file / export all |
 | GET | `/api/admin/past-seasons` | Known KHU season numbers, which are imported, league choices, the running job |
 | POST | `/api/admin/past-seasons/check` | `{numbers: "36, 40-45"}`: look up what each number is on KHU's site (max 60); saves nothing |

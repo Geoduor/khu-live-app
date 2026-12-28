@@ -3,6 +3,7 @@ import { TrophyIcon } from "./Icons";
 import TeamLogo from "./TeamLogo";
 import SponsorSlot from "./SponsorSlot";
 import { shortHeadline } from "./RoundupLink";
+import { HomeNews } from "./KhuNews";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { parseKhuDate } from "../utils/khuDate";
@@ -19,6 +20,7 @@ import { getAllStandings, getLatestRoundup, getHighlights, peekLeaders, leadersO
  *   3. Results and fixtures as small side-scrolling cards, so a busy weekend
  *      never makes the page longer.
  *   4. The top of the main tables, with all eight a tap away.
+ *   5. The two newest posts of KHU's own website (KhuNews.jsx).
  * Everything that opens a page is a real link (AppLink): this screen is also drawn on the server, so it can be
  * read and used before the app has loaded (docs/HOME_PAGE.md).
  * Sharing, favourite stars and full match details stay on the match page and
@@ -167,7 +169,7 @@ function Featured({ m, mode, onOpenMatch }) {
 }
 
 export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live, loadingFixtures, loadingResults,
-  onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onGoToResults, onGoToFixtures, onGoToCups, onFollowTeams }) {
+  onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onOpenNews, onGoToResults, onGoToFixtures, onGoToCups, onFollowTeams }) {
   const liveList = useMemo(() => (live?.live || []).filter((m) => m.home_team), [live]);
   const resultList = useMemo(() => results?.most_recent || results?.results || [], [results]);
   const fixtureList = useMemo(() => (fixtures?.fixtures || []).filter((m) => m && m.home_team), [fixtures]);
@@ -360,6 +362,8 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
           </div>
         )}
       </section>
+
+      <HomeNews onOpenNews={onOpenNews} />
 
       <div className="hm-block"><SponsorSlot /></div>
 

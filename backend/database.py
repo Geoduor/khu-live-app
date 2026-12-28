@@ -433,7 +433,7 @@ def save_manual_result(result: dict) -> str:
     as the ID for later editing/deleting via the admin endpoints)."""
     conn = get_connection()
     cur = conn.cursor()
-    key = _manual_result_key(result)
+    key = _season_key(_manual_result_key(result), result)
     cur.execute("""
         INSERT INTO manual_results_store (match_key, data_json, entered_at)
         VALUES (?, ?, ?)
@@ -446,10 +446,43 @@ def save_manual_result(result: dict) -> str:
     return key
 
 
-def load_manual_results() -> list:
+_SEASON_STORES = ("manual_results_store", "manual_team_stats_store", "manual_player_stats_store")
+
+
+def _season_key(key: str, record: dict) -> str:
+    """An entry of a season that is over has its own key, so the next season's entry for the same team or player does
+    not take its place."""
+    return f"{key}|{record['season_over']}" if record.get("season_over") else key
+
+
+def set_aside(league_short: str, season: str, back: bool = False) -> int:
+    """When a league goes on to its next season, what was entered by hand for the old one (results, table corrections,
+    player lines) stays stored but is not used any more: "season_over" in the entry names the season, and the loaders
+    below leave it out unless asked with over=True. back=True undoes it. Returns how many entries changed."""
+    conn, n = get_connection(), 0
+    try:
+        for table in _SEASON_STORES:
+            col = "match_key" if table == "manual_results_store" else "stat_key"
+            for row in conn.execute(f"SELECT {col} AS k, data_json FROM {table}").fetchall():
+                r = json.loads(row["data_json"])
+                if (r.get("league_short") or "").upper() != league_short.upper() or r.get("season_over", "") != (season if back else ""):
+                    continue
+                key = row["k"].removesuffix(f"|{season}") if back else _season_key(row["k"], {"season_over": season})
+                r.pop("season_over", None)
+                conn.execute(f"UPDATE {table} SET {col} = ?, data_json = ? WHERE {col} = ?",
+                             (key, json.dumps(r if back else {**r, "season_over": season}), row["k"]))
+                n += 1
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
+def load_manual_results(over: bool = False) -> list:
     """Load every manually-entered result. Returns [] if none. Each
     dict includes its own match_key (added here, not stored inside
-    data_json) so the admin UI can reference it for deletion."""
+    data_json) so the admin UI can reference it for deletion.
+    over: also those of seasons that are over (set_aside)."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT match_key, data_json FROM manual_results_store")
@@ -459,7 +492,8 @@ def load_manual_results() -> list:
     for row in rows:
         r = json.loads(row["data_json"])
         r["match_key"] = row["match_key"]
-        results.append(r)
+        if over or not r.get("season_over"):
+            results.append(r)
     return results
 
 
@@ -491,7 +525,7 @@ def save_team_stats(league_short: str, team_name: str, stats: dict) -> str:
     partial overrides are merged onto the live-scraped row."""
     conn = get_connection()
     cur = conn.cursor()
-    key = _team_stat_key(league_short, team_name)
+    key = _season_key(_team_stat_key(league_short, team_name), stats)
     record = {"league_short": league_short.strip().upper(), "team_name": team_name.strip(), **stats}
     cur.execute("""
         INSERT INTO manual_team_stats_store (stat_key, data_json, entered_at)
@@ -505,9 +539,9 @@ def save_team_stats(league_short: str, team_name: str, stats: dict) -> str:
     return key
 
 
-def load_team_stats() -> list:
+def load_team_stats(over: bool = False) -> list:
     """Load every manual team-stat correction. Each dict includes its
-    own stat_key for later deletion."""
+    own stat_key for later deletion. over: see load_manual_results."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT stat_key, data_json FROM manual_team_stats_store")
@@ -517,7 +551,8 @@ def load_team_stats() -> list:
     for row in rows:
         r = json.loads(row["data_json"])
         r["stat_key"] = row["stat_key"]
-        out.append(r)
+        if over or not r.get("season_over"):
+            out.append(r)
     return out
 
 
@@ -667,7 +702,7 @@ def save_player_stats(league_short: str, team_name: str, player_name: str, stats
     """Upsert one player's season-to-date stat line."""
     conn = get_connection()
     cur = conn.cursor()
-    key = _player_stat_key(league_short, team_name, player_name)
+    key = _season_key(_player_stat_key(league_short, team_name, player_name), stats)
     record = {
         "league_short": league_short.strip().upper(),
         "team_name": team_name.strip(),
@@ -686,9 +721,9 @@ def save_player_stats(league_short: str, team_name: str, player_name: str, stats
     return key
 
 
-def load_player_stats() -> list:
+def load_player_stats(over: bool = False) -> list:
     """Load every player's stat line. Each dict includes its own
-    stat_key for later deletion."""
+    stat_key for later deletion. over: see load_manual_results."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT stat_key, data_json FROM manual_player_stats_store")
@@ -698,7 +733,8 @@ def load_player_stats() -> list:
     for row in rows:
         r = json.loads(row["data_json"])
         r["stat_key"] = row["stat_key"]
-        out.append(r)
+        if over or not r.get("season_over"):
+            out.append(r)
     return out
 
 
@@ -1818,7 +1854,9 @@ def _forget_archive(keys=None):
 
 def archive_matches(items: list) -> int:
     """items = [(match_key, match_dict)]. Upsert; a score once archived is never
-    replaced by a score-less copy of the same match. Returns rows written."""
+    replaced by a score-less copy of the same match. A match's "season" says
+    which season it is filed under (a season can end in the next year); without
+    one it is the year of its date. Returns rows written."""
     if not items:
         return 0
     if time.time() - _archive_known["at"] > _ARCHIVE_KNOWN_SECONDS:
@@ -1847,7 +1885,7 @@ def archive_matches(items: list) -> int:
                 else:
                     cur = conn.execute("""UPDATE match_archive SET league_short=?, season=?, match_date=?, home_team=?, away_team=?,
                                     data_json=?, last_seen=?, played=? WHERE match_key=?""",
-                                 (m.get("league_short", ""), key.rsplit("|", 1)[1][:4], key.rsplit("|", 1)[1],
+                                 (m.get("league_short", ""), str(m.get("season") or key.rsplit("|", 1)[1])[:4], key.rsplit("|", 1)[1],
                                   m.get("home_team", ""), m.get("away_team", ""), json.dumps(data, ensure_ascii=False), now,
                                   1 if _HAS_SCORE(data) else 0, key))
                     if cur.rowcount != 0:
@@ -1856,7 +1894,7 @@ def archive_matches(items: list) -> int:
                         continue
             conn.execute("""INSERT INTO match_archive (match_key, league_short, season, match_date, home_team, away_team,
                             data_json, first_seen, last_seen, played) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                         (key, m.get("league_short", ""), key.rsplit("|", 1)[1][:4], key.rsplit("|", 1)[1],
+                         (key, m.get("league_short", ""), str(m.get("season") or key.rsplit("|", 1)[1])[:4], key.rsplit("|", 1)[1],
                           m.get("home_team", ""), m.get("away_team", ""), json.dumps(data, ensure_ascii=False), now, now,
                           1 if _HAS_SCORE(data) else 0))
             seen[key] = data
@@ -1869,13 +1907,17 @@ def archive_matches(items: list) -> int:
 
 
 def query_match_archive(league="", team="", date_from="", date_to="", season="", limit=50, offset=0, kind="", today="") -> dict:
+    """season: a year, or {league: year} for a different one in each league."""
     conn = get_connection()
     try:
         _ensure_archive_tables(conn)
         where, args = [], []
         if league:
             where.append("league_short = ?"); args.append(league.upper())
-        if season:
+        if isinstance(season, dict):
+            where.append("(" + " OR ".join(["(league_short = ? AND season = ?)"] * len(season)) + ")")
+            args += [x for pair in season.items() for x in pair]
+        elif season:
             where.append("season = ?"); args.append(season)
         if date_from:
             where.append("match_date >= ?"); args.append(date_from)

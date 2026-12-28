@@ -6,6 +6,8 @@ vi.mock("../api", () => ({
   getLatestRoundup: () => Promise.resolve({ title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 1–6 Ulinzi Patriots", url: "/news/kenya-hockey-round-up-2026-12-13" }),
   getSponsors: () => Promise.resolve({ sponsors: [] }),
   getHighlights: () => Promise.resolve({ videos: [] }),
+  getKhuNews: () => Promise.resolve({ items: [] }),
+  peekKhuNews: () => null,
   peekLeaders: () => ({}),
   leadersOf: (d) => Object.fromEntries(Object.entries(d?.standings || {}).map(([k, v]) => [k, v.standings[0]])),
   peekLatestRoundup: () => null,

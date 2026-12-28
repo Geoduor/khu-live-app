@@ -14,6 +14,9 @@ The lists of 2022 to 2026 are kept in past_data/players.json. This season's are 
 is saved in the database and wins over the file, so a finished season keeps its last list.
 
 A player the admin removes stays off the app (player_hidden) even though KHU goes on naming them.
+
+The same pages show a photo of the few players KHU has one of. main._new_photos saves those of players who have none
+here. Each address is used once (player_photo_seen), so a photo the admin takes off does not come back.
 """
 import collections
 import difflib
@@ -25,6 +28,7 @@ import threading
 from datetime import datetime
 
 import past_data
+from khusquads import is_placeholder
 from playerprofiles import player_id, tidy_name
 from team_history import league_gender
 
@@ -48,8 +52,9 @@ def _slug(tr, kind: str) -> tuple:
     return (m.group(1).lower() if m else ""), next((t for t in (" ".join(a.get_text(" ", strip=True).split()) for a in links) if t), "")
 
 
-def parse(soup) -> dict:
-    """A season's player list -> {club: [[player page, name, shirt number?]]}. Clubs get the app's own spelling."""
+def parse(soup, pictures: dict = None) -> dict:
+    """A season's player list -> {club: [[player page, name, shirt number?]]}. Clubs get the app's own spelling.
+    pictures: filled with {player page: address of their photo} where KHU has one."""
     by_page = {c["page"]: name for name, c in past_data.clubs().items() if c.get("page")}
     clubs = {}
     for table in soup.find_all("table"):
@@ -68,6 +73,9 @@ def parse(soup) -> dict:
             players = clubs.setdefault(by_page.get(club_page, club[:120]), [])
             if row not in players:
                 players.append(row)
+            img = cells[0].find("img", src=True)
+            if pictures is not None and img and not is_placeholder(img["src"]):
+                pictures[row[0]] = img["src"]
         break
     return clubs
 
@@ -77,6 +85,7 @@ def _ensure(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS player_lists (season TEXT NOT NULL, league_short TEXT NOT NULL,
                     data_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (season, league_short))""")
     conn.execute("CREATE TABLE IF NOT EXISTS player_hidden (player_id TEXT PRIMARY KEY, hidden_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS player_photo_seen (url TEXT PRIMARY KEY, seen_at TEXT NOT NULL)")
     conn.commit()
 
 
@@ -128,6 +137,25 @@ def set_hidden(db, pid: str, hide: bool):
     _people = None
 
 
+def photos_seen(db) -> set:
+    """The addresses of KHU's player photos that were dealt with."""
+    conn = db.get_connection()
+    try:
+        _ensure(conn)
+        return {r["url"] for r in conn.execute("SELECT url FROM player_photo_seen").fetchall()}
+    finally:
+        conn.close()
+
+
+def photo_seen(db, url: str):
+    conn = db.get_connection()
+    try:
+        conn.execute("INSERT INTO player_photo_seen (url, seen_at) VALUES (?,?) ON CONFLICT(url) DO NOTHING", (url, datetime.now().isoformat()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def restore(db, items) -> int:
     """From a backup: lists the database does not have yet."""
     have, n = {(r["season"], r["league_short"]) for r in saved(db)}, 0
@@ -146,15 +174,17 @@ def lists(db) -> dict:
     return out
 
 
-def refresh(db, leagues, season: str, fetch, pause) -> dict:
-    """Read this season's lists again. leagues: [{short, url}]; fetch(url) -> parsed page or None. {league: outcome}."""
+def refresh(db, leagues, fetch, pause, photos: list = None) -> dict:
+    """Read this season's lists again. leagues: [{short, url, year}]; fetch(url) -> parsed page or None. {league: outcome}.
+    photos: filled with (league, club, name, shirt number, address) of every player KHU has a photo of."""
     known, done = lists(db), {}
     size = lambda clubs: sum(len(p) for p in clubs.values())
     for lg in leagues:
-        short, old = lg["short"], known.get((season, lg["short"]), {})
+        short, season = lg["short"], lg["year"]
+        old, pictures = known.get((season, short), {}), {}
         try:
             soup = fetch(lg["url"].split("?")[0] + QUERY)
-            new = parse(soup) if soup is not None else {}
+            new = parse(soup, pictures) if soup is not None else {}
         except Exception as e:  # noqa: BLE001 - one page must not stop the others
             logger.warning("Player list of %s: %s", short, type(e).__name__)
             new = {}
@@ -165,6 +195,9 @@ def refresh(db, leagues, season: str, fetch, pause) -> dict:
         else:
             save(db, season, short, new)
             done[short] = f"{size(new)} players"
+        if photos is not None:
+            photos += [(short, club, name, number[0] if number else None, pictures[page])
+                       for club, players in new.items() for page, name, *number in players if page in pictures]
         pause()
     return done
 

@@ -15,7 +15,8 @@ logger = logging.getLogger("khusquads")
 MAX_PHOTO_BYTES = 300_000
 
 
-def _is_placeholder(src: str) -> bool:
+def is_placeholder(src: str) -> bool:
+    """KHU's grey stand-in for a player or team without a picture."""
     name = (src or "").split("?")[0].rsplit("/", 1)[-1].lower()
     return (not name) or "_st." in name or name.startswith(("player_st", "teams_st", "default"))
 
@@ -58,7 +59,7 @@ def parse_squad(soup, base_url: str = "https://www.kenyahockeyunion.org/") -> li
             if a and not e["player_url"]:
                 e["player_url"] = urljoin(base_url, a["href"])
             img = tds[0].find("img")
-            if img and img.get("src") and not _is_placeholder(img["src"]) and not e["photo_url"]:
+            if img and img.get("src") and not is_placeholder(img["src"]) and not e["photo_url"]:
                 e["photo_url"] = urljoin(base_url, img["src"])
 
     # 2) the picture cards (bigger photos) - they win over the table's thumbnails
@@ -71,7 +72,7 @@ def parse_squad(soup, base_url: str = "https://www.kenyahockeyunion.org/") -> li
         if a and not e["player_url"]:
             e["player_url"] = urljoin(base_url, a["href"])
         img = card.find("img")
-        if img and img.get("src") and not _is_placeholder(img["src"]):
+        if img and img.get("src") and not is_placeholder(img["src"]):
             e["photo_url"] = urljoin(base_url, img["src"])
 
     return [players[k] for k in order]

@@ -167,8 +167,7 @@ const CACHE_RULES = [
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|stats|players\/top-scorers|players\/moves)$/, 120],
   [/^\/api\/seo\/(leagues|teams|seasons|news|tournaments|results|fixtures)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
-  [/^\/api\/roundups\/latest$/, 300],
-  [/^\/api\/highlights\/latest$/, 300],
+  [/^\/api\/(roundups\/latest|highlights\/latest|news)$/, 300],
   [/^\/api\/seo\/sitemap\.xml$/, 900],
   [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools
   [/^\/api\/logo$/, 86400],                                  // team crests (fetched from KHU by the API)

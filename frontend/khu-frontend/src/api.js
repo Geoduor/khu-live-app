@@ -132,7 +132,7 @@ export function leadersOf(d) {
   const out = {};
   Object.entries(d?.standings || {}).forEach(([k, v]) => {
     const top = (v?.standings || [])[0];
-    if (top) out[k] = top;
+    if (top && String(top.points) !== "0") out[k] = top; // nobody leads a new season's table of zeros
   });
   return out;
 }
@@ -193,6 +193,8 @@ export const getSeason = (label) => kept(`/api/seasons/${encodeURIComponent(labe
 export const peekSeason = (label) => peek(`/api/seasons/${encodeURIComponent(label)}`);
 export const getLatestRoundup = () => kept("/api/roundups/latest");
 export const peekLatestRoundup = () => peek("/api/roundups/latest");
+export const getKhuNews = () => kept("/api/news");
+export const peekKhuNews = () => peek("/api/news");
 export const getHighlights = () => kept("/api/highlights/latest");
 export const peekHighlights = () => peek("/api/highlights/latest");
 /** A video thumbnail served by our backend (".../api/yt-thumb/<id>.jpg"), so YouTube is only contacted on play. */

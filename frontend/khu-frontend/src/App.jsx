@@ -33,6 +33,7 @@ import { lazyPage, preloadWhenIdle } from "./utils/lazyPage";
 // The two biggest, least-visited pages load on their own, fetched quietly once the app is open.
 const CupsTab = lazyPage(() => import("./components/CupsTab"));
 const ShopView = lazyPage(() => import("./components/ShopView"));
+import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
 import HomeView from "./components/HomeView";
 import { BagIcon, InstallIcon, MoonIcon, SunIcon, BellIcon } from "./components/HeaderIcons";
@@ -132,7 +133,7 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", match: "match", bracket: "playoffs" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", match: "match", bracket: "playoffs", news: "news" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
@@ -423,6 +424,7 @@ function App() {
           <VersusView a={overlay.a} b={overlay.b} league={overlay.league} onBack={() => setOverlay(overlay.from || null)} />
         )}
         {overlay?.type === "shop" && <Suspense fallback={<LoadingState message="Opening the shop..." />}><ShopView onBack={closeOverlay} /></Suspense>}
+        {overlay?.type === "news" && <NewsView onBack={closeOverlay} />}
         {overlay?.type === "bracket" && (
           <PlayoffBracket onBack={closeOverlay} onOpenTeam={openTeam} />
         )}
@@ -443,6 +445,7 @@ function App() {
             isFavorite={isFavorite}
             toggleFavorite={toggleFavorite}
             onOpenBracket={openBracket}
+            onOpenNews={() => { setOverlay({ type: "news" }); window.scrollTo(0, 0); }}
             onGoToResults={() => setTab("results")}
             onGoToFixtures={() => setTab("fixtures")}
             onGoToCups={() => setTab("tournaments")}

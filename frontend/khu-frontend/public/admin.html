@@ -804,6 +804,14 @@
   <div id="hvMsg" class="msg"></div>
   <div id="hvList" style="margin-top:12px;"><div class="empty-note">Loading…</div></div>
 </div>
+<div class="card">
+  <div class="section-title">News from KHU's website</div>
+  <div class="subtitle">The magazine (Hockey Jamii) and news KHU publishes on its own site. The app reads them every six hours and shows the title, date and picture with a link to KHU. More than five new posts at once wait here until you press the button, in case KHU's site was broken into.</div>
+  <div class="past-actions"><button onclick="knRead()">Read KHU's website now</button></div>
+  <div id="knMsg" class="msg"></div>
+  <div id="knList" style="margin-top: 10px;"><div class="empty-note">Loading…</div></div>
+</div>
+
 <div class="card" id="rupCard">
   <div class="section-title">Weekly round-up</div>
   <div class="subtitle">Every Monday morning a round-up of the past week is written from the real results and tables. Add your own words if you like, then publish. If you do nothing, it publishes itself a few hours later (<span id="rupHours">8</span> h) unless you tick <b>Hold</b>. Published round-ups live at khulive.co.ke/news/ and are linked from the app's home screen.</div>
@@ -870,10 +878,18 @@
   <button style="margin-top: 12px;" onclick="runOffsiteBackup()">Back up to off-site storage now</button>
   <div id="offsiteMsg" class="msg"></div>
   <label style="margin-top: 14px;">Save the current season as history</label>
+  <div class="subtitle">You do not need this for KHU's leagues: their final tables are saved by themselves when the next season starts.</div>
   <input id="seasonLabel" placeholder="Season label, e.g. 2025-26" maxlength="40" />
   <input id="seasonTitle" placeholder="Title, e.g. 2025/26 Season" maxlength="120" style="margin-top: 8px;" />
   <button style="margin-top: 8px;" onclick="saveSeasonSnapshot()">Save season to history</button>
   <div id="seasonMsg" class="msg"></div>
+</div>
+
+<div class="card">
+  <div class="section-title">The season each league shows</div>
+  <div class="subtitle">The server looks at KHU's list of seasons every six hours. A new season starts here by itself, league by league, once the one before has no games left (or a game of the new one has been played). The final table then goes to <b>Past seasons</b>, and results and corrections you entered for the old season stay with it.</div>
+  <div id="lsRows" style="margin-top: 10px;"><div class="empty-note">Loading…</div></div>
+  <div id="lsMsg" class="msg"></div>
 </div>
 
 <div class="card" id="pastCard">
@@ -1260,7 +1276,7 @@
       setKids(container, data.results.map((r) => rowOf(
         h('div', {},
           h('div', {}, h('strong', {}, r.home_team), ` ${r.home_score} - ${r.away_score} `, h('strong', {}, r.away_team)),
-          h('div', { class: 'result-meta' }, `${r.league_short} · ${r.date}${r.venue ? ' · ' + r.venue : ''}`)),
+          h('div', { class: 'result-meta' }, `${r.league_short} · ${r.date}${r.venue ? ' · ' + r.venue : ''}${r.season_over ? ' · ' + r.season_over + ' season, over' : ''}`)),
         delBtn('Delete', () => deleteResult(r.match_key)),
       )));
     } catch (e) {
@@ -1830,6 +1846,56 @@
     return fetch(`${apiBase()}/api/admin/past-seasons${path}`, Object.assign({ headers: adminHeaders() }, opts || {}))
       .then(async (res) => { const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Something went wrong (' + res.status + ').'); return d; });
   }
+  // ── Requests without a body: the news and season cards ──
+  const ask = async (path, method = 'GET') => {
+    const res = await fetch(`${apiBase()}/api/admin/${path}`, { method, headers: { 'x-admin-token': token() } });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Something went wrong.');
+    return data;
+  };
+  const askAndSay = async (msg, waiting, path) => {
+    showMsg($(msg), waiting, false);
+    try { showMsg($(msg), (await ask(path, 'POST')).message, false); } catch (e) { showMsg($(msg), e.message, true); }
+  };
+
+  // ── News from KHU's website (backend: khu_news.py) ──
+  async function knLoad() {
+    if (!apiBase() || !token()) return;
+    try {
+      const { items, held } = await ask('news');
+      setKids($('knList'), held > 0 && note(`${held} new posts are waiting. Look at KHU's website, then press the button.`),
+        items.filter((x, i) => i < 10 || x.hidden).map((x) => rowOf(
+          h('div', {}, h('a', { href: x.pdf || x.url, target: '_blank', rel: 'noopener noreferrer', style: 'color: inherit; font-weight: 600;' }, x.title),
+            h('div', { class: 'result-meta' }, `${x.kind === 'magazine' ? 'Magazine' : 'News'} · ${x.date}${x.hidden ? ' · hidden from the app' : ''}`)),
+          delBtn(x.hidden ? 'Show' : 'Hide', async () => { await askAndSay('knMsg', 'Saving…', `news/${x.id}/${x.hidden ? 'show' : 'hide'}`); knLoad(); }),
+        )),
+        !items.length && note('Nothing read yet.'));
+    } catch (e) { setKids($('knList'), note(e.message)); }
+  }
+  async function knRead() { await askAndSay('knMsg', "Reading KHU's website…", 'news/read'); knLoad(); }
+
+  // ── The season each league shows (backend: league_seasons.py) ──
+  async function seasonsLoad() {
+    if (!apiBase() || !token()) return;
+    try {
+      const { leagues } = await ask('league-seasons');
+      setKids($('lsRows'), leagues.map((l) => {
+        const f = l.found;
+        const about = f ? `KHU has a ${f.year} season with ${f.games} dated games. It waits: ${f.waits}.` : l.since ? `Its first game: ${l.since}.` : 'KHU has no newer season yet.';
+        return rowOf(
+          h('div', {}, h('strong', {}, `${l.name} ${l.year}`), h('div', { class: 'result-meta' }, about)),
+          f && delBtn(`Start ${f.year} now`, () => seasonChange(l, 'start', f.year), 'color: inherit;'),
+          l.back_to && delBtn(`Back to ${l.back_to}`, () => seasonChange(l, 'back', l.back_to)),
+        );
+      }));
+    } catch (e) { setKids($('lsRows'), note(e.message)); }
+  }
+  async function seasonChange(l, action, year) {
+    if (!confirm(`Show the ${year} season of ${l.name} to everyone?`)) return;
+    await askAndSay('lsMsg', 'Reading the table from KHU…', `league-seasons/${l.key}/${action}`);
+    seasonsLoad();
+  }
+
   async function pastLoad() {
     try { pastData = await pastFetch(''); } catch (e) { say($('pastMsg'), 'Could not load the season list: ' + e.message); return; }
     pastRenderRows();
@@ -2282,9 +2348,9 @@
     document.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     try { sessionStorage.setItem('khu_admin_tab', name); } catch (e) { /* storage may be blocked */ }
     window.scrollTo({ top: 0 });
-    if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); rupLoad(); }
+    if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); knLoad(); rupLoad(); }
     if (name === 'shop') { loadShop(); }
-    if (name === 'data') { pastLoad(); }
+    if (name === 'data') { seasonsLoad(); pastLoad(); }
   }
   (function initAdminTabs() {
     let t = 'results';
