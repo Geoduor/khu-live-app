@@ -53,6 +53,8 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `tournament_ingest.py` | Safe rules for filling tournament scores from pasted text or a feed (never overwrites a person's score, never invents teams) |
 | `fih_feed.py` / `match_centre.py` / `yt_highlights.py` | Automatic FIH scores and live state, scorers/cards, YouTube highlights for FIH-covered tournaments (see §9) |
 | `kenya.py` | Kenya's national teams (pure): the past from `past_data/kenya.json` plus the app's own tournaments; records, opponents, scorers, finishes, what comes next, and their games for the alerts |
+| `rankings.py` | FIH's world rankings for Kenya's teams, from the data files behind its ranking pages; the last one read is kept in `fih_rankings` |
+| `kenya_road.py` | The rules for reaching the next Olympic Games and Junior World Cup (pure), each with its source at FIH. When FIH changes a rule or a day, change `ROADS` there and nothing else |
 | `tms_feed.py` | Kenya's tournaments, read from FIH's match system (tms.fih.ch): fixtures, live and final scores, scorers, cards, squads, final place |
 | `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |

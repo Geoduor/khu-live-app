@@ -6,7 +6,8 @@ federation (tms.fih.ch). All 1,960 competitions in it were looked through; Kenya
 Olympic Games and World Cups of old, and African tournaments since 2013. Finishes from before that come from the African
 Hockey Federation's own list and from Wikipedia (`older`; the sources are named in seo_kenya.SOURCES).
 
-What is new comes from the app's own tournaments, filled in while they are played by tms_feed.py and fih_feed.py.
+What is new comes from the app's own tournaments, filled in while they are played by tms_feed.py and fih_feed.py. Kenya's place on
+the world ranking is from rankings.py, the way to the Olympic Games and the Junior World Cup from kenya_road.py.
 
 How things are counted:
   - A walkover is on the list of games, but in no total: nobody played.
@@ -20,6 +21,7 @@ import json
 import os
 import re
 
+import kenya_road
 import match_plan
 from seo_tournaments import placing, split_stage, stage_label
 
@@ -35,6 +37,7 @@ SIDES = {"men": {"men", "boys", ""}, "women": {"women", "ladies", "girls"}}
 MAJOR = ("Olympic Games", "World Cup", "Commonwealth Games", "Africa Cup of Nations", "African Games", "Hockey5s World Cup", "Junior World Cup",
          "Junior Africa Cup", "Youth Olympic Games", "Youth Hockey5s World Cup", "African Youth Games", "Youth Africa Cup")
 SCORERS_SINCE = "2013"  # from then on FIH names the scorers of all of Kenya's tournaments
+RANKED = {"men": ("men", "men-5s"), "women": ("women", "women-5s"), "men-u21": ("men-u21",), "women-u21": ("women-u21",)}  # rankings.py: the eleven first
 _NATIONAL = re.compile(r"\b(africa cup|african games|african youth games|world cup|olympic|commonwealth|nations cup|test match)", re.I)
 _CLUBS = re.compile(r"\bclubs?\b", re.I)
 
@@ -170,6 +173,58 @@ def scorers(evs: list, limit: int = 10) -> list:
     return sorted((r for r in rows.values() if r["goals"] > 1), key=lambda r: (-r["goals"], r["games"], r["name"]))[:limit]
 
 
+def records(evs: list) -> dict:
+    """The biggest win and defeat, and the most goals of one player at one tournament: {win, defeat: a game with its event, goals:
+    {name, goals, games, khu, event}}; None for what there is not. Of equals the newest is named."""
+    games = [{**g, "event": {"id": e["id"], "name": e["name"]}} for e in evs for g in played(e["games"])]
+    pick = lambda sign: max((g for g in games if sign * (g["for"] - g["against"]) > 0), key=lambda g: (sign * (g["for"] - g["against"]), g["for"] + g["against"], g["date"]), default=None)
+    squads = [{**p, "event": {"id": e["id"], "name": e["name"]}, "at": e["start"]} for e in evs if e["start"] >= SCORERS_SINCE for p in e.get("squad") or [] if p["goals"] > 1]
+    top = max(squads, key=lambda p: (p["goals"], -p["games"], p["at"]), default=None)
+    return {"win": pick(1), "defeat": pick(-1), "goals": top and {k: top[k] for k in ("name", "goals", "games", "event", "khu") if k in top}}
+
+
+# FIH's count of caps has few players from before 2013. The one whose number FIH has written about:
+LEGENDS = {"men": {"name": "Avtar Singh Sohal", "games": 167, "from": 1957, "to": 1972, "source": "https://www.fih.hockey/general/news/kenyan-legend-recalls-glory-days"}}
+
+
+def most_caps(side: str, evs: list, limit: int = 10) -> list:
+    """Who played most for the senior eleven, as FIH counts it: [{name, caps, khu}]. evs: the team's events, new ones too."""
+    rows = {name: {"name": name, "caps": n} for name, n in _past()["caps"][side].items()}
+    for p in (p for e in evs if not e.get("five") for p in e.get("squad") or []):
+        r = rows.setdefault(p["name"], {"name": p["name"], "caps": 0})
+        r["caps"] = max(r["caps"], p.get("caps") or 0)
+        if p.get("khu"):
+            r["khu"] = p["khu"]
+    return sorted(rows.values(), key=lambda r: (-r["caps"], r["name"]))[:limit]
+
+
+def prizes(evs: list) -> list:
+    """Prizes Kenyans won at tournaments, newest first: [{name, what: ["Top scorer", ...], event, khu}]."""
+    out = []
+    for e in evs:
+        won = {}
+        for p in e.get("prizes") or []:
+            won.setdefault(p["name"], []).append(p["what"])
+        pages = {p["name"]: p["khu"] for p in e.get("squad") or [] if p.get("khu")}
+        out += [{"name": n, "what": what, "event": {"id": e["id"], "name": e["name"]}, **({"khu": pages[n]} if n in pages else {})} for n, what in won.items()]
+    return out
+
+
+def ranking(team: str, rankings: dict, evs: list) -> list:
+    """Kenya's places on FIH's world rankings (rankings.py), the eleven first: [{five, updated, of, rank, points, place: in Africa,
+    africa, games: each with the tournament it was played at}]."""
+    at = {(g["date"], g["opp"]): e for e in evs for g in e["games"]}
+    out = []
+    for key in RANKED.get(team, ()):
+        r = rankings.get(key)
+        if not r:
+            continue
+        games = [{**{k: v for k, v in g.items() if k != "fih"}, **({"event": {"id": e["id"], "name": e["name"]}} if (e := at.get((g["date"], g["opp"]))) else {})} for g in r.get("games") or []]
+        out.append({"five": key.endswith("5s"), **{k: r[k] for k in ("updated", "of", "rank", "points", "africa")},
+                    "place": next(i for i, a in enumerate(r["africa"], 1) if a["name"] == KENYA), **({"games": games} if games else {})})
+    return out
+
+
 def finishes(team: str, evs: list) -> list:
     """Kenya's places at the big competitions: [{name, places: [[year, place]], best, years (of the best)}]."""
     places = {name: {y: p for y, p in rows} for name, rows in _past()["older"].get(team, {}).items()}
@@ -210,21 +265,27 @@ def _people(rows: list, person) -> list:
     return out
 
 
-def team_page(team: str, every: list, today: str, person=lambda khu: "") -> dict:
-    """Everything about one team. person(KHU's page of a player) -> the id of their page here, "" if none, None if they are hidden."""
+def team_page(team: str, every: list, today: str, person=lambda khu: "", rankings: dict = None) -> dict:
+    """Everything about one team. person(KHU's page of a player) -> the id of their page here, "" if none, None if they are hidden.
+    rankings: rankings.current()."""
     mine = [e for e in every if e["team"] == team]
     side = team.split("-")[0]
     senior = team == side
     out = []
     for e in mine:
         squad = [{**p, **({"caps": n} if senior and not e.get("five") and (n := p.get("caps") or caps(side, p["name"])) else {})} for p in e.get("squad") or []]
-        out.append({**e, **record(e["games"]), **({"squad": _people(squad, person)} if squad else {})})
+        out.append({**{k: v for k, v in e.items() if k != "prizes"}, **record(e["games"]), **({"squad": _people(squad, person)} if squad else {})})
+    best = {five: records([e for e in mine if bool(e.get("five")) == five]) for five in (False, True)}
+    for r in best.values():
+        r["goals"] = next(iter(_people([r["goals"]], person)), None) if r["goals"] else None
     kinds = [(five, [e for e in mine if bool(e.get("five")) == five]) for five in (False, True)]
     name, short = TEAMS[team]
     return {"team": team, "name": name, "short": short, "teams": [{"key": k, "name": n, "short": s} for k, (n, s) in TEAMS.items()],
             "next": coming(mine, today), "events": out, "finishes": finishes(team, mine),
+            "ranking": ranking(team, rankings or {}, mine), "road": kenya_road.road(team, mine, today),
+            "caps": _people(most_caps(side, mine), person) if senior else [], "legend": LEGENDS.get(team), "prizes": _people(prizes(mine), person),
             "kinds": [{"five": five, "record": record([g for e in evs for g in e["games"]]), "since": min(e["start"][:4] for e in evs if played(e["games"])),
-                       "opponents": opponents(evs), "scorers": _people(scorers(evs), person)} for five, evs in kinds if any(played(e["games"]) for e in evs)]}
+                       "opponents": opponents(evs), "scorers": _people(scorers(evs), person), "records": best[five]} for five, evs in kinds if any(played(e["games"]) for e in evs)]}
 
 
 def front(every: list, today: str) -> dict:
@@ -235,13 +296,14 @@ def front(every: list, today: str) -> dict:
 
 
 def of_player(pages: set, every: list) -> list:
-    """Where a player was in Kenya's squad, newest first: [{id, team, short, event, start, games, goals, captain}]. pages: every KHU page of theirs."""
+    """Where a player was in Kenya's squad, newest first: [{id, team, short, event, start, games, goals, captain, prizes}]. pages: every KHU page of theirs."""
     out = []
     for e in every:
         for p in e.get("squad") or []:
             if p.get("khu") in pages:
+                won = [x["what"] for x in e.get("prizes") or [] if x["name"] == p["name"]]
                 out.append({"id": e["id"], "team": e["team"], "short": TEAMS[e["team"]][1], "event": e["name"], "start": e["start"], "games": p["games"], "goals": p["goals"],
-                            **({"captain": True} if p.get("captain") else {}), "name": p["name"]})
+                            **({"captain": True} if p.get("captain") else {}), **({"prizes": won} if won else {}), "name": p["name"]})
     return out
 
 

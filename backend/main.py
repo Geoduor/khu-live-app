@@ -62,6 +62,7 @@ import fih_feed
 import fan_votes
 import kenya as _kenya
 import sheet_feed
+import rankings
 import tms_feed
 import yt_highlights
 import league_seasons as _lseasons
@@ -5009,10 +5010,11 @@ def kenya_teams():
 
 @app.get("/api/kenya/{team}")
 def kenya_team(team: str):
-    """One national team: next game, every tournament with its games and squad, finishes, opponents and scorers."""
+    """One national team: next game, world ranking, the road to the next big tournaments, every tournament with its games and
+    squad, finishes, opponents, scorers, caps, records and prizes."""
     if team not in _kenya.TEAMS:
         raise HTTPException(status_code=404, detail="Team not found.")
-    page = _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page)
+    page = _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page, rankings.current(db))
     game = (page["next"] or {}).get("game")
     if game:
         page["next"]["game"] = {**game, **_cup_ballot(game["id"])}
@@ -5025,6 +5027,23 @@ def tms_feed_status(x_admin_token: str = Header(default="")):
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     return tms_feed.STATUS
+
+
+@app.get("/api/admin/rankings/status")
+def rankings_status(x_admin_token: str = Header(default="")):
+    """Admin: when each of FIH's world rankings was last read, and what went wrong."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {**rankings.STATUS, "shown": {k: {x: r[x] for x in ("updated", "rank", "of")} for k, r in rankings.current(db).items()}}
+
+
+@app.post("/api/admin/rankings/run")
+def rankings_run(request: Request, x_admin_token: str = Header(default="")):
+    """Admin: read all six rankings right now."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "rankrun", 3, 300)
+    return rankings.run_once(db, force=True)
 
 
 @app.post("/api/admin/tms-feed/run")
@@ -5965,6 +5984,7 @@ def _kenya_job():
 
 
 scheduler.add_job(_kenya_job, "interval", seconds=60, id="kenya", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: rankings.run_once(db), "interval", minutes=10, id="rankings", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: match_centre.run_once(db, live_ids=set(fih_feed.LIVE)), "interval", seconds=30, id="match_centre", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
@@ -6518,7 +6538,7 @@ def seo_tournament(tournament_id: str):
 @app.get("/api/seo/kenya")
 def seo_kenya_index():
     every, today = _kenya_events(), _seo_today()
-    return _seo_html(_seo.page(**_seok.index_page([_kenya.team_page(t, every, today.isoformat(), _player_page) for t in _kenya.TEAMS], today)))
+    return _seo_html(_seo.page(**_seok.index_page([_kenya.team_page(t, every, today.isoformat(), _player_page, rankings.current(db)) for t in _kenya.TEAMS], today)))
 
 
 @app.get("/api/seo/kenya/{team}")
@@ -6526,7 +6546,7 @@ def seo_kenya_team(team: str):
     if team not in _kenya.TEAMS:
         return _seo_not_found("Team")
     others = [(t, _seok.TITLE[t]) for t in _kenya.TEAMS if t != team]
-    return _seo_html(_seo.page(**_seok.team_page(_kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page), others)))
+    return _seo_html(_seo.page(**_seok.team_page(_kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page, rankings.current(db)), others)))
 
 
 @app.get("/api/seo/results")

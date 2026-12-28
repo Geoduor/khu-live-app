@@ -46,6 +46,11 @@ describe("tabHash", () => {
     const K = (cat, tid) => P("tournaments", { cups: { mode: "kenya", tid, cat, view: null } });
     for (const [h, p] of [["#/tournaments/kenya", K(null, null)], ["#/tournaments/kenya/men-u21", K("men-u21", null)], ["#/tournaments/kenya/women/1814", K("women", "1814")],
       ["#/tournaments/kenya/men-u21/junior-africa-cup-2027.men", K("men-u21", "junior-africa-cup-2027.men")]]) { expect(parseHash(h)).toEqual(p); expect(buildHash(p)).toBe(h); }
+    for (const view of ["tournaments", "records", "ranking"]) {
+      const h = `#/tournaments/kenya/women/${view}`, p = P("tournaments", { cups: { mode: "kenya", tid: null, cat: "women", view } });
+      expect(parseHash(h)).toEqual(p); expect(buildHash(p)).toBe(h);
+    }
+    expect(buildHash(P("tournaments", { cups: { mode: "kenya", tid: "1814", cat: "women", view: "records" } }))).toBe("#/tournaments/kenya/women/1814");
     expect(parseHash("#/tournaments/kenya/boys/1814")).toEqual(K(null, null));
     expect(parseHash("#/tournaments/kenya/men/<img>").cups.tid).toBe(null);
   });

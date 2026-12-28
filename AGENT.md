@@ -20,8 +20,8 @@ everywhere a user would see it.
   local SQLite (same code; `dbconn.py` translates between them)
 - **Frontend:** React 19 PWA built with Vite, deployed on Vercel
 - **Edge:** optional Cloudflare Worker in front of the API (`edge/`)
-- **Data sources:** live scrape of `kenyahockeyunion.org` (team-page
-  based, not the season calendar view — see below), KHU's own published
+- **Data sources:** live scrape of `kenyahockeyunion.org` (the calendar page
+  of each league, see below), KHU's own published
   season-calendar PDFs, and manually-entered results from admin/agents
 - **Repo:** `github.com/Geoduor/khu-live-app`
 
@@ -67,29 +67,19 @@ frontend/khu-frontend/          (Vite + React 19, tests with Vitest)
 
 ## The single most important thing to know: how results are actually scraped
 
-**The obvious approach doesn't work.** `{season_url}/?action=calendar` —
-the URL JoomSport's own "Calendar" tab links to — was directly fetched
-and confirmed to return the *identical* standings-only HTML as the plain
-season URL. No match data exists in that server-rendered page at all.
-Whatever populates that tab client-side, a plain HTTP GET never receives.
+Results come from each league's **calendar page**,
+`{season_url}/?action=calendar&jslimit=0`: every game of the season on one
+page. Without `jslimit=0` it has only the last 15. When the app was built this
+page came without any games, so older notes and commits call it broken; since
+28 December 2026 it has been checked game by game against the clubs' pages.
 
-**What actually works**: each team's own page
-(`kenyahockeyunion.org/joomsport_team/<slug>/`) has real, complete match
-history — but mixes every season together by default. The fix is
-`?sid=<season_id>&jslimit=100&jscurtab=stab_matches`. The real sid for
-each of the 8 current leagues was pulled directly from KHU's own site
-(visible in standings-widget links) and is hardcoded in `LEAGUES` in
-`scraper.py`. `scrape_league_results_via_teams()` visits every team in a
-league, parses their match history, and deduplicates by match URL (a
-round-robin match appears on both participating teams' pages).
-
-**Cost of this**: ~70-90 HTTP requests per refresh cycle instead of 8. A
-small courtesy delay is added between team fetches. Acceptable for a
-15-minute background job; would need reconsidering if request volume
-ever became a real concern for KHU's hosting.
-
-If you're ever tempted to "simplify" this back to the calendar URL —
-don't. It was tried, verified broken, and is why this exists.
+The clubs' own pages
+(`kenyahockeyunion.org/joomsport_team/<slug>/?sid=<season_id>&jslimit=100&jscurtab=stab_matches`)
+are the **second opinion**. They are read when a calendar page fails or lacks a
+game the app has, because no game may disappear on the word of one page. That
+takes a request per club (70 to 90 for all leagues) with a small courtesy delay,
+so it is never done during the quick look every 2 minutes. The season ids are in
+`LEAGUES` in `scraper.py`. The whole of it is in ARCHITECTURE.md §3.
 
 ## Multi-source fixtures/results — the merge rule
 

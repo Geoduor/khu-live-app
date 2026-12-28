@@ -20,7 +20,7 @@ TITLE = {"men": "men's hockey team", "women": "women's hockey team", "men-u21": 
          "men-u18": "men's U18 hockey team", "women-u18": "women's U18 hockey team"}
 WORLD = {"Olympic Games", "World Cup", "Commonwealth Games", "Hockey5s World Cup", "Junior World Cup", "Youth Olympic Games", "Youth Hockey5s World Cup"}
 SOURCES = ("Results, squads and places come from the match system of FIH, the world hockey federation (tms.fih.ch), and the last two results of 1984 from "
-           "Olympedia. Places at African tournaments before 2013 come from the African Hockey Federation and Wikipedia.")
+           "Olympedia. Places at African tournaments before 2013 come from the African Hockey Federation and Wikipedia. The world ranking and the rules for qualifying are FIH's.")
 
 
 def _long(day: str, time: str = "") -> str:
@@ -97,6 +97,70 @@ def next_answer(n: dict, who: str) -> str:
     return f"The {n['name']} is on {days} at {n['venue']}. " + ("Kenya's games there have been played." if n["out"] else "The fixtures have not been published yet.")
 
 
+def ranking_answer(p: dict) -> str:
+    """"Kenya's men are 48th of 104 countries on FIH's world ranking and 5th in Africa (28 December 2026)." """
+    first, *more = p["ranking"]
+    day = date.fromisoformat(first["updated"])
+    five = f" In Hockey5s they are {sp.ordinal(more[0]['rank'])} of {more[0]['of']}." if more else ""
+    return (f"Kenya's {WHO[p['team']]} are {sp.ordinal(first['rank'])} of {first['of']} countries on FIH's world ranking and {sp.ordinal(first['place'])} in Africa, "
+            f"with {round(first['points']):,} points ({day.day} {day:%B %Y}).{five}")
+
+
+def ranking_html(r: dict) -> str:
+    """The African countries on a ranking and, where FIH tells, what Kenya's last games did."""
+    rows = "".join(f'<tr><td><span class="pos">{i}</span></td><td class="t">{"<b>" + e(a["name"]) + "</b>" if a["name"] == KENYA else e(a["name"])}</td><td>{sp.ordinal(a["rank"])}</td><td class="pts">{round(a["points"]):,}</td></tr>'
+                   for i, a in enumerate(r["africa"], 1))
+    out = f'<table><thead><tr><th>Africa</th><th class="t">Country</th><th>World</th><th>Points</th></tr></thead><tbody>{rows}</tbody></table>'
+    if r.get("games"):
+        body = "".join(f'<tr><td class="t">{e(g["opp"])} {g["for"]}–{g["against"]}, {e(_short(g["date"]))}</td><td>{_points(g["points"])}</td><td>{sp.ordinal(g["after"])}</td></tr>' for g in r["games"][:6])
+        out += f'<h3>What the last games did</h3><table><thead><tr><th class="t">Game</th><th>Points</th><th>Place after</th></tr></thead><tbody>{body}</tbody></table>'
+    return out
+
+
+def _points(n: float) -> str:
+    """"+50", "−51", "0"."""
+    return f"{round(n):+d}".replace("-", "−") if round(n) else "0"
+
+
+def _short(day: str) -> str:
+    d = date.fromisoformat(day)
+    return f"{d.day} {d:%b %Y}"
+
+
+def road_answer(p: dict) -> str:
+    """How Kenya can reach the next Olympic Games or Junior World Cup, or how it went, in a few sentences."""
+    r = p["road"]
+    out = []
+    for s in r["steps"]:
+        if s.get("goal"):
+            if r["reached"]:
+                out.append(f"Kenya will be at the {s['name']}.")
+            continue
+        when = f" ({st.date_range({'start_date': s['start'], 'end_date': s['end']})}, {s['place']})"
+        out.append(f"{s['name']}{when}: {s['text']}" if s["state"] == "open" else
+                   f"{s['name']}{when}: Kenya finished {sp.ordinal(s['pos'])}" + {"through": " and qualified.", "next": " and went on to the next step.", "out": " and did not qualify."}[s["state"]] if s.get("pos") else "")
+    return " ".join(x for x in out if x)
+
+
+def records_html(p: dict) -> str:
+    """The biggest wins and defeats and, for the seniors, who has the most caps."""
+    out = []
+    for k in p["kinds"]:
+        line = lambda label, g: f'<li><b>{label}:</b> <span class="nb">{g["for"]}–{g["against"]}</span> against {e(g["opp"])}, {e(g["event"]["name"])}</li>' if g else ""
+        items = line("Biggest win", k["records"]["win"]) + line("Biggest defeat", k["records"]["defeat"])
+        if items:
+            out.append(f'<h2>Records{": " + ("Hockey5s" if k["five"] else "eleven-a-side") if len(p["kinds"]) > 1 else ""}</h2><ul>{items}</ul>')
+    if p["caps"]:
+        body = "".join(f'<tr><td class="t">{e(c["name"])}</td><td class="pts">{c["caps"]}</td></tr>' for c in p["caps"])
+        old = p.get("legend")
+        legend = (f' {e(old["name"])} played {old["games"]} games for Kenya from {old["from"]} to {old["to"]}: <a href="{e(old["source"])}" rel="noopener">his story at FIH</a>.' if old else "")
+        out.append(f"<h2>Most caps</h2><p>Games for the senior eleven-a-side team, as FIH counts them. Its count has few players from before 2013.{legend}</p>"
+                   f'<table><thead><tr><th class="t">Player</th><th>Caps</th></tr></thead><tbody>{body}</tbody></table>')
+    if p["prizes"] and not p["team"].endswith("u18"):
+        out.append("<h2>Prizes won by Kenyans</h2><ul>" + "".join(f'<li><b>{e(x["name"])}:</b> {e(st._join([w.lower() if i else w for i, w in enumerate(x["what"])]))}, {e(x["event"]["name"])}</li>' for x in p["prizes"]) + "</ul>")
+    return "".join(out)
+
+
 def _team_ld(team: str) -> dict:
     return {"@type": "SportsTeam", "name": f"Kenya {TITLE[team]}", "sport": "Field hockey", "url": f"{sp.SITE}/kenya/{team}",
             "memberOf": {"@type": "SportsOrganization", "name": "Kenya Hockey Union"}}
@@ -114,6 +178,10 @@ def team_page(p: dict, others: list) -> dict:
         did = "won it" if last.get("pos") == 1 else f"finished {_finished(last)}" if last.get("pos") else f"played {last['played']} games"
         how = f"Kenya's {who} {did}: {_wdl(last)}."
         body.append(st._qa(f"How did Kenya do at the {last['name']}?", how, games_html(last)))
+    if p["ranking"]:
+        body.append(st._qa(f"What is the world ranking of Kenya's {who}?", ranking_answer(p), ranking_html(p["ranking"][0])))
+    if p["road"] and (road := road_answer(p)):
+        body.append(st._qa(f"How can Kenya's {who} reach the {p['road']['goal']}{' in Los Angeles' if p['road']['goal'] == 'Olympic Games' else ''}?", road))
     if p["finishes"]:
         body.append(f"<h2>Finishes</h2>{finishes_html(p['finishes'])}")
         for f in p["finishes"][:3]:
@@ -129,6 +197,7 @@ def team_page(p: dict, others: list) -> dict:
             body.append(f"<h2>Top scorers since 2013{': Hockey5s' if k['five'] and len(p['kinds']) > 1 else ''}</h2>{scorers_html(k['scorers'])}")
         body.append(f"<h2>Against other countries{f': {label}' if len(p['kinds']) > 1 else ''}</h2><p>{k['record']['played']} games on record since {k['since']}: "
                     f"{_wdl(k['record'])}, goals {k['record']['for']}–{k['record']['against']}. Walkovers are not counted.</p>{opponents_html(k['opponents'])}")
+    body.append(records_html(p))
     body.append("<h2>Every tournament</h2>" + "".join(event_html(ev) for ev in p["events"]))
     body.append('<h2>Kenya\'s other teams</h2><ul class="links">' + "".join(f'<li><a href="/kenya/{k}">Kenya {e(t)}</a></li>' for k, t in others) + "</ul>")
     # A place at a world event says more than the same one in Africa: fourth in the world goes before second in Africa.
@@ -149,14 +218,16 @@ def index_page(pages: list, today: date) -> dict:
     cards = []
     for p in pages:
         last = next((ev for ev in p["events"] if played(ev["games"])), None)
-        small = f"{last['name']}: {_finished(last) or _wdl(last)}" if last else ""
+        small = "; ".join(x for x in (f"{sp.ordinal(p['ranking'][0]['rank'])} in the world" if p["ranking"] else "", f"{last['name']}: {_finished(last) or _wdl(last)}" if last else "") if x)
         cards.append(f'<li><a href="/kenya/{p["team"]}"><span>{e(p["short"])}</span>Kenya {e(TITLE[p["team"]])}<small>{e(small)}</small></a></li>')
     body.append(f'<h2>The teams</h2><ul class="rl">{"".join(cards)}</ul>')
     for p in pages:
         if p["finishes"]:
             body.append(f'<h2>{e(p["short"])}: finishes</h2>{finishes_html(p["finishes"])}')
     total = sum(k["record"]["played"] for p in pages for k in p["kinds"])
-    faq = [("What is the best finish of Kenya's hockey team at the World Cup?", "Fourth place, at the first World Cup, in Barcelona in 1971."),
+    ranked = [p for p in pages if p["ranking"] and p["team"] in ("men", "women")]
+    faq = [*([("What is Kenya's world ranking in hockey?", " ".join(ranking_answer(p) for p in ranked))] if ranked else []),
+           ("What is the best finish of Kenya's hockey team at the World Cup?", "Fourth place, at the first World Cup, in Barcelona in 1971."),
            ("How many times has Kenya played hockey at the Olympic Games?", "Seven times, all by the men: 1956, 1960, 1964, 1968, 1972, 1984 and 1988. The best finish was sixth, in Tokyo in 1964.")]
     return dict(path="/kenya/", title="Kenya national hockey teams: results, squads & history | KHU Live",
                 description=f"Kenya's national field hockey teams, men, women, under-21 and under-18: next games, {total} results since the 1956 Olympics, squads and all finishes.",

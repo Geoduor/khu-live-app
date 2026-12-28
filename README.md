@@ -90,6 +90,9 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 
 ### Kenya's national teams
 - **A page for each team** (men, women, under 21, under 18; Cups tab → Kenya): the next game with *Alert me* and *Directions*, every tournament with its games and squad, best finishes, top scorers and the record against each country. 263 games since the 1956 Olympic Games, read from FIH's records on 28 December 2026 (`backend/past_data/kenya.json`, `backend/kenya.py`). Walkovers count nowhere, a game decided by a shoot-out counts as drawn, and Hockey5s is kept apart
+- **World ranking** — where Kenya's men, women and juniors stand on FIH's world ranking and in Africa, in eleven-a-side and Hockey5s, and what each game did to their points and place. Read from the files behind FIH's own ranking pages every six hours (`backend/rankings.py`)
+- **The road to the next big tournament** — what Kenya must win to reach the Olympic Games of 2028 and the Junior World Cup of 2027, with dates, and how each step went once it is over. The rules are FIH's and are written down in `backend/kenya_road.py`
+- **Records and prizes** — most caps, the biggest win and defeat, the most goals at one tournament, and the prizes Kenyans won at tournaments, which also show on the player's page
 - **Their tournaments fill themselves in** — from 45 days before an African championship, qualifier or Africa Games in the app, the server looks for it on FIH's match system (tms.fih.ch) and then follows it: fixtures, live scores, results, goal scorers, cards, squads and Kenya's final place (`backend/tms_feed.py`). What a person typed in stays. The admin page (*Tournaments*) shows what it found and takes the competition's number by hand
 - **On the home screen** from a month before a tournament until it is over; a player's page lists the tournaments with Kenya; whoever follows Kenya gets alerts about all these games
 
@@ -137,6 +140,8 @@ khu-app/
 │   ├── past_data.py, past_data/ Older seasons: results, tables, champions, awards, player lists, match sheets
 │   ├── tournaments.py           Tournament validation, group tables, stage ordering
 │   ├── kenya.py                 Kenya's national teams: games, squads, finishes, what comes next
+│   ├── kenya_road.py            What Kenya must win to reach the next Olympic Games and Junior World Cup
+│   ├── rankings.py              FIH's world rankings
 │   ├── tms_feed.py              Kenya's tournaments, filled in from FIH's match system
 │   ├── fan_votes.py             "Who will win?"
 │   ├── shop.py, mpesa.py        Optional in-app shop and M-Pesa (Daraja) payments
@@ -253,6 +258,7 @@ python verify_league_seasons.py    # the next season: when it starts, what happe
 python verify_club_records.py      # places of the table, champions, titles, records, home and away, on this day
 python verify_follow_search.py     # search, following players and matches, calendar and directions
 python verify_kenya.py             # Kenya's national teams: the records add up, pages, alerts
+python verify_rankings.py          # FIH's world rankings read right and kept up to date, and the road to the next big tournaments
 python verify_tms_feed.py          # Kenya's tournaments from FIH's match system: read right, manual entries win
 python verify_votes.py             # fan votes: one per phone, closed at the start, what is stored
 python verify_khu_news.py          # KHU's magazine and news: read right, a flood of posts waits, hiding one

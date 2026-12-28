@@ -102,7 +102,7 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatc
               <div className="mr-lg">
                 <ul className="st-list">
                   {data.kenya.events.slice(0, allForKenya ? undefined : 5).map((e) => (
-                    <li key={e.id}><button type="button" className="st-row" onClick={() => onOpenKenya(e.team, String(e.id))}><Flag name="Kenya" /><span className="st-who"><b>{e.event}</b><small>{[e.short, count(e.games, "game"), e.goals && count(e.goals, "goal"), e.captain && "captain"].filter(Boolean).join(", ")}</small></span></button></li>
+                    <li key={e.id}><button type="button" className="st-row" onClick={() => onOpenKenya(e.team, String(e.id))}><Flag name="Kenya" /><span className="st-who"><b>{e.event}</b><small>{[e.short, count(e.games, "game"), e.goals && count(e.goals, "goal"), e.captain && "captain", ...(e.prizes || []).map((p) => p.toLowerCase())].filter(Boolean).join(", ")}</small></span></button></li>
                   ))}
                 </ul>
                 {!allForKenya && data.kenya.events.length > 5 && <button type="button" className="st-all" onClick={() => setAllForKenya(true)}>Show all {data.kenya.events.length}</button>}

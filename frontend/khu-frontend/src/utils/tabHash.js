@@ -6,6 +6,7 @@
 //   #/table/premier_league_men/stats            ...on its Stats (or moves; or results of a past season)
 //   #/tournaments/past                          Cups → Champions
 //   #/tournaments/kenya/men-u21/1772            Cups → Kenya, a team, one of its tournaments
+//   #/tournaments/kenya/women/ranking           ...or its world ranking, or one of its tabs
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
@@ -21,6 +22,7 @@ const CAT_RE = /^[a-z]{1,20}$/;
 const VIEWS = ["matches", "tables", "scorers"];
 const TABLE_VIEWS = ["stats", "moves", "results"]; // besides the table itself
 export const KENYA_TEAMS = ["men", "women", "men-u21", "women-u21", "men-u18", "women-u18"];
+const KENYA_VIEWS = ["tournaments", "records", "ranking"]; // besides what a team's page opens on
 const EVENT_RE = /^[A-Za-z0-9_.-]{1,90}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
@@ -80,7 +82,8 @@ export function parseHash(hash) {
       out.cups.mode = "kenya";
       if (KENYA_TEAMS.includes(parts[2])) {
         out.cups.cat = parts[2];
-        if (parts[3] && EVENT_RE.test(parts[3])) out.cups.tid = parts[3];
+        if (KENYA_VIEWS.includes(parts[3])) out.cups.view = parts[3];
+        else if (parts[3] && EVENT_RE.test(parts[3])) out.cups.tid = parts[3];
       }
     }
     else if (parts[1] === "t" && parts[2] && TID_RE.test(parts[2])) {
@@ -104,7 +107,10 @@ export function buildHash(place) {
     if (p.tab === "tournaments" && p.cups) {
       const c = p.cups;
       if (c.mode === "seasons") path += "/past";
-      else if (c.mode === "kenya") path += `/kenya${KENYA_TEAMS.includes(c.cat) ? `/${c.cat}${c.tid && EVENT_RE.test(c.tid) ? `/${c.tid}` : ""}` : ""}`;
+      else if (c.mode === "kenya") {
+        const page = c.tid && EVENT_RE.test(c.tid) ? c.tid : KENYA_VIEWS.includes(c.view) ? c.view : "";
+        path += `/kenya${KENYA_TEAMS.includes(c.cat) ? `/${c.cat}${page && `/${page}`}` : ""}`;
+      }
       else if (c.tid && TID_RE.test(c.tid)) {
         path += `/t/${c.tid}`;
         const cat = c.cat && CAT_RE.test(c.cat) ? c.cat : null;

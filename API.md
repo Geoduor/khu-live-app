@@ -46,7 +46,7 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/tournaments` | All tournaments with `matches_total` / `matches_played`. Separate from league data |
 | GET | `/api/tournaments/{id}` | One tournament: details, matches grouped by stage (chronological: first game at the top, Final last), computed group tables and `rosters` (real team names per gender/section, used for dropdowns) |
 | GET | `/api/kenya` | Kenya's six national teams and what each plays `next`: the tournament (`out`: are its fixtures out?) and the next `game`, with the score while it is on. At the top level `next` is the soonest of them |
-| GET | `/api/kenya/{team}` | One team (`men`, `women`, `men-u21`, `women-u21`, `men-u18`, `women-u18`): `next`, `events` (every tournament: place, totals, games seen from Kenya's side, squad with goals and caps), `finishes`, and `kinds` (eleven-a-side and Hockey5s apart: record, opponents, scorers) |
+| GET | `/api/kenya/{team}` | One team (`men`, `women`, `men-u21`, `women-u21`, `men-u18`, `women-u18`): `next`, `events` (every tournament: place, totals, games seen from Kenya's side, squad with goals and caps), `finishes`, `kinds` (eleven-a-side and Hockey5s apart: record, opponents, scorers, and `records`: biggest `win`, `defeat`, most `goals` at one tournament), `ranking` (FIH's world ranking, the eleven first: `rank`, `of`, `points`, `place` in Africa, `africa`, and for the senior eleven `games` with the points and places before and after), `road` (the way to the Olympic Games or the Junior World Cup: `steps` with a `state` of open, through, next, out, done or off), `caps` (most caps, seniors only; `legend`: a player FIH's count has not got) and `prizes` |
 | POST | `/api/votes` | "Who will win?" Body: `{game, answer, voter}`: the game's KHU page or the id of a tournament's game; `home`, `draw` or `away`; 32 hex digits the phone made up. Returns the votes so far. 409 when voting is closed, 422 for a draw in a knockout game. The votes come with `/api/match`, `/api/tournaments/{id}/match/{match_id}` and the next game of `/api/kenya/{team}` as `votes`: `{game, open, home, draw, away, knockout?}` |
 | GET | `/api/playoffs/nlm` | National League playoff bracket of 2026; 404 once a zone shows a later season |
 | GET | `/api/logo?url=` | Proxies a KHU-hosted team logo image (works around suspected hotlink protection) |
@@ -311,6 +311,15 @@ every three hours from 45 days before until three days after; then never again.
 * `POST /api/admin/tms-feed/link` `{tournament_id, men, women}`: name the competitions by their number at FIH (0: look for it again).
 * `GET /api/tournaments/{id}` has `scorers_from: "fih"` for such a tournament, and `kenya`: Kenya's own pages for it.
 * Off: `TMS_FEED_ENABLED=0`.
+
+## FIH's world rankings
+
+`backend/rankings.py` reads the six data files behind the ranking pages of `https://www.fih.hockey` that have Kenya in them, one every ten
+minutes at most and each every six hours. `past_data/ranking.json` is what they said on 28 December 2026 and shows until the first look;
+after that the last one read is kept in `fih_rankings`. A file without Kenya, or that looks different, changes nothing.
+
+* `GET /api/admin/rankings/status`, `POST /api/admin/rankings/run` (3 in 5 minutes): when each was read and what went wrong; read all six now.
+* Off: `RANKINGS_ENABLED=0`.
 
 ## Match highlight videos (tournaments)
 
