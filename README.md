@@ -81,8 +81,8 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 ### Reliability & resilience
 - **SQLite persistent cache** — the app loads instantly from the last successful scrape on startup, never a blank screen
 - **Circuit breaker** — if kenyahockeyunion.org goes down, the app stops hammering it (CLOSED → OPEN → HALF_OPEN states, same pattern as Netflix's Hystrix), automatically resuming once the source recovers. Manual refresh always bypasses the breaker and tries for real, rate-limited to prevent abuse.
-- **Scraper protection handling** — detects bot-protection pages, retries, aborts a league early after repeated blocks, and keeps previously scraped matches instead of overwriting them with partial data
-- **Live-watch** — on match days a small extra scrape every 2 minutes (`KHU_LIVE_WATCH_MINUTES`, 0 turns it off) visits only the teams playing today, so live scores and finals show within minutes; the full refresh still runs every 15 minutes. `/api/health` shows `last_live_watch`.
+- **Scraper protection handling** — detects bot-protection pages, retries, stops asking after repeated blocks, and keeps previously scraped matches instead of overwriting them with partial data
+- **Results within minutes** — a full refresh every 15 minutes reads two pages per league: the table and the calendar page, which lists every game of the season. While games are on, a **quick look** every 2 minutes (`KHU_LIVE_WATCH_MINUTES`, 0 turns it off) reads the calendar page of the leagues that play, however many games there are, and the table of a league with a new final score. When a calendar page fails or lacks a game the app has, the pages of that league's clubs are read as a second opinion before anything disappears. `/api/health` shows `last_live_watch`.
 - **Self-cleaning manual edits** — a manual result or match correction is deleted automatically once KHU's own site shows the same thing for two full refreshes in a row. A different KHU score keeps the entry and flags it (`khu_conflict` in the admin results list); results with goal scorers or cards are kept. `KHU_AUTO_RETIRE=0` switches it off.
 - **Stall alerts** — `/api/health?strict=1` answers 503 when the scraper is stuck, so a free uptime monitor can message you (setup in [docs/MONITORING.md](./docs/MONITORING.md))
 - **Admin hardening** — constant-time credential check and login throttling (IPv6 visitors are limited per /64 network, and agent logout ends the session on the server)
@@ -231,7 +231,7 @@ python verify_robustness.py        # offline checks incl. tournaments, auth, see
 python verify_manual_results_v2.py # manual results and table recalculation
 python verify_security.py          # attacker-style checks (see SECURITY.md)
 python verify_audit5.py            # security audit 5: IPv6 limits, login lockout, logo proxy, agent logout
-python verify_live_watch.py        # live-watch pass: only today's teams are fetched
+python verify_live_watch.py        # how results are read from KHU, the second opinion, the quick look on match days
 python verify_match_corrections.py # fixing KHU's own mistakes, incl. table effects
 python verify_auto_retire.py       # manual edits deleted once KHU agrees
 python verify_edge.py              # only the Worker may reach the API once EDGE_KEY is set
@@ -283,7 +283,7 @@ Backend on Render (paid instance), frontend on Vercel (Hobby). Without `DATABASE
 - This is **not an official KHU product** — it's a fan-built tool that reads publicly available data from the KHU website.
 - Data accuracy depends entirely on kenyahockeyunion.org staying online and unchanged in structure. If they redesign their site, the scraper's selectors may need updating.
 - Before deploying publicly, generate your own VAPID keypair (instructions in `backend/push.py`) rather than reusing any example keys.
-- Requests to KHU respect a 15-minute scheduled refresh (plus the small 2-minute live-watch on match days, which fetches only a handful of pages) and a circuit breaker that stops all automatic requests if the site becomes unreachable, resuming automatically once it recovers.
+- Requests to KHU respect a 15-minute scheduled refresh of 16 pages (plus, while games are on, a quick look every 2 minutes at one page per league that plays) and a circuit breaker that stops all automatic requests if the site becomes unreachable, resuming automatically once it recovers.
 - Favorites and push subscriptions are stored per-device, not per-account — there is no login system, and no personal data beyond a browser's push endpoint and what it follows is ever collected.
 
 ## Contributing

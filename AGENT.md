@@ -126,7 +126,7 @@ contradict the stats sitting beside them.
 Once a full scrape has shown KHU agreeing with a manual result (same final
 score) or a match correction (page already shows the corrected values) for
 two refreshes in a row, `retire_caught_up_manual_edits` DELETES the stored
-entry. It never acts on the partial live-watch pass, keeps entries KHU
+entry. It never acts on a quick look (`refresh_live_watch`), keeps entries KHU
 contradicts (flagged as `khu_conflict`), and keeps results carrying
 scorers/cards because KHU names those for some games only. See
 ARCHITECTURE.md 5b.

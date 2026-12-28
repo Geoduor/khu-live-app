@@ -112,7 +112,7 @@ def init_push_table():
     except sqlite3.OperationalError:
         pass  # column already exists
     # One row per match-day alert already sent (see matchday_push.py), so a
-    # restart, the 2-minute live-watch pass and the 15-minute refresh can
+    # restart, the 2-minute quick look and the 15-minute refresh can
     # never send the same alert twice.
     cur.execute("""
         CREATE TABLE IF NOT EXISTS push_events (

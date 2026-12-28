@@ -107,13 +107,6 @@ class Listen(logging.Handler):
     def emit(self, r): said.append(r.getMessage())
 main.logger.addHandler(Listen())
 keep = pages.pop(PLM_NEW); main._season_job(); main._season_job()
-check("the server checks once that it can read KHU's calendar page, and says so if not", sum("would not start by itself" in s for s in said) == 1 and asked.count(f"{PLM_OLD.rstrip('/')}/?action=calendar&jslimit=0") == 1, [s for s in said if "calendar" in s])
-main._calendar_checked, pages[f"{PLM_OLD.rstrip('/')}/?action=calendar&jslimit=0"] = False, calendar((day(-3), "Butali Warriors", "3 - 1", "Strathmore Gladiators"), (day(9), "Butali Warriors", "vs", "Impala")); main._check_calendar()
-check("and what it lists when it can", "KHU's calendar page of PLM lists 2 games, 1 played" in said, said[-1:])
-held = [game("PLM", "Butali Warriors", f"Club {n}", day(-9 - n), 1, 0) for n in range(4)]
-results, main.cache["fixtures_results"]["results"] = main.cache["fixtures_results"]["results"], held
-main._calendar_checked = False; main._check_calendar(); main.cache["fixtures_results"]["results"] = results
-check("a page with only a part of the season is reported (KHU's shows 15 games unless asked for all)", "lists only 2 of its 4 games" in said[-1], said[-1:])
 check("KHU's page has no table: nothing changes, and it says so", main.LEAGUES["premier_league_men"]["year"] == "2026" and "no table" in ls.load(db)["premier_league_men"]["found"]["waits"]
       and len(main.cache["fixtures_results"]["results"]) == 3 and len(db.load_manual_results()) == 1, ls.load(db)["premier_league_men"])
 pages[PLM_NEW] = keep; main._season_job()

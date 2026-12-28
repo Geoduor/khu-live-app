@@ -228,10 +228,8 @@ LEAGUES = {
         "url": f"{BASE_URL}/joomsport_season/premier-league-men-plm-2026/",
         # Confirmed real season ID by direct inspection of KHU's site —
         # see "PLM 2026 PROVISIONAL STANDINGS" widget links, e.g.
-        # .../joomsport_team/butali-warriors/?sid=3622. Used by
-        # scrape_league_results_via_teams() to pull each team's match
-        # history filtered to THIS season specifically (team pages mix
-        # every season together by default — sid is what filters that).
+        # .../joomsport_team/butali-warriors/?sid=3622. A club's page
+        # mixes every season it ever played; sid keeps it to this one.
         "sid": "3622",
     },
     "super_league_men": {
@@ -305,11 +303,11 @@ for _lg in LEAGUES.values():
 
 
 # ── Politeness / throttling ──
-# One HTTP request per team means ~70-90 requests per refresh cycle. Sent
-# back-to-back that's a sustained burst; a small delay between requests is
-# both good manners and the single most effective way to avoid tripping
-# bot-protection. These are env-tunable so the cadence can be slowed
-# further on the deployed service without a code change.
+# A refresh reads two pages per league (table and calendar), 16 in all; when
+# a calendar page is not usable, that league's 7 to 12 club pages come on top.
+# A small delay between requests is both good manners and the single most
+# effective way to avoid tripping bot-protection. These are env-tunable so the
+# cadence can be slowed further on the deployed service without a code change.
 #
 # KHU_REQUEST_DELAY_SECONDS          delay between requests (default 1.0)
 # KHU_CHALLENGE_BACKOFF_MULTIPLIER   multiplier while a challenge is "warm"
@@ -770,201 +768,31 @@ def parse_match_state(cell_text: str, has_live_marker: bool, has_digit_score: bo
 
 def scrape_league_calendar(league_key: str, season_url: str = "") -> dict:
     """
-    Scrape the fixtures/results calendar for ONE league using JoomSport's
-    confirmed calendar view: {season_url}?action=calendar&jslimit=0
-    (without jslimit=0 KHU's page has only the last 15 games of the season).
-    season_url: another season of the league than the one the app shows.
+    Every game of ONE league's season, from KHU's calendar page:
+    {season_url}/?action=calendar&jslimit=0 (without jslimit=0 that page has
+    only the last 15 games). season_url: another season of the league than the
+    one the app shows.
 
-    Real JoomSport HTML structure (from source code, sportleague/helpers/js-helper.php):
-      <div class="jstable jsMatchDivMain">
-        <div class="jstable-row js-mdname">
-          <div class="jsrow-matchday-name">Matchday 5</div>
-        </div>
-        <div class="jstable-row">
-          <div class="jstable-cell jsMatchDivTime">
-            <div class="jsDivLineEmbl">Sat, 28 Jun 2026 10:00</div>
-          </div>
-          <div class="jstable-cell jsMatchDivHome">
-            <div class="jsDivLineEmbl">Strathmore Gladiators</div>
-          </div>
-          <div class="jstable-cell jsMatchDivHomeEmbl">...emblem...</div>
-          <div class="jstable-cell jsMatchDivScore">
-            2 - 1   <!-- or "vs" if not started -->
-            <div class="jscalendarLive">Live</div>  <!-- only present if m_played == -1 -->
-          </div>
-          <div class="jstable-cell jsMatchDivAwayEmbl">...emblem...</div>
-          <div class="jstable-cell jsMatchDivAway">
-            <div class="jsDivLineEmbl">Kenya Police</div>
-          </div>
-        </div>
-      </div>
+    The rows are those of a team's page (_parse_match_rows). On 28 December
+    2026 the eight calendar pages held exactly the games of all 73 team pages,
+    with no difference in any field. The round names there say nothing to a fan
+    ("PLM Match Sheets 2026 ssn") and are left out.
     """
     league = LEAGUES.get(league_key)
     if not league:
         return {"error": f"Unknown league key: {league_key}"}
 
     calendar_url = (season_url or league["url"]).rstrip("/") + "/?action=calendar&jslimit=0"
+    out = {"league": league["name"], "short": league["short"], "matches": [], "total": 0,
+           "scraped_at": datetime.now().isoformat(), "source_url": calendar_url}
     soup = fetch_page(calendar_url)
-
     if not soup:
-        return {
-            "league": league["name"],
-            "short": league["short"],
-            "matches": [],
-            "error": f"Could not reach {calendar_url}",
-            "scraped_at": datetime.now().isoformat(),
-            "source_url": calendar_url,
-        }
-
-    # Find the match list container — confirmed class from source
+        return {**out, "error": f"Could not reach {calendar_url}"}
     container = soup.find("div", class_=re.compile(r"jsMatchDivMain"))
     if not container:
-        # Fallback: any element containing jstable-row children
-        container = soup.find(lambda tag: tag.find("div", class_="jstable-row") is not None)
-
-    if not container:
-        return {
-            "league": league["name"],
-            "short": league["short"],
-            "matches": [],
-            "error": "No match container found on calendar page",
-            "scraped_at": datetime.now().isoformat(),
-            "source_url": calendar_url,
-        }
-
-    matches = []
-    current_matchday = ""
-
-    row_divs = container.find_all("div", class_="jstable-row", recursive=False)
-    # Some JoomSport themes nest deeper — fallback to any depth if none found directly
-    if not row_divs:
-        row_divs = container.find_all("div", class_="jstable-row")
-
-    for row in row_divs:
-        row_classes = row.get("class", [])
-
-        # Matchday header row (not an actual match)
-        if "js-mdname" in row_classes:
-            name_div = row.find(class_="jsrow-matchday-name")
-            if name_div:
-                current_matchday = name_div.get_text(strip=True)
-            continue
-
-        # Time / date
-        time_cell = row.find(class_="jsMatchDivTime")
-        date_str = ""
-        if time_cell:
-            inner = time_cell.find(class_="jsDivLineEmbl")
-            date_str = (inner or time_cell).get_text(strip=True)
-
-        # Home team name + profile link
-        home_cell = row.find(class_="jsMatchDivHome")
-        home_name = ""
-        home_team_url = ""
-        if home_cell:
-            inner = home_cell.find(class_="jsDivLineEmbl")
-            home_name = correct_team_name((inner or home_cell).get_text(strip=True))
-            link_tag = home_cell.find("a")
-            if link_tag:
-                home_team_url = link_tag.get("href", "")
-                if home_team_url.startswith("/"):
-                    home_team_url = BASE_URL + home_team_url
-
-        # Home team logo — confirmed JoomSport structure uses a SEPARATE
-        # emblem cell (jsMatchDivHomeEmbl), not embedded in the name cell.
-        home_logo_url = ""
-        home_embl_cell = row.find(class_="jsMatchDivHomeEmbl")
-        if home_embl_cell:
-            home_logo_url = _extract_img_src(home_embl_cell.find("img"))
-
-        # Away team name + profile link
-        away_cell = row.find(class_="jsMatchDivAway")
-        away_name = ""
-        away_team_url = ""
-        if away_cell:
-            inner = away_cell.find(class_="jsDivLineEmbl")
-            away_name = correct_team_name((inner or away_cell).get_text(strip=True))
-            link_tag = away_cell.find("a")
-            if link_tag:
-                away_team_url = link_tag.get("href", "")
-                if away_team_url.startswith("/"):
-                    away_team_url = BASE_URL + away_team_url
-
-        # Away team logo — same dedicated-cell approach
-        away_logo_url = ""
-        away_embl_cell = row.find(class_="jsMatchDivAwayEmbl")
-        if away_embl_cell:
-            away_logo_url = _extract_img_src(away_embl_cell.find("img"))
-
-        if not home_name and not away_name:
-            continue  # skip malformed rows
-
-        # Score cell + live marker + match detail link
-        score_cell = row.find(class_="jsMatchDivScore")
-        live_marker = None
-        score_text = ""
-        match_url = ""
-        if score_cell:
-            live_marker = score_cell.find(class_=re.compile(r"jscalendarLive"))
-            score_link_tag = score_cell.find("a")
-            if score_link_tag:
-                match_url = score_link_tag.get("href", "")
-                if match_url.startswith("/"):
-                    match_url = BASE_URL + match_url
-            score_copy_text = score_cell.get_text(separator=" ", strip=True)
-            score_text = score_copy_text
-
-        has_live = live_marker is not None
-        has_digit_score = bool(re.search(r"\d+\s*[-:]\s*\d+", score_text))
-
-        state = parse_match_state(score_text, has_live, has_digit_score)
-
-        # Skip this match entirely if either team is confirmed excluded
-        # from this specific league (same LEAGUE_EXCLUSIONS check used
-        # for standings) — a mis-listed team shouldn't show up in
-        # fixtures/results for a league it doesn't actually belong to.
-        if is_excluded_from_league(home_name, league_key) or is_excluded_from_league(away_name, league_key):
-            continue
-
-        # Extract clean numeric score if finished/live
-        home_score, away_score = None, None
-        score_match = re.search(r"(\d+)\s*[-:]\s*(\d+)", score_text)
-        if score_match:
-            home_score = int(score_match.group(1))
-            away_score = int(score_match.group(2))
-
-        matches.append({
-            "matchday":   current_matchday,
-            "date":       date_str,
-            "home_team":  home_name,
-            "home_team_url": home_team_url,
-            "home_logo_url": home_logo_url,
-            "away_team":  away_name,
-            "away_team_url": away_team_url,
-            "away_logo_url": away_logo_url,
-            "home_score": home_score,
-            "away_score": away_score,
-            "state":      state,   # NS | LIVE | FT
-            "match_url":  match_url,
-            "league":     league["name"],
-            "league_short": league["short"],
-            # KHU's live calendar view doesn't include venue at all (confirmed
-            # from their own JoomSport source structure — see this function's
-            # docstring). Left empty rather than guessed; PDF-sourced fixtures
-            # DO carry a real venue (see pdf_fixtures.py), so this stays blank
-            # only until the live site's data for this match is eventually
-            # available, or until this specific match came from a PDF.
-            "venue": "",
-        })
-
-    return {
-        "league":     league["name"],
-        "short":      league["short"],
-        "matches":    matches,
-        "total":      len(matches),
-        "scraped_at": datetime.now().isoformat(),
-        "source_url": calendar_url,
-    }
+        return {**out, "error": "No match list on the calendar page"}
+    out["matches"] = _league_matches(league_key, _parse_match_rows(container))
+    return {**out, "total": len(out["matches"])}
 
 
 # League display order for grouping results/fixtures — Premier tier
@@ -1054,45 +882,21 @@ def _group_and_sort_matches(matches: list, soonest_first: bool = False) -> list:
 
 
 # ══════════════════════════════════════════════════════
-# TEAM-PAGE-BASED RESULTS SCRAPING
+# THE GAMES ON A PAGE, AND THE TEAM PAGES AS A SECOND OPINION
 # ══════════════════════════════════════════════════════
-# WHY THIS EXISTS: scrape_league_calendar() fetches {season_url}/?action=calendar,
-# based on JoomSport's tab links using that URL pattern. Directly verified
-# by fetching that exact URL: it returns the IDENTICAL standings-only
-# page as the base season URL — no match list at all in the server-
-# rendered HTML. The "Calendar" tab's content is not something a
-# plain HTTP GET to that URL ever receives.
-#
-# What DOES reliably carry full match history (fixtures AND results,
-# confirmed by direct inspection) is each TEAM's own page — but its
-# default view mixes every season the team has ever played. The fix
-# isn't to abandon team pages, it's to filter them properly: every
-# team page accepts a `?sid=<season_id>` query param that scopes the
-# match list to one specific season. The exact sid for each of KHU's
-# current 2026 leagues was confirmed directly from their own site (see
-# the "sid" key on each LEAGUES entry above) via the standings-widget
-# links every team page displays.
-#
-# This does mean one HTTP request per TEAM instead of one per LEAGUE —
-# meaningfully more requests per refresh cycle. Kept polite by reusing
-# the same fetch_page() (2-attempt retry, browser-like headers) as
-# everywhere else, and by requesting a large page size (jslimit=100)
-# so one request per team is enough for a full season rather than
-# needing to also walk pagination.
+# A league's games come from its calendar page (scrape_league_calendar): one
+# request. When that page cannot be read, or lacks a game we have, main.py asks
+# the page of every club instead (scrape_league_results_via_teams): one request
+# per club, and each game is on both clubs' pages. A team's page holds every
+# season it ever played; ?sid=<season_id> keeps it to one (the "sid" of each
+# LEAGUES entry), and jslimit=100 puts the whole season on one page.
 
-def _parse_match_rows(soup, sid: str = "") -> list:
+def _parse_match_rows(soup) -> list:
     """
     Parse every jstable-row match block on a page into RAW match dicts
     (home_name, away_name, date_str, score_text, has_live, match_url,
-    home_logo, away_logo) — the same proven row structure used by
-    scrape_league_calendar() and scrape_team_profile(). Shared here so
-    both the league-calendar path and the team-page path stay in sync
-    if JoomSport's markup ever changes.
-
-    If sid is given, only rows whose match_url actually contains that
-    season's slug fragment are kept — an extra safety net in case a
-    team's page ever renders rows outside the requested season despite
-    the ?sid= filter (defense in depth, not the primary filter).
+    home_logo, away_logo). KHU's calendar pages and team pages use the same
+    rows, so both are read by this one function.
     """
     rows = []
     row_divs = soup.find_all("div", class_="jstable-row")
@@ -1173,87 +977,53 @@ def _parse_match_rows(soup, sid: str = "") -> list:
     return rows
 
 
-def scrape_team_matches_for_season(team_url: str, sid: str, league: dict) -> list:
+def _league_matches(league_key: str, rows: list) -> list:
     """
-    Fetch ONE team's match history, filtered to a specific season via
-    ?sid=, and return it in the SAME match dict schema as
-    scrape_league_calendar()'s output — so results from this path merge
-    into the app exactly like results from anywhere else.
-
-    jslimit=100 requests a larger page size in one shot (JoomSport's own
-    "Display" dropdown offers 100/All — a full KHU season is well under
-    100 matches per team) rather than needing to also walk pagination.
+    The rows of a page as the app's games, each game once. Clubs KHU lists in
+    the wrong league (LEAGUE_EXCLUSIONS) are left out, here as in the tables.
     """
-    if not team_url or not sid:
-        return []
-
-    # NOTE: returns None (not []) when the page could not be fetched, so
-    # callers can tell "fetch failed / blocked" apart from "team has no
-    # matches". An empty list therefore always means a genuinely empty page.
-
-    # Join query params safely: team URLs captured from standings links
-    # sometimes already carry a query string (e.g. "...?sid=3622") —
-    # appending another "?" would corrupt the URL.
-    sep = "&" if "?" in team_url else "?"
-    url = team_url.rstrip("/") + f"{sep}sid={sid}&jslimit=100&jscurtab=stab_matches"
-    soup = fetch_page(url)
-    if not soup:
-        return None
-
-    raw_rows = _parse_match_rows(soup, sid=sid)
-    matches = []
-
-    for r in raw_rows:
-        has_digit_score = bool(re.search(r"\d+\s*[-:]\s*\d+", r["score_text"]))
-        state = MATCH_STATE_LIVE if r["has_live"] else (MATCH_STATE_FINISHED if has_digit_score else MATCH_STATE_NOT_STARTED)
-
-        home_score, away_score = None, None
-        m = re.search(r"(\d+)\s*[-:]\s*(\d+)", r["score_text"])
-        if m:
-            home_score, away_score = int(m.group(1)), int(m.group(2))
-
+    league, seen, matches = LEAGUES[league_key], set(), []
+    for r in rows:
+        if is_excluded_from_league(r["home_name"], league_key) or is_excluded_from_league(r["away_name"], league_key):
+            continue
+        key = r["match_url"] or (r["home_name"], r["away_name"], r["date_str"])
+        if key in seen:
+            continue
+        seen.add(key)
+        score = re.search(r"(\d+)\s*[-:]\s*(\d+)", r["score_text"])
         matches.append({
             "matchday": "",
             "date": r["date_str"],
             "home_team": r["home_name"],
-            "home_team_url": r.get("home_team_url", ""),
+            "home_team_url": r["home_team_url"],
             "home_logo_url": r["home_logo"],
             "away_team": r["away_name"],
-            "away_team_url": r.get("away_team_url", ""),
+            "away_team_url": r["away_team_url"],
             "away_logo_url": r["away_logo"],
-            "home_score": home_score,
-            "away_score": away_score,
-            "state": state,
+            "home_score": int(score.group(1)) if score else None,
+            "away_score": int(score.group(2)) if score else None,
+            "state": parse_match_state(r["score_text"], r["has_live"], bool(score)),   # NS | LIVE | FT
             "match_url": r["match_url"],
             "league": league["name"],
             "league_short": league["short"],
+            # KHU's lists have an empty ground column. Fixtures from the season's PDF have one (pdf_fixtures.py).
             "venue": "",
         })
-
     return matches
 
 
 def scrape_league_results_via_teams(league_key: str, teams: list) -> dict:
     """
-    Build a league's full match list (fixtures + results + live) by
-    visiting every team's own page (filtered to the current season via
-    sid) instead of the league-level calendar view, which doesn't
-    actually deliver match data server-side (see module docstring
-    above). `teams` is the already-scraped standings list for this
-    league — each team's real page URL comes from there, never guessed.
-
-    Matches are deduplicated by match_url, since a round-robin match
-    appears on BOTH participating teams' pages. Matches with no
-    match_url (shouldn't normally happen, but defensively handled) are
-    deduplicated by (home, away, date) instead.
+    A league's games from the pages of its clubs: slow, but independent of the
+    calendar page. `teams` is the league's table; each club's page address
+    comes from there, never guessed. A game is on both clubs' pages and is
+    returned once.
     """
-    league = LEAGUES.get(league_key)
-    sid = league.get("sid") if league else None
-    if not league or not sid:
+    sid = (LEAGUES.get(league_key) or {}).get("sid")
+    if not sid:
         return {"matches": [], "error": f"No season ID configured for {league_key}"}
 
-    seen = set()
-    all_matches = []
+    rows = []
     fetched_ok = 0
     failed = 0
     consecutive_failures = 0
@@ -1262,8 +1032,14 @@ def scrape_league_results_via_teams(league_key: str, teams: list) -> dict:
         team_url = team.get("team_url")
         if not team_url:
             continue
-        team_matches = scrape_team_matches_for_season(team_url, sid, league)
-        if team_matches is None:
+        # Addresses captured from the table sometimes carry a query string already ("...?sid=3622").
+        sep = "&" if "?" in team_url else "?"
+        soup = fetch_page(team_url.rstrip("/") + f"{sep}sid={sid}&jslimit=100&jscurtab=stab_matches")
+        if soup:
+            consecutive_failures = 0
+            fetched_ok += 1
+            rows.extend(_parse_match_rows(soup))
+        else:
             failed += 1
             consecutive_failures += 1
             # Bot-protection is per-IP, not per-page: once two pages in a
@@ -1277,29 +1053,14 @@ def scrape_league_results_via_teams(league_key: str, teams: list) -> dict:
                     f"aborting this league for this cycle"
                 )
                 break
-            polite_delay()
-            continue
-        consecutive_failures = 0
-        fetched_ok += 1
-        for m in team_matches:
-            key = m["match_url"] or (m["home_team"], m["away_team"], m["date"])
-            if key in seen:
-                continue
-            seen.add(key)
-            all_matches.append(m)
-        # A polite pause between requests — this approach makes one HTTP
-        # request per team instead of one per league, so the delay is what
-        # keeps it from arriving as a burst, and it automatically slows
-        # down further for a while after KHU serves an interstitial (see
-        # polite_delay).
-        polite_delay()
+        polite_delay()  # one request per club: keep them from arriving as a burst
 
     # "incomplete" = at least one team page was never read, so this
     # league's match list may be missing games. The caller must not treat
     # it as authoritative (it would otherwise erase last-known-good data).
-    incomplete = failed > 0
-    return {"matches": all_matches, "total": len(all_matches),
-            "incomplete": incomplete, "teams_fetched": fetched_ok, "teams_failed": failed}
+    matches = _league_matches(league_key, rows)
+    return {"matches": matches, "total": len(matches),
+            "incomplete": failed > 0, "teams_fetched": fetched_ok, "teams_failed": failed}
 
 
 def scrape_all_fixtures_and_results() -> dict:

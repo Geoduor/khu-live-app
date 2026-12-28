@@ -17,7 +17,7 @@ LENGTH = timedelta(minutes=90)  # four quarters of 15 minutes with the breaks
 NOWHERE = {"", "h", "a", "tba", "tbc", "tbd", "home", "away"}
 
 # How a ground's name starts in KHU's lists -> its name on the map. Checked on Google Maps on 28 December 2026: the first
-# nine. The others are schools, universities and clubs with one address in their town.
+# twelve. The others are schools, universities and clubs with one address in their town.
 PLACES = {
     "dashmesh": "Sikh Union Club, Forest Road, Nairobi",
     "sikh union": "Sikh Union Club, Forest Road, Nairobi",
@@ -28,6 +28,9 @@ PLACES = {
     "koitalel": "Koitaleel Samoei University College, Nandi",
     "city park": "Kenya Hockey Union, City Park Drive, Nairobi",
     "mathare depot": "Mathare Police Depot, Nairobi",
+    "aryans": "Aryans Ground, Mji Mpya Road, Mombasa",
+    "uon grounds": "University of Nairobi Sports Ground, Nairobi",
+    "prisons ground siaya": "Siaya G.K. Prison, Siaya",
     "chuka uni": "Chuka University, Chuka",
     "egerton uni": "Egerton University, Njoro",
     "eregi": "Eregi Teachers Training College, Eregi",
@@ -51,6 +54,8 @@ PLACES = {
     "thika hs": "Thika High School, Thika",
     "usiu": "United States International University Africa, Nairobi",
 }
+# KHU gives only the town, and one ground is meant (checked on the map too). "Kitale Club" would be another place.
+ONLY_THE_TOWN = {"kitale": "St. Anthony's Boys High School, Kitale"}
 
 
 def ground(venue: str) -> dict:
@@ -59,7 +64,7 @@ def ground(venue: str) -> dict:
     plain = " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split())
     if plain in NOWHERE:
         return None
-    place = next((full for start, full in PLACES.items() if plain == start or plain.startswith(start + " ")), "")
+    place = ONLY_THE_TOWN.get(plain) or next((full for start, full in PLACES.items() if plain == start or plain.startswith(start + " ")), "")
     if place:
         return {"place": f"{place}, Kenya", "sure": True, "url": "https://www.google.com/maps/dir/?" + urlencode({"api": 1, "destination": f"{place}, Kenya"})}
     place = name if "," in name else f"{name}, Kenya"

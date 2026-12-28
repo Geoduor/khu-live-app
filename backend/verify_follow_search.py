@@ -123,7 +123,7 @@ check("a postponed game is not starting soon", [m["title"] for _, m in sent] == 
 
 print("7. Going to a game")
 main.scrape_match_detail = lambda url: {"home_team": "KCA", "away_team": "Strathmore", "home_score": None, "away_score": None, "is_live": False, "date": day(30), "venue": ""}
-fx = [game("p1", "KCA University", "Strathmore University", day(30), venue="Dashmesh Stadium"), game("p2", "KCA University", "Impala; Club, One", day(31, ""), venue="Aryans Ground"),
+fx = [game("p1", "KCA University", "Strathmore University", day(30), venue="Dashmesh Stadium"), game("p2", "KCA University", "Impala; Club, One", day(31, ""), venue="Jovena Grounds - Migori"),
       game("p3", "KCA University", "Impala", day(32)), game("p4", "KCA University", "Impala", day(33), venue="Kitale")]
 main.cache["fixtures_results"] = {"fixtures": fx, "live": [], "results": [game("p5", "KCA University", "Impala", day(-3), 1, 1, venue="Dashmesh")]}
 statuses.clear(); statuses[main._match_key(fx[2])] = {"status": "rescheduled", "new_date": day(40, "16:30")}; statuses[main._match_key(fx[3])] = {"status": "cancelled"}
@@ -149,6 +149,9 @@ check("only games to come have one", [c.get("/api/calendar.ics", params={"match"
 main._statuses = keep
 db.save_tournament({"id": "cup-1", "name": "A Cup", "short_name": "", "start_date": "2027-01-22", "end_date": "2027-01-30", "venue": "Dashmesh Hockey Stadium, Sikh Union Club, Nairobi", "status": "upcoming", "description": ""})
 check("a tournament shows the way to its ground too", c.get("/api/tournaments/cup-1").json()["tournament"]["ground"]["sure"] is True)
+check("grounds Geofry told us about: Mombasa, the university's sports ground, Siaya, Kitale", [(plan.ground(v)["sure"], plan.ground(v)["place"]) for v in ("Aryans Ground", "UoN Grounds", "Prisons Ground - Siaya", "Kitale")]
+      == [(True, "Aryans Ground, Mji Mpya Road, Mombasa, Kenya"), (True, "University of Nairobi Sports Ground, Nairobi, Kenya"), (True, "Siaya G.K. Prison, Siaya, Kenya"), (True, "St. Anthony's Boys High School, Kitale, Kenya")])
+check("another prison's ground, another ground in Kitale, or another town is still a search", [plan.ground(v)["sure"] for v in ("Prisons Ground", "Prisons Ground - Kisumu", "Kitale Club", "Kitale Showground", "Eldoret")] == [False] * 5)
 check("a ground abroad is not looked for in Kenya", plan.ground("Zamalek Sporting Club, Cairo")["place"] == "Zamalek Sporting Club, Cairo")
 check("no place for home, away or not known yet", [plan.ground(v) for v in ("", "H", "a", "TBA", None)] == [None] * 5)
 
