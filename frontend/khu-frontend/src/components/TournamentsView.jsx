@@ -1,3 +1,4 @@
+import { ordinal } from "../utils/ordinal";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { PinIcon, TrophyIcon } from "./Icons";
 import { getTournaments, getTournament, getTournamentMatch, peekTournaments } from "../api";
@@ -123,7 +124,6 @@ export function orderDivisions(names) {
 const SEP = " – ";
 const catOf = (stage) => (stage.includes(SEP) ? stage.split(SEP)[0] : "");
 const stageName = (stage) => (stage.includes(SEP) ? stage.split(SEP).slice(1).join(SEP) : stage);
-const ordinal = (n) => { const v = n % 100; return n + (["th", "st", "nd", "rd"][(v - 20) % 10] || ["th", "st", "nd", "rd"][v] || "th"); };
 // Stage codes from FIH schedules ("SF", "9/12", "3/4") in words; other names as entered.
 export function stageLabel(name) {
   const s = (name || "").trim();

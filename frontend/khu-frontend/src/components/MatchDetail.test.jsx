@@ -16,12 +16,19 @@ vi.mock("../api", () => ({
   getHeadToHead: () => Promise.resolve({ played: 0, matches: [] }),
   peekHeadToHead: () => null,
   peekAllStandings: () => null,
-  getAllStandings: () => Promise.resolve({ standings: {} }),
+  getAllStandings: () => Promise.resolve({ standings: { plm: { short: "PLM", standings: ["Kenya Police", "Sikh Union Nairobi", "Butali Warriors", "Western Jaguars"].map((team, i) => ({ position: i + 1, team, points: "9", played: "5", goals_for: "10", goals_against: "5" })) } } }),
+  peekStats: () => null,
+  getStats: () => Promise.resolve({ scorers: [] }),
 }));
 vi.mock("../utils/shareCard", () => ({ renderMatchCard: vi.fn(), shareCanvas: vi.fn(), slug: (s) => s, shareText: (s) => s }));
 import MatchDetail from "./MatchDetail";
 
 describe("MatchDetail score card", () => {
+  it("no comparison once the game has been played", async () => {
+    render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
+    await screen.findByText("Full time");
+    expect(screen.queryByText("Goals a game")).toBeNull();
+  });
   it("a finished match: league, Full time, score, friendly date and venue", async () => {
     render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
     expect(await screen.findByText("Full time")).toBeTruthy();
@@ -36,6 +43,7 @@ describe("MatchDetail score card", () => {
     expect(await screen.findByText("Upcoming")).toBeTruthy();
     expect(screen.getByText("13:00")).toBeTruthy();
     expect(screen.getByText("Kick-off")).toBeTruthy();
+    expect(await screen.findByText("Goals a game")).toBeTruthy(); // the two clubs side by side, only before the game
   });
   it("a live match says Live", async () => {
     render(<MatchDetail matchUrl="live" onBack={() => {}} onOpenTeam={() => {}} />);

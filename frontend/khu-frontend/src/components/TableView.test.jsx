@@ -43,6 +43,17 @@ function Page({ start = null, league = "premier_league_men", ...props }) {
   );
 }
 const place = () => document.querySelector("output").textContent;
+
+describe("Places of the table", () => {
+  it("marks the places that lead somewhere, says where, and names the champion once the title is won", () => {
+    const table = { ...NOW, standings: [1, 2, 3, 4].map((n) => row(n, `Club ${n}`, 9 - n)), champion: won("Club 1", "8"),
+      zones: [{ from: 1, to: 2, kind: "up", label: "Africa club cup" }, { from: 4, to: 4, kind: "down", label: "Relegation" }] };
+    const { container } = render(<Page standings={table} />);
+    expect([...container.querySelectorAll("tbody tr")].map((r) => (/lt-z-\w+/.exec(r.className) || [""])[0])).toEqual(["lt-z-up", "lt-z-up", "", "lt-z-down"]);
+    expect([...container.querySelectorAll(".lt-key li")].map((x) => x.textContent)).toEqual(["1–2 Africa club cup", "4 Relegation"]);
+    expect(screen.getByRole("region", { name: "Champions" })).toHaveTextContent("Champions 2026Club 18 points");
+  });
+});
 const pick = async (year) => {
   await screen.findByRole("option", { name: year });
   fireEvent.change(screen.getByLabelText("Season"), { target: { value: year.slice(0, 4) } });
@@ -62,6 +73,7 @@ describe("Table page", () => {
     render(<Page />);
     expect(screen.getByText("Western Jaguars")).toBeInTheDocument();
     expect(screen.getByText("2026 season · 1 teams")).toBeInTheDocument(); // leagues go on to the next season one by one
+    expect(screen.queryByText("Champions 2026")).toBeNull();
     await screen.findByRole("option", { name: "2018" });
     expect(within(screen.getByLabelText("Season")).getAllByRole("option").map((o) => o.textContent)).toEqual(["This season", "2021 (no season)", "2018", "2013"]);
   });
@@ -184,6 +196,24 @@ describe("Champions list", () => {
     fireEvent.click(r);
     expect(open).toHaveBeenCalledWith("2013");
     expect(screen.getByText("Not played (Covid-19)")).toBeInTheDocument();
+  });
+  it("has the titles of this season as soon as they are won; that year opens this season's table", async () => {
+    api.getSeasons = () => Promise.resolve({ ...SEASONS, decided: [{ label: "2026", title: "2026 season", note: "", leagues: [lg("PLM", "Premier League Men", "men", 1, { won: won("Western Jaguars", "38") }), lg("NLM-SZ", "National League Men — Southern Zone", "men", 3, { won: won("Bay Club") })] }] });
+    const open = vi.fn();
+    render(<Champions onOpenSeason={open} />);
+    const r = (await screen.findByRole("button", { name: "2026 season: tables and results" })).closest("tr");
+    expect(r).toHaveTextContent("Western JaguarsNot known");
+    fireEvent.click(r);
+    expect(open).toHaveBeenCalledWith("");
+  });
+  it("club by club: how many titles, those under an earlier name too", async () => {
+    const both = { ...SEASONS.seasons[1], label: "2019", leagues: [lg("PLW", "Premier League Women", "women", 1, { won: won("Blazers") })] };
+    const renamed = SEASONS.seasons.map((s) => ({ ...s, leagues: s.leagues.map((l) => (l.won?.club === "Telkom Orange" ? { ...l, won: { ...l.won, now: "Blazers" } } : l)) }));
+    api.getSeasons = () => Promise.resolve({ seasons: [both, ...renamed] });
+    render(<Champions onOpenSeason={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "By club" }));
+    expect(within(screen.getByRole("region", { name: "Women" })).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Blazers2019, 2018, 20132 of them as Telkom Orange3titles"].map((t) => expect.stringContaining(t.replace("Blazers", ""))));
+    expect(within(screen.getByRole("region", { name: "Men" })).getAllByRole("listitem")).toHaveLength(2);
   });
 });
 

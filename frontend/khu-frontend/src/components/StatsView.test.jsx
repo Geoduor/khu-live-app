@@ -16,7 +16,8 @@ const DATA = {
   scorers: [who(1, 9), who(2, 7), who(3, 7), who(4, 5), who(5, 4), who(6, 4), who(7, 1)],
   cards: [who(8, 0, { green_cards: 2, yellow_cards: 1 }), who(9, 0, { red_cards: 1 })],
   teams: { complete: true, attack: [club("Butali Warriors", 57), club("Western Jaguars", 45)], defence: [club("Kenya Police", 9)], clean_sheets: [club("Kenya Police", 8)],
-    unbeaten: [club("Western Jaguars", 12, { on: true, first: "2026-05-01", last: "2026-12-13" }), club("Kenya Police", 7, { on: false })] },
+    unbeaten: [club("Western Jaguars", 12, { on: true, first: "2026-05-01", last: "2026-12-13" }), club("Kenya Police", 7, { on: false })],
+    home: [club("Sikh Union Nairobi", 22, { won: 7, drawn: 1, lost: 1 })], away: [] },
 };
 const show = (props = {}) => render(<StatsView leagueShort="PLM" leagueName="Premier League Men" onOpenTeam={() => {}} onOpenPlayer={() => {}} onOpenMatch={() => {}} {...props} />);
 const card = (name) => screen.findByRole("region", { name });
@@ -51,6 +52,9 @@ describe("Stats", () => {
     show({ onOpenTeam: open });
     const clubs = await card("Clubs");
     expect(within(clubs).getByText("Butali Warriors").closest(".st-row")).toHaveTextContent("573.2 a game");
+    expect(within(clubs).queryByRole("button", { name: "Away" })).toBeNull(); // nothing to show there
+    fireEvent.click(within(clubs).getByRole("button", { name: "Home" }));
+    expect(within(clubs).getByRole("listitem")).toHaveTextContent("Sikh Union Nairobi22points, 7W 1D 1L");
     fireEvent.click(within(clubs).getByRole("button", { name: "Unbeaten" }));
     const list = screen.getByRole("region", { name: "Clubs" });
     expect(within(list).getAllByRole("listitem").map((l) => l.textContent)).toEqual([expect.stringContaining("Western Jaguars12still going"), expect.stringContaining("Kenya Police7in a row")]);

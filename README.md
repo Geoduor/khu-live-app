@@ -51,7 +51,11 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Team profile pages** — league position, last-5 form, every result this season with a season record (W/D/L, goals), upcoming fixtures
 - **Results grouped by date** — newest day first
 - **Match detail pages** — date, venue, logos, live/final score, a minute-by-minute events list (goals and cards, read from KHU's match sheets or entered by hand) and a Share button. Games of past seasons open too
-- **Stats** — Table tab → Stats, for this season and past ones: top scorers (shareable as an image), cards, the clubs' goals, clean sheets and longest unbeaten runs, the biggest wins and highest-scoring games. It says how many of the goals KHU has named scorers for
+- **Stats** — Table tab → Stats, for this season and past ones: top scorers (shareable as an image), cards, the clubs' goals, clean sheets, longest unbeaten runs, the points at home and away, the biggest wins and highest-scoring games. It says how many of the goals KHU has named scorers for
+- **Places in the table** — a green or amber edge on the places that lead somewhere (Africa's club cup, promotion, play-offs, relegation) with a key under the table, and the champion above it as soon as nobody can catch the leader
+- **Match preview** — before a game: the two clubs side by side (place, points, last five, goals scored and let in a game, top scorer), above every earlier meeting. Also when two clubs are compared
+- **Club honours and records** — a club's titles since 2009 (also those under an earlier name), biggest win and defeat, longest unbeaten and winning runs. *Champions* lists the titles by year or by club
+- **On this day** — on the home page, games played on today's date in earlier years
 - **Season awards** — best player and top scorer of each league, under the champions of a past season and on the player's page
 - **Team page** — a header card (league position, W/D/L, goals for/against, recent form) with a star to follow the team, then three tabs: **This season** (upcoming first, then results), **All seasons** and **Players**
 - **Players and player pages** — each team lists this season's players (photo, position, shirt number, goals, who is new and from where) and those of earlier seasons; a player's page shows photo, details, awards, this season's goals and cards with the games, and the clubs season by season with the goals and cards for each
@@ -118,6 +122,7 @@ khu-app/
 │   ├── player_lists.py          KHU's player lists by season: who plays where, who changed club
 │   ├── match_sheets.py          Goals and cards from KHU's match pages, read by themselves
 │   ├── season_stats.py          What a season's results add up to (Stats)
+│   ├── club_records.py          Which places of a table lead where, who has won a league, a club's titles and records
 │   ├── league_seasons.py        Which of KHU's seasons each league shows; the next one starts by itself
 │   ├── khu_news.py              KHU's magazine and news, from its website
 │   ├── past_data.py, past_data/ Older seasons: results, tables, champions, awards, player lists, match sheets
@@ -230,6 +235,7 @@ python verify_past_data.py         # older seasons in backend/past_data/: files 
 python verify_player_lists.py      # players of each club and changes of club, from KHU's lists
 python verify_match_sheets.py      # goals and cards from KHU's match sheets, Stats, old match pages
 python verify_league_seasons.py    # the next season: when it starts, what happens to the old one, going back
+python verify_club_records.py      # places of the table, champions, titles, records, home and away, on this day
 python verify_khu_news.py          # KHU's magazine and news: read right, a flood of posts waits, hiding one
 python verify_seo.py               # search-engine pages: leagues, teams, seasons, sitemap
 python verify_seo_tournaments.py   # search-engine pages: tournaments, latest results and fixtures

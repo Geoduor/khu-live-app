@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getMatchDetail, peekMatchDetail } from "../api";
 import HeadToHead from "./HeadToHead";
+import MatchPreview from "./MatchPreview";
 import { isoDay, friendlyDate, kickoff } from "../utils/khuDate";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
@@ -131,6 +132,8 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
               {data.scorers?.length < data.home_score + data.away_score && <p className="md-events-note">{data.scorers.length || "None"} of the {data.home_score + data.away_score} goals {data.scorers.length === 1 ? "is" : "are"} named{data.scorers_from === "khu" ? " on KHU's match sheet" : ""}.</p>}
             </div>
           )}
+
+          {data.home_score == null && !data.is_live && <MatchPreview a={data.home_team} b={data.away_team} league={data.league_short || ""} onOpenPlayer={onOpenPlayer} />}
 
           {data.home_team && data.away_team && (
             <HeadToHead

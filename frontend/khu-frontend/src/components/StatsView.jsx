@@ -58,15 +58,18 @@ function CardCount({ player }) {
   );
 }
 
+const record = (r) => `points, ${r.won}W ${r.drawn}D ${r.lost}L`;
 const CLUBS = {
   attack: ["Scored", (r) => `${(r.value / r.games).toFixed(1)} a game`],
   defence: ["Let in", (r) => `${(r.value / r.games).toFixed(1)} a game`],
   clean_sheets: ["Clean sheets", (r) => `in ${games(r.games)}`],
   unbeaten: ["Unbeaten", (r, now) => (r.on && now ? "still going" : "in a row")],
+  home: ["Home", record],
+  away: ["Away", record],
 };
 
 function Clubs({ teams, now, leagueShort, onOpenTeam }) {
-  const kinds = Object.keys(CLUBS).filter((k) => teams[k].length);
+  const kinds = Object.keys(CLUBS).filter((k) => teams[k]?.length);
   const [wanted, setWanted] = useState("attack");
   const kind = kinds.includes(wanted) ? wanted : kinds[0];
   if (!kind) return null;

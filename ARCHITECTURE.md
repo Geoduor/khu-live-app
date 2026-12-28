@@ -140,6 +140,10 @@ year, so code must ask:
   `season` column), which is not always the year of its date;
 - `_is_over(league, year)`: whether a season is a past one for a league.
 
+Two rules are KHU's and not in its tables: which places lead where and when
+a league is won. Both are in `club_records.py`, each with its source; when
+KHU changes a rule, change `ZONES` there and nothing else.
+
 What was entered by hand for a season that is over stays in its table with
 `season_over` in the entry (`database.set_aside`); the loaders leave it out
 unless asked with `over=True`, which backups and exports do.
