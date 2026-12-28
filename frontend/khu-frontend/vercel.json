@@ -175,6 +175,18 @@
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/tournaments/:slug"
     },
     {
+      "source": "/kenya",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/kenya"
+    },
+    {
+      "source": "/kenya/",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/kenya"
+    },
+    {
+      "source": "/kenya/:slug",
+      "destination": "https://khu-edge.geoduor.workers.dev/api/seo/kenya/:slug"
+    },
+    {
       "source": "/fixtures",
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/fixtures"
     },

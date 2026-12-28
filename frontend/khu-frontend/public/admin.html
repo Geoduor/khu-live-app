@@ -480,6 +480,24 @@
   <button style="margin-top: 14px; background: transparent; color: inherit; border: 1px solid currentColor;" onclick="exportTournamentSeed()">Export tournaments (to keep them after a restart)</button>
   <div class="subtitle" id="tnExportNote" style="margin-top: 8px;"></div>
 </div>
+<div class="card">
+  <div class="section-title">Kenya's tournaments from FIH</div>
+  <div class="subtitle" style="margin-bottom: 12px;">From 45 days before a tournament of the national teams, its fixtures, live scores, results, goal scorers and squads come from FIH's match system by themselves. A score that you typed in is never changed.</div>
+  <div id="tfList"></div>
+  <button id="tfRunBtn" onclick="tfRun()">Look now</button>
+  <details style="margin-top: 14px;">
+    <summary>Not found, or the wrong one?</summary>
+    <div class="subtitle" style="margin: 8px 0;">Open the competition on tms.fih.ch. Its number is at the end of the address, like 1958 in tms.fih.ch/competitions/1958. Leave a box empty to have it looked for again.</div>
+    <label>Tournament</label>
+    <select id="tfPick"></select>
+    <div class="row">
+      <div><label>Men: number at FIH</label><input id="tfMen" type="number" min="0" /></div>
+      <div><label>Women: number at FIH</label><input id="tfWomen" type="number" min="0" /></div>
+    </div>
+    <button onclick="tfLink()">Save the numbers</button>
+  </details>
+  <div id="tfMsg" class="msg"></div>
+</div>
   </div>
   <div class="admin-panel" id="apanel-stats">
 <div class="card">
@@ -1456,6 +1474,7 @@
       tournamentsById = {};
       data.tournaments.forEach((t) => { tournamentsById[t.id] = t; });
       if (!data.tournaments.length) { setKids(box, note('No tournaments yet.')); return; }
+      setKids($('tfPick'), data.tournaments.map((t) => opt(t.id, t.name)));
       setKids(box, data.tournaments.map((t) => rowOf(
         h('div', {},
           h('div', {}, h('strong', {}, t.name), ' ', h('span', { class: 'result-meta' }, `(${t.status})`)),
@@ -1466,6 +1485,33 @@
           delBtn('Delete', () => deleteTournament(t.id))),
       )));
     } catch (e) { setKids(box, note('Could not load tournaments.')); }
+  }
+
+  // ── Kenya's tournaments from FIH's match system (backend: tms_feed.py) ──
+  async function tfAsk(path, body) {
+    const res = await fetch(`${apiBase()}/api/admin/tms-feed/${path}`, { headers: adminHeaders(), ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.detail || 'Could not reach the server.');
+    return d;
+  }
+  function tfShow(d) {
+    setKids($('tfList'), Object.values(d.tournaments || {}).map((t) => {
+      const found = ['men', 'women'].filter((s) => t.links[s]).map((s) => `${s} (${t.links[s]})`);
+      const lines = [found.length ? `Found at FIH: ${found.join(' and ')}` : 'Not at FIH yet. It is looked for every three hours.',
+        `${t.games} game(s) in the app. Last look: ${t.at.replace('T', ' ').slice(0, 16)}`, t.trouble && `Last problem: ${t.trouble}`];
+      return rowOf(h('div', {}, h('strong', {}, t.name), lines.filter(Boolean).map((x) => h('div', { class: 'result-meta' }, x))));
+    }));
+    if (!$('tfList').children.length) setKids($('tfList'), note(d.last_error || 'Nothing to look for now: no tournament of the national teams is near.'));
+  }
+  async function tfLoad() { try { tfShow(await tfAsk('status')); } catch (e) { setKids($('tfList'), note(e.message)); } }
+  async function tfRun() {
+    $('tfRunBtn').disabled = true;
+    try { tfShow(await tfAsk('run', {})); showMsg($('tfMsg'), 'Looked at FIH just now.', false); } catch (e) { showMsg($('tfMsg'), e.message, true); }
+    $('tfRunBtn').disabled = false;
+  }
+  async function tfLink() {
+    try { const d = await tfAsk('link', { tournament_id: $('tfPick').value, men: Number($('tfMen').value), women: Number($('tfWomen').value) }); showMsg($('tfMsg'), d.message, false); }
+    catch (e) { showMsg($('tfMsg'), e.message, true); }
   }
 
   // Fill the form with an existing tournament; saving then updates it (same id) instead of creating a new one.
@@ -2349,6 +2395,7 @@
     try { sessionStorage.setItem('khu_admin_tab', name); } catch (e) { /* storage may be blocked */ }
     window.scrollTo({ top: 0 });
     if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); knLoad(); rupLoad(); }
+    if (name === 'cups') { tfLoad(); }
     if (name === 'shop') { loadShop(); }
     if (name === 'data') { seasonsLoad(); pastLoad(); }
   }

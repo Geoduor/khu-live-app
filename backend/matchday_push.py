@@ -178,7 +178,9 @@ def render(event: dict) -> dict:
 
 
 def match_link(m: dict) -> str:
-    """Open the match page when the match has a KHU page, else the Results tab."""
+    """Open the match page when the match has a KHU page, else the Results tab. A game of Kenya brings its own link."""
+    if m.get("app_link"):
+        return m["app_link"]
     url = (m.get("match_url") or "").strip()
     try:
         host = urlparse(url).hostname or ""

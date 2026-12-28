@@ -59,7 +59,9 @@ import dbconn
 import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
+import kenya as _kenya
 import sheet_feed
+import tms_feed
 import yt_highlights
 import league_seasons as _lseasons
 import match_centre
@@ -4145,7 +4147,17 @@ def get_player_profile(player_id: str, request: Request):
             "goals_log": [e for e in events if e["what"] == "goal" and e["season"] == this], "clubs": clubs,
             "seasons": [{"season": s, **count(s)} for s in sorted({e["season"] for e in events}, reverse=True)],
             "awards": [{"season": a["season"], "award": a["award"], "league": _past.league_meta()[a["short"]]["name"]}
-                       for a in _awards() if seen and a["player_id"] in seen["person"]["ids"]]}
+                       for a in _awards() if seen and a["player_id"] in seen["person"]["ids"]],
+            "kenya": _for_kenya(seen)}
+
+
+def _for_kenya(seen: dict) -> dict:
+    """A player's time in Kenya's teams: {caps, events: [{id, team, short, event, start, games, goals}]}; {} for the others."""
+    events = _kenya.of_player({page for r in seen["person"]["rows"] for page in r["pages"]}, _kenya_events()) if seen else []
+    if not events:
+        return {}
+    side = events[0]["team"].split("-")[0]
+    return {"caps": max(_kenya.caps(side, e["name"]) for e in events), "events": [{k: v for k, v in e.items() if k != "name"} for e in events]}
 
 
 @app.get("/api/players/{player_id}/photo")
@@ -4832,9 +4844,12 @@ def get_tournament_detail(tournament_id: str):
     # Goal scorers named in the organisers' sheet (where the tournament reads one).
     try:
         detail["top_scorers"] = tn.top_scorers(detail["matches"], db.load_sheet_scorers(tournament_id))
+        if tms_feed.linked(db, tournament_id):
+            detail["scorers_from"] = "fih"
     except Exception as e:  # never let scorers break the tournament page
         logger.warning("Top scorers failed: %s", type(e).__name__)
         detail["top_scorers"] = []
+    detail["kenya"] = [{"team": e["team"], "id": e["id"], "name": _kenya.TEAMS[e["team"]][0]} for e in _kenya_events() if e.get("tid") == tournament_id]
     hl = {h["match_id"]: h for h in db.load_highlights(tournament_id)}
     for m in detail["matches"]:
         h = hl.get(m["match_id"])
@@ -4927,6 +4942,91 @@ def fih_feed_run(request: Request, x_admin_token: str = Header(default="")):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     _rate_limit(request, "fihrun", 6, 60)
     return fih_feed.run_once(db, force=True)
+
+
+# ── Kenya's national teams (kenya.py), filled in from FIH's match system (tms_feed.py) ──
+_khu_of = {}  # {(name, men or women): KHU's page of the one player on its lists with that name}, for the lists in "lists"
+
+
+def _khu_page_of(name: str, side: str) -> str:
+    """KHU's page of a player new to Kenya's squad: somebody on KHU's lists of that side with all words of the name in theirs,
+    and nobody else like that."""
+    people = _plists.people(db)
+    if _khu_of.get("lists") is not people:
+        _khu_of.clear()
+        _khu_of["lists"] = people
+    if (name, side) not in _khu_of:
+        words = set(name.lower().split())
+        found = [p for p in people if len(words) > 1 and any(words <= set(n.lower().split()) for r in p["rows"] if _th.league_gender(r["short"]) == side for n in r["names"])]
+        _khu_of[(name, side)] = sorted(found[0]["rows"][-1]["pages"])[0] if len(found) == 1 else ""
+    return _khu_of[(name, side)]
+
+
+def _kenya_extra(tid: str) -> dict:
+    """What FIH's match system says about Kenya's teams at one tournament, with the names the players go by here."""
+    senior = not _kenya.age((db.get_tournament(tid) or {}).get("name") or "")
+    return {side: {**x, "squad": _kenya.dress(x.get("squad") or [], side, senior, _khu_page_of)} for side, x in tms_feed.extra(db, tid).items()}
+
+
+def _kenya_events() -> list:
+    """Every event of Kenya's teams, newest first."""
+    every = [t for t in _seo_tournaments() if _kenya.national(*t)]
+    return _kenya.events(every, _seo_today().isoformat(), _kenya_extra, fih_feed.live_for)
+
+
+def _player_page(khu: str):
+    """KHU's page of a player -> the id of their page in the app: "" when there is none, None when the admin took them off."""
+    known = _plists.by_page(db)
+    return "" if khu not in known else known[khu] and known[khu][1]
+
+
+@app.get("/api/kenya")
+def kenya_teams():
+    """Kenya's national teams and what each plays next."""
+    return _kenya.front(_kenya_events(), _seo_today().isoformat())
+
+
+@app.get("/api/kenya/{team}")
+def kenya_team(team: str):
+    """One national team: next game, every tournament with its games and squad, finishes, opponents and scorers."""
+    if team not in _kenya.TEAMS:
+        raise HTTPException(status_code=404, detail="Team not found.")
+    return _kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page)
+
+
+@app.get("/api/admin/tms-feed/status")
+def tms_feed_status(x_admin_token: str = Header(default="")):
+    """Admin: which of Kenya's tournaments FIH's match system fills in, when it was last read, and what went wrong."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return tms_feed.STATUS
+
+
+@app.post("/api/admin/tms-feed/run")
+def tms_feed_run(request: Request, x_admin_token: str = Header(default="")):
+    """Admin: look at FIH's match system right now."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "tmsrun", 6, 60)
+    return tms_feed.run_once(db, force=True)
+
+
+class TmsLinkInput(BaseModel):
+    tournament_id: str = Field(max_length=80)
+    men: int = Field(default=0, ge=0, le=999999)
+    women: int = Field(default=0, ge=0, le=999999)
+
+
+@app.post("/api/admin/tms-feed/link")
+def tms_feed_link(payload: TmsLinkInput, x_admin_token: str = Header(default="")):
+    """Admin: say which competitions at tms.fih.ch are this tournament's, when they were not found by name and dates."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if not db.get_tournament(payload.tournament_id):
+        raise HTTPException(status_code=404, detail="Tournament not found.")
+    for side, number in (("men", payload.men), ("women", payload.women)):
+        tms_feed.link(db, payload.tournament_id, side, number)
+    return {"message": "Saved. The games come with the next look, within a minute."}
 
 
 @app.get("/api/admin/sheet-feed/status")
@@ -5842,6 +5942,25 @@ def _reconcile_shop_payments():
 scheduler.add_job(_reconcile_shop_payments, "interval", minutes=1, id="shop_reconcile", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: fih_feed.run_once(db), "interval", seconds=20, id="fih_feed", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: sheet_feed.run_once(db), "interval", seconds=60, id="sheet_feed", replace_existing=True, max_instances=1, coalesce=True)
+
+
+_kenya_before = {}  # Kenya's games as they were a minute ago
+
+
+def _kenya_job():
+    """Every minute: Kenya's tournaments from FIH's match system, then the alerts for those who follow Kenya: starting soon,
+    live, goals and full time. With no game of Kenya around, the second part costs nothing."""
+    try:
+        tms_feed.run_once(db)
+        now = _kenya.alert_data(_kenya_events())
+        found = matchday_push.detect_score_events(_kenya_before.get("games"), now) + matchday_push.detect_kickoff_events(now)
+        _kenya_before["games"] = now
+        matchday_push.send_events(found, lambda m: [_kenya.KENYA])
+    except Exception as e:  # noqa: BLE001: a failed look or alert must never stop the scheduler
+        logger.error(f"Kenya's games skipped ({type(e).__name__}: {str(e)[:120]})")
+
+
+scheduler.add_job(_kenya_job, "interval", seconds=60, id="kenya", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: yt_highlights.run_once(db), "interval", minutes=10, id="yt_highlights", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: match_centre.run_once(db, live_ids=set(fih_feed.LIVE)), "interval", seconds=30, id="match_centre", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="nightly_backup", replace_existing=True)
@@ -6008,6 +6127,7 @@ def get_season(label: str):
 
 # ── Search-engine pages (seo_pages.py) ───────────────────────────────────────
 import seo_pages as _seo
+import seo_kenya as _seok
 import seo_tournaments as _seot
 
 SEO_API_BASE = os.environ.get("PUBLIC_API_BASE", "https://khu-edge.geoduor.workers.dev").rstrip("/")
@@ -6390,6 +6510,20 @@ def seo_tournament(tournament_id: str):
     return _seo_html(_seo.page(**kw))
 
 
+@app.get("/api/seo/kenya")
+def seo_kenya_index():
+    every, today = _kenya_events(), _seo_today()
+    return _seo_html(_seo.page(**_seok.index_page([_kenya.team_page(t, every, today.isoformat(), _player_page) for t in _kenya.TEAMS], today)))
+
+
+@app.get("/api/seo/kenya/{team}")
+def seo_kenya_team(team: str):
+    if team not in _kenya.TEAMS:
+        return _seo_not_found("Team")
+    others = [(t, _seok.TITLE[t]) for t in _kenya.TEAMS if t != team]
+    return _seo_html(_seo.page(**_seok.team_page(_kenya.team_page(team, _kenya_events(), _seo_today().isoformat(), _player_page), others)))
+
+
 @app.get("/api/seo/results")
 def seo_results():
     res, fix = _seo_matches()
@@ -6439,6 +6573,9 @@ def seo_llms_txt():
     for t, ms in _seo_tournaments()[:5]:
         won = " ".join(x for x in (_seot.title_sentence(d, f) for d, f in _seot.finals(ms)) if x)
         lines.append(f"- [{_seot.full_name(t)}]({S}/tournaments/{t['id']})" + (f": {won}" if won else f": {_seot.date_range(t)}"))
+    home = _kenya.front(_kenya_events(), _seo_today().isoformat())["next"]
+    lines += ["", "## Kenya's national teams", "", f"- [Men, women, under-21 and under-18]({S}/kenya/): results on FIH's record since the 1956 Olympic Games, squads and finishes",
+              *([f"- Next: {_seok.next_answer(home, _seok.WHO[home['team']])}"] if home else [])]
     lines += ["", "## Teams", "", f"- [All teams]({S}/teams/): every club's position, results and next matches", "",
               "## Weekly round-ups", ""]
     rups = db.list_roundups(published_only=True, limit=5)
@@ -6492,12 +6629,18 @@ def _seo_sitemap_urls() -> list:
     cup_urls = [(f"/tournaments/{t['id']}", "daily", "0.8", _seot.last_scored_day(ms, _seo_today()))
                 for t, ms in _seo_tournaments() if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", t["id"])]
 
+    kenya_days = {}  # the last day each of Kenya's teams played
+    for ev in _kenya_events():
+        kenya_days.setdefault(ev["team"], newest(*(g["date"] for g in ev["games"] if g.get("for") is not None and g["date"] <= today)))
+    kenya_urls = [(f"/kenya/{t}", "weekly", "0.8", kenya_days.get(t)) for t in _kenya.TEAMS]
+
     any_result = newest(*(d for _, d in played))
     urls = [("/", "hourly", "1.0", any_result),
             ("/leagues/", "hourly", "0.9", newest(*(u[3] for u in league_urls))),
             ("/teams/", "daily", "0.8", newest(*(u[3] for u in team_urls))),
             ("/seasons/", "weekly", "0.6", newest(*(u[3] for u in season_urls)))]
     urls += [("/fixtures/", "hourly", "0.9"), ("/results/", "hourly", "0.9", any_result), ("/tournaments/", "daily", "0.8", newest(*(u[3] for u in cup_urls)))]
+    urls += [("/kenya/", "weekly", "0.8", newest(*(u[3] for u in kenya_urls)))] + kenya_urls
     urls += league_urls + cup_urls + team_urls + season_urls
     urls += [("/news/", "weekly", "0.8", newest(*(u[3] for u in news_urls)))] + news_urls
     urls += [("/install.html", "monthly", "0.5"), ("/about.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.2"),

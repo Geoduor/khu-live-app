@@ -225,7 +225,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
 <main class="wrap">
 {body}
 <a class="cta" href="{e(app_link)}">Open live in the KHU Live app</a>
-<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/fixtures/">Fixtures</a><a href="/results/">Results</a><a href="/tournaments/">Tournaments</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
+<nav class="more" aria-label="More"><a href="/news/">Weekly round-ups</a><a href="/leagues/">League tables</a><a href="/fixtures/">Fixtures</a><a href="/results/">Results</a><a href="/tournaments/">Tournaments</a><a href="/kenya/">Kenya teams</a><a href="/teams/">Teams</a><a href="/seasons/">Past seasons</a><a href="/about.html">About</a><a href="/privacy.html">Privacy</a></nav>
 <footer>
 <p>KHU Live is an unofficial fan app. It is not affiliated with or endorsed by the Kenya Hockey Union. {from_html}</p>
 </footer></main></body></html>"""
