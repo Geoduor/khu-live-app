@@ -1,4 +1,5 @@
 import { useDiffedStandings } from "../hooks/useDiffedStandings";
+import { teamKey } from "../hooks/useFavorites";
 import TeamLogo from "./TeamLogo";
 
 /** The columns of each view; "team" stretches. */
@@ -62,7 +63,7 @@ export default function LeagueTable({ data, view = "short", leagueShort = "", on
         {rows.map((t, i) => {
           const gd = parseInt(t.goal_diff, 10);
           const gdText = Number.isNaN(gd) ? (t.goal_diff ?? "") : gd > 0 ? `+${gd}` : `${gd}`;
-          const followed = Boolean(t.team_url && isFavorite && isFavorite(t.team_url));
+          const followed = Boolean(isFavorite && isFavorite(teamKey(t.team_url, t.team)));
           const clickable = Boolean(t.team_url && onOpenTeam);
           const open = () => clickable && onOpenTeam(t.team_url, t.team, leagueShort);
           const lead = String(t.position) === "1" && !t.is_placeholder;

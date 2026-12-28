@@ -10,13 +10,14 @@ Strategy (matches how ESPN/SofaScore/FotMob handle unreliable upstream sources):
      and tell the frontend exactly how stale it is
 """
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Header, Response, Request, BackgroundTasks
+from fastapi import FastAPI, HTTPException, UploadFile, File, Header, Query, Response, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 import collections
 import difflib
 import functools
@@ -2046,6 +2047,30 @@ def add_match_sheets(data: dict):
     data["results"] = results
 
 
+def _followed_as(m: dict) -> list:
+    """What the two clubs of a game can be followed by: their KHU page (from our tables when the game lacks it) and
+    their name, for the clubs KHU gives no page."""
+    out = []
+    for side in ("home", "away"):
+        name, url = m.get(f"{side}_team") or "", m.get(f"{side}_team_url") or ""
+        entry = _find_standings_entry_for_team(name, url, m.get("league_short") or "") or {}
+        out += [url or entry.get("team_url"), name, entry.get("team")]
+    return [x for x in out if x]
+
+
+def _scorer_alerts():
+    """Tell the followers of a player about goals named since the last look, by KHU's sheets or by hand."""
+    followed = push.followed_players()
+    if not followed:
+        return
+    person = {pid: p["ids"] for p in _plists.people(db) for pid in p["ids"]}
+
+    def pages_of(m, scorer):
+        pid = scorer.get("player_id") or _pp.player_id(m.get("league_short", ""), m.get(f"{scorer.get('team')}_team", ""), scorer.get("player_name", ""))
+        return person.get(pid) or {pid}
+    matchday_push.send_events(matchday_push.detect_scorers((cache.get("fixtures_results") or {}).get("results"), followed, pages_of))
+
+
 def refresh_fixtures_results(only_team_names=None):
     """
     Scrape fixtures/results/live for every league by visiting each
@@ -2228,9 +2253,10 @@ def refresh_fixtures_results(only_team_names=None):
             for league_key in LEAGUES:
                 recompute_league_standings(league_key)
 
-        # ── Send match-day alerts (followers of either team; see matchday_push.py) ──
+        # ── Send match-day alerts (followers of either team, the match or a scorer; see matchday_push.py) ──
         try:
-            matchday_push.send_events(matchday_events)
+            matchday_push.send_events(matchday_events, _followed_as)
+            _scorer_alerts()
         except Exception as e:  # noqa: BLE001
             logger.error(f"Match-day alerts failed ({type(e).__name__})")
 
@@ -3024,6 +3050,26 @@ def get_all_teams():
 
     teams.sort(key=lambda t: t["name"])
     return {"teams": teams, "total": len(teams)}
+
+
+@functools.lru_cache(maxsize=1)
+def _search_list(_minutes: int) -> dict:
+    renamed = {old: c["now"] for old, c in _pdata.clubs().items() if c.get("now")}
+    tables = [cache["standings"][k] for k in LEAGUES if k in cache["standings"]]
+    return {"clubs": _slist.clubs(tables, [*_th.games(db.load_played_archive), *_th_live_rows()], renamed, _pdata.page, _pdata.badge, _th.league_gender),
+            "players": _slist.players(_plists.people(db), _player_records(), _pp.added_by_hand(), _plists.hidden(db), _pp.player_id, _year_of),
+            "cups": [{"id": t["id"], "name": t["name"], "date": t.get("start_date") or ""}
+                     for t in sorted(db.load_tournaments(), key=lambda t: t.get("start_date") or "", reverse=True)]}
+
+
+@app.get("/api/search/index")
+def search_index(request: Request):
+    """Every club, player and tournament the app's search can find (search_list.py). The phone keeps it and does the
+    searching, so nobody's search words come here. Made anew every five minutes at most."""
+    _rate_limit(request, "search", 30, 60)
+    if not cache["standings"]:
+        raise HTTPException(status_code=503, detail="Not loaded yet, try again in a moment.")
+    return _search_list(int(time.time() // 300))
 
 
 @app.get("/api/standings/{league_key}")
@@ -4093,7 +4139,7 @@ def get_player_profile(player_id: str, request: Request):
     count = lambda season: {k: totals[(season, k)] for k in ("goals", "green_cards", "yellow_cards", "red_cards")}
     if not rec["has_stat_line"]:
         rec = {**rec, **count(this)}
-    return {**rec, "league": league.get("name", rec["league_short"]),
+    return {**rec, "ids": sorted(seen["person"]["ids"]) if seen else [rec["player_id"]], "league": league.get("name", rec["league_short"]),
             "team_url": (entry or {}).get("team_url", "") or _pdata.page(rec["team_name"]),
             "team_logo_url": (entry or {}).get("team_logo_url", "") or _pdata.badge(rec["team_name"]),
             "goals_log": [e for e in events if e["what"] == "goal" and e["season"] == this], "clubs": clubs,
@@ -4770,6 +4816,7 @@ def get_tournament_detail(tournament_id: str):
     if not t:
         raise HTTPException(status_code=404, detail="Tournament not found.")
     detail = tn.build_tournament_detail(t, db.load_tournament_matches(tournament_id))
+    detail["tournament"] = {**detail["tournament"], "ground": _mplan.ground(t.get("venue"))}
     # Fill crest logos where a team name confidently matches a league team
     # (same conservative matching as everywhere else); otherwise no logo.
     logo_lookup = build_team_logo_lookup()
@@ -5244,6 +5291,8 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
 
 # ── Team history (every season) and head-to-head (team_history.py) ───────────
 import club_records as _crec
+import match_plan as _mplan
+import search_list as _slist
 import match_sheets as _sheets
 import past_data as _pdata
 import player_lists as _plists
@@ -5362,6 +5411,7 @@ def _match_sheets_job():
                                _sc.fetch_page, polite_delay)
         if done["new"]:
             add_match_sheets(cache["fixtures_results"])
+            _scorer_alerts()
         if done["read"] or done["failed"]:
             logger.info(f"Match sheets: {done}")
     except Exception as e:  # noqa: BLE001
@@ -5447,7 +5497,10 @@ def _check_calendar():
     _calendar_checked = True
     key = next(iter(LEAGUES))
     seen = _lseasons.look({}, scrape_league_calendar(key).get("matches") or [], datetime.now(_seo.EAT).date())
-    if seen["games"]:
+    held = sum(1 for m in (cache.get("fixtures_results") or {}).get("results") or [] if m.get("league_short") == LEAGUES[key]["short"])
+    if 0 < seen["games"] < held:
+        logger.warning(f"KHU's calendar page of {LEAGUES[key]['short']} lists only {seen['games']} of its {held} games: a new season could start late")
+    elif seen["games"]:
         logger.info(f"KHU's calendar page of {LEAGUES[key]['short']} lists {seen['games']} games, {seen['played']} played")
     else:
         logger.warning("KHU's calendar page shows no games: a new season would not start by itself")
@@ -5795,9 +5848,12 @@ scheduler.add_job(_backup.run_scheduled_backup, "cron", hour=23, minute=0, id="n
 
 
 def _kickoff_alerts_job():
-    """'Starting soon' alerts from the fixtures already in memory (no scraping)."""
+    """'Starting soon' alerts from the fixtures already in memory (no scraping). A game that was moved counts at its new
+    time; one that is postponed or called off is not starting."""
     try:
-        matchday_push.send_events(matchday_push.detect_kickoff_events(cache.get("fixtures_results") or {}))
+        coming = [m for m in _with_status((cache.get("fixtures_results") or {}).get("fixtures") or [])
+                  if (m.get("status_info") or {}).get("status") in (None, "rescheduled")]
+        matchday_push.send_events(matchday_push.detect_kickoff_events({"fixtures": coming}), _followed_as)
     except Exception as e:  # noqa: BLE001 — a failed alert must never crash the scheduler
         logger.error(f"Kick-off alerts skipped ({type(e).__name__})")
 
@@ -7033,16 +7089,33 @@ class PushSubscriptionKeys(BaseModel):
     auth: str = Field(max_length=100)
 
 
+class FollowsPayload(BaseModel):
+    """Players and matches a device follows. only: it follows, or has followed, something, so no alerts about the rest."""
+    players: List[str] = Field(default_factory=list, max_length=100)
+    matches: List[str] = Field(default_factory=list, max_length=100)
+    only: bool = False
+
+
 class PushSubscriptionPayload(BaseModel):
     endpoint: str = Field(max_length=600)
     keys: PushSubscriptionKeys
     expirationTime: Optional[float] = None
     favoriteTeams: Optional[List[str]] = Field(default=None, max_length=60)  # Tier 2 scoping — empty/None = Tier 1 (all matches)
+    follows: Optional[FollowsPayload] = None
 
 
 class UpdateFavoritesPayload(BaseModel):
     endpoint: str = Field(max_length=600)
     favoriteTeams: List[str] = Field(max_length=60)
+    follows: Optional[FollowsPayload] = None
+
+
+def _checked_follows(follows: Optional[FollowsPayload]) -> Optional[dict]:
+    if follows is None:
+        return None
+    if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and _is_khu_image_url(m) for m in follows.matches)):
+        raise HTTPException(status_code=400, detail="Unknown player or match.")
+    return follows.dict()
 
 
 @app.get("/api/push/vapid-public-key")
@@ -7100,9 +7173,11 @@ def subscribe_to_push(subscription: PushSubscriptionPayload, request: Request):
         raise HTTPException(status_code=400, detail="Invalid favorite team.")
     if not push.has_subscription(subscription.endpoint) and push.count_subscriptions() >= push.MAX_SUBSCRIPTIONS:
         raise HTTPException(status_code=503, detail="Notification list is full right now.")
+    follows = _checked_follows(subscription.follows)
     data = subscription.dict()
+    data.pop("follows", None)
     favorite_teams = data.pop("favoriteTeams", None)
-    push.save_subscription(data, favorite_teams=favorite_teams)
+    push.save_subscription(data, favorite_teams=favorite_teams, follows=follows)
     scope_msg = f"for {len(favorite_teams)} favorite team(s)" if favorite_teams else "for all KHU matches"
     return {"message": f"Subscribed to live match notifications {scope_msg}"}
 
@@ -7117,7 +7192,7 @@ def update_push_favorites(payload: UpdateFavoritesPayload, request: Request):
     _rate_limit(request, "push-misc", 60, 60)
     if any(len(t) > 500 for t in payload.favoriteTeams):
         raise HTTPException(status_code=400, detail="Invalid favorite team.")
-    push.update_favorite_teams(payload.endpoint, payload.favoriteTeams)
+    push.update_favorite_teams(payload.endpoint, payload.favoriteTeams, _checked_follows(payload.follows))
     return {"message": "Favorite teams updated for notifications"}
 
 
@@ -7210,6 +7285,10 @@ def get_team_profile(request: Request, url: str = "", name: str = "", league: st
     except Exception as e:  # noqa: BLE001
         logger.error(f"Squad lookup failed: {type(e).__name__}: {e}")
         squad, before = [], []
+    if data.get("error") and name:  # a club of earlier seasons: its page has its history
+        old = _th.team_history(db.load_played_archive, name, _th_gender(league), _th_same_team, aliases=_th_aliases(name))["seasons"]
+        if old:
+            data = {**{k: v for k, v in data.items() if k != "error"}, "last_season": old[0]["season"], "logo_url": _pdata.badge(name)}
     return {**data, "squad": squad, "squad_before": before}
 
 
@@ -7239,7 +7318,7 @@ def _enrich_match_detail(data: dict, url: str) -> dict:
     cached fixtures/results by the same match_url. Returns a copy; never
     touches the cached scrape itself.
     """
-    out = dict(data)
+    out = {**data, "match_url": url}
     fr = cache.get("fixtures_results") or {}
     found = None
     for key in ("results", "fixtures", "live"):
@@ -7250,7 +7329,12 @@ def _enrich_match_detail(data: dict, url: str) -> dict:
         if found:
             break
     if found:
-        key, m = found
+        key, m = found[0], _with_status([found[1]])[0]
+        # The list's date is the right one: it has our corrections and the new day of a game that was moved. Where the
+        # list has the same day without a time, the page's time stays.
+        if m.get("date") and (":" in m["date"] or match_calendar_date_key(m["date"]) != match_calendar_date_key(out.get("date") or "")):
+            out["date"] = m["date"]
+        out.update({k: m[k] for k in ("status_info", "original_date") if m.get(k)})
         out["league"] = m.get("league", "")
         out["league_short"] = m.get("league_short", "")
         out["scorers"] = m.get("scorers", []) or []
@@ -7266,7 +7350,32 @@ def _enrich_match_detail(data: dict, url: str) -> dict:
     else:
         out.setdefault("scorers", [])
         out.setdefault("cards", [])
-    return out
+    return {**out, **_match_plan(out)}
+
+
+def _match_plan(m: dict) -> dict:
+    """What a fan needs to go to a game that is on now or still to come (match_plan.py): `ground`, and `calendar` with the
+    address that opens Google Calendar and that of a calendar file."""
+    if m.get("home_score") is not None and not m.get("is_live"):
+        return {}
+    when, status = _parse_match_date(m.get("date", "")), (m.get("status_info") or {}).get("status")
+    plan = {"ground": _mplan.ground(m.get("venue"))}
+    if not m.get("is_live") and status in (None, "rescheduled") and when.date() >= datetime.now(_seo.EAT).date():
+        plan["calendar"] = {"google": _mplan.google(m, when, ":" in m["date"]), "file": f"/api/calendar.ics?match={quote(m['match_url'], safe='')}"}
+    return plan
+
+
+@app.get("/api/calendar.ics")
+def calendar_file(request: Request, match: str = Query(max_length=500)):
+    """A game to come as a calendar file (iPhone, Mac, Outlook). Android and the web use the Google address in /api/match."""
+    _rate_limit(request, "calendar", 60, 60)
+    fixtures = (cache.get("fixtures_results") or {}).get("fixtures") or []
+    m = next(iter(_with_status([m for m in fixtures if m.get("match_url") and m["match_url"] == match])), None)
+    if not m or "calendar" not in _match_plan(m):
+        raise HTTPException(status_code=404, detail="No such game to come.")
+    name = re.sub(r"[^a-z0-9]+", "-", f"{m['home_team']} v {m['away_team']}".lower()).strip("-")[:80]
+    return Response(_mplan.ics(m, _parse_match_date(m["date"]), ":" in m["date"], datetime.now(timezone.utc)), media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": f'inline; filename="{name}.ics"', "Cache-Control": "no-cache"})
 
 
 @app.get("/api/match")

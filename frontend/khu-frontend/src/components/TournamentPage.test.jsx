@@ -4,7 +4,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 // The Gesoko Memorial tournament as entered on the admin page: pools in the description, fixtures to come.
 const GESOKO = {
   id: "gesoko", name: "Gesoko Memorial Hockey Tournament 4th Edition", start_date: "2026-12-19", end_date: "2026-12-20",
-  venue: "Kisumu Simba", status: "upcoming",
+  venue: "Kisumu Simba", status: "upcoming", ground: { place: "Simba Club, Ogada Street, Kisumu, Kenya", sure: true, url: "https://www.google.com/maps/dir/?api=1&destination=Simba+Club" },
   description: [
     "Teams — Men Pool A: UOE, BMF, Wangdu, Basongo, Veterans Academy",
     "Teams — Men Pool B: Yudhe, Strikers, Eldoret Select, Machindye HC, Kisumu Veterans",
@@ -120,7 +120,7 @@ describe("tournament page", () => {
     render(<TournamentsView selectedId="gesoko" onSelect={() => {}} />);
     expect(await screen.findByText("Starts tomorrow")).toBeTruthy();
     expect(screen.getByText("Sat 19 – Sun 20 Dec 2026")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Directions" }).getAttribute("href")).toContain("Kisumu%20Simba");
+    expect(screen.getByRole("link", { name: "Directions" }).getAttribute("href")).toContain("destination=Simba+Club");
     const facts = screen.getAllByText("Pools").find((el) => el.tagName === "DT").closest("dl");
     expect(within(facts).getByText("32")).toBeTruthy();
     expect(within(facts).getByText("6")).toBeTruthy();

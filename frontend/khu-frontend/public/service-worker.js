@@ -42,7 +42,7 @@
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v12"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v13"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count
@@ -239,12 +239,14 @@ self.addEventListener("notificationclick", (event) => {
   let target = new URL(event.notification.data || "/", self.location.origin);
   if (target.origin !== self.location.origin) target = new URL("/", self.location.origin);
   const targetUrl = target.href;
+  // The app that is open already goes to the match; only without one a new window is opened.
+  const fresh = () => (self.clients.openWindow ? self.clients.openWindow(targetUrl) : undefined);
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url === targetUrl && "focus" in client) return client.focus();
-      }
-      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const there = list.find((c) => c.url === targetUrl);
+      if (there) return there.focus();
+      const app = list.find((c) => new URL(c.url).pathname === "/" && "navigate" in c);
+      return app ? app.focus().then((c) => c.navigate(targetUrl)).catch(fresh) : fresh();
     })
   );
 });

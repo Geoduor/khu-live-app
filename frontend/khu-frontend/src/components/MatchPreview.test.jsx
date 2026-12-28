@@ -25,7 +25,7 @@ describe("two clubs before their game", () => {
     expect([cells("Place"), cells("Points"), cells("Goals a game"), cells("Let in a game")]).toEqual([["2nd", "Place", "4th"], ["25", "Points", "18"], ["2.4", "Goals a game", "1.9"], ["0.9", "Let in a game", "0.7"]]);
     expect([best("Place"), best("Points"), best("Goals a game"), best("Let in a game")]).toEqual([0, 0, 0, 2]);
     expect(screen.getAllByLabelText("Last results: W D L")).toHaveLength(2);
-    expect(api.getStats).toHaveBeenCalledWith("PLM");
+    await waitFor(() => expect(api.getStats).toHaveBeenCalledWith("PLM"));
   });
   it("names each club's top scorer, who opens their page", async () => {
     const open = vi.fn();

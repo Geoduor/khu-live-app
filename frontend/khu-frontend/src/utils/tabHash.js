@@ -7,7 +7,8 @@
 //   #/tournaments/past                          Cups → Champions
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
-//   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news
+//   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
+//   ...?o=search&q=<what was typed>                the search (this part of an address stays on the phone)
 //   ...?o=vs&a=<team>&b=<team>&l=<league code>     two teams' head-to-head
 // Home with nothing open keeps the clean address. Every part is checked against a
 // strict pattern (and team/match links must point at kenyahockeyunion.org), so a
@@ -21,7 +22,7 @@ const TABLE_VIEWS = ["stats", "moves", "results"]; // besides the table itself
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
 const SEASON_RE = /^\d{4}[A-Za-z0-9_-]{0,16}$/;
-const PLAIN = ["shop", "bracket", "news"]; // pages on top of a tab that need nothing but their name
+const PLAIN = ["shop", "bracket", "news", "following"]; // pages on top of a tab that need nothing but their name
 const HOME = { tab: "home", league: null, past: null, view: "table", cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
 
 function khuUrl(u) {
@@ -39,6 +40,7 @@ function parseOverlay(q) {
   try { p = new URLSearchParams(q); } catch (e) { return null; }
   const o = p.get("o");
   if (PLAIN.includes(o)) return { type: o };
+  if (o === "search") return { type: "search", q: clean(p.get("q"), 60) };
   if (o === "player") { const id = p.get("id"); return id && ID_RE.test(id) ? { type: "player", id } : null; }
   if (o === "match") { const u = khuUrl(p.get("u")); return u ? { type: "match", url: u } : null; }
   if (o === "vs") {
@@ -103,6 +105,7 @@ export function buildHash(place) {
   const o = p.overlay;
   let q = null;
   if (o && PLAIN.includes(o.type)) q = new URLSearchParams({ o: o.type });
+  else if (o && o.type === "search") q = new URLSearchParams({ o: "search", ...(clean(o.q, 60) ? { q: clean(o.q, 60) } : {}) });
   else if (o && o.type === "player" && ID_RE.test(String(o.id || ""))) q = new URLSearchParams({ o: "player", id: String(o.id) });
   else if (o && o.type === "match" && khuUrl(o.url)) q = new URLSearchParams({ o: "match", u: o.url });
   else if (o && o.type === "versus" && clean(o.a, 80).trim().length >= 2 && clean(o.b, 80).trim().length >= 2) {
@@ -124,10 +127,11 @@ export function readInitial(win = typeof window !== "undefined" ? window : null)
 }
 
 // Does going from one address to the next open a new screen the phone's Back button should close?
-// Opening a team, match, player, shop, bracket, the news or head-to-head does, and so do opening a past season
+// Opening a team, match, player, shop, bracket, the news, the search or head-to-head does, and so do opening a past season
 // and leaving Home for another tab (so Back from any tab returns Home, like a native app). Moving between
 // the other tabs, or changing a league, the past season's year or a Cups view, just updates the address.
 function opensScreen(from, to) {
+  if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
   if (to.past && !from.past && !to.overlay && !from.overlay) return true;
   return from.tab === "home" && !from.overlay && to.tab !== "home" && !to.overlay;

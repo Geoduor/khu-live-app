@@ -4,7 +4,10 @@ import { render, screen, fireEvent } from "@testing-library/react";
 const DATA = {
   ft: { home_team: "Butali Warriors", away_team: "Western Jaguars", home_score: 2, away_score: 2, date: "06-12-2026 15:00", venue: "City Park",
         league: "Premier League Men", league_short: "PLM", home_team_url: "https://k/t/bw", away_team_url: "https://k/t/wj" },
-  ns: { home_team: "Kenya Police", away_team: "Sikh Union Nairobi", home_score: null, away_score: null, date: "19-12-2026 13:00", league: "Premier League Men", league_short: "PLM" },
+  ns: { home_team: "Kenya Police", away_team: "Sikh Union Nairobi", home_score: null, away_score: null, date: "19-12-2099 13:00", league: "Premier League Men", league_short: "PLM" },
+  old: { home_team: "Wazalendo", away_team: "USIU – A", home_score: null, away_score: null, date: "05-12-2025 13:00", league: "Premier League Men", league_short: "PLM", ground: { place: "x", sure: true, url: "https://g/" } },
+  moved: { home_team: "Wazalendo", away_team: "Kenya Police", home_score: null, away_score: null, date: "10-01-2099 13:00", original_date: "20-12-2098 13:00", status_info: { status: "rescheduled", new_date: "10-01-2099 13:00", reason: "Rain." }, league_short: "PLM", ground: { place: "x", sure: true, url: "https://g/" } },
+  off: { home_team: "Wazalendo", away_team: "Kenya Police", home_score: null, away_score: null, date: "10-01-2099 13:00", status_info: { status: "postponed" }, league_short: "PLM", ground: { place: "x", sure: true, url: "https://g/" } },
   sheet: { home_team: "Western Jaguars", away_team: "Kisumu Youngstars", home_score: 2, away_score: 1, date: "2025-05-24 13:00", league: "Premier League Men", league_short: "PLM", scorers_from: "khu", score_note: "Awarded",
     scorers: [{ team: "home", player_name: "Godfrey Fedha", minute: 55, player_id: "f1" }, { team: "away", player_name: "Ketane Okoth", minute: 10 }], cards: [{ team: "away", player_name: "Asher Ochieng", card_type: "yellow", minute: 40 }] },
   live: { home_team: "Kabras", away_team: "Sailors", home_score: 1, away_score: 0, is_live: true, date: "16-12-2026 15:00", league: "Super League Men", league_short: "SLM" },
@@ -44,6 +47,21 @@ describe("MatchDetail score card", () => {
     expect(screen.getByText("13:00")).toBeTruthy();
     expect(screen.getByText("Kick-off")).toBeTruthy();
     expect(await screen.findByText("Goals a game")).toBeTruthy(); // the two clubs side by side, only before the game
+  });
+  it("a game whose day has passed without a score is not upcoming", async () => {
+    render(<MatchDetail matchUrl="old" onBack={() => {}} onOpenTeam={() => {}} />);
+    expect(await screen.findByText("No score yet")).toBeTruthy();
+    expect(screen.queryByText("Directions")).toBeNull();
+    expect(screen.queryByText("Goals a game")).toBeNull();
+  });
+  it("a game that was moved or postponed says so; only one that will be played shows the way", async () => {
+    const { unmount } = render(<MatchDetail matchUrl="moved" onBack={() => {}} onOpenTeam={() => {}} />);
+    expect(await screen.findByText(/^Moved from 20-12-2098 13:00 to 10-01-2099 13:00\. Rain\.$/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Directions" })).toHaveAttribute("href", "https://g/");
+    unmount();
+    render(<MatchDetail matchUrl="off" onBack={() => {}} onOpenTeam={() => {}} />);
+    expect(await screen.findByText("Postponed")).toBeTruthy();
+    expect(screen.queryByText("Directions")).toBeNull();
   });
   it("a live match says Live", async () => {
     render(<MatchDetail matchUrl="live" onBack={() => {}} onOpenTeam={() => {}} />);

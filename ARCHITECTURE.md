@@ -115,8 +115,9 @@ The real season ID for each of KHU's 8 current leagues was obtained
 directly from their own site (visible in standings-widget links) and is
 hardcoded in `scraper.py`'s `LEAGUES` dict.
 
-As of December 2026 the calendar page does arrive complete: every game of
-the league, on one page. The refresh still reads the team pages; only
+As of December 2026 the calendar page does arrive complete, with
+`&jslimit=0`: every game of the league, on one page (without it only the
+last 15). The refresh still reads the team pages; only
 `league_seasons.py` uses the calendar, to see whether a new season has
 games with dates.
 

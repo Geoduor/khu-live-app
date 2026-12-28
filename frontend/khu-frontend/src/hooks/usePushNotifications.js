@@ -23,9 +23,10 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
-export function usePushNotifications(favoriteTeamUrls = []) {
-  const favoritesRef = useRef(favoriteTeamUrls);
-  favoritesRef.current = favoriteTeamUrls;
+/** follows(): what this phone follows, as useFavorites.js gives it to the server. */
+export function usePushNotifications(follows) {
+  const followsRef = useRef(follows);
+  followsRef.current = follows;
   const [permission, setPermission] = useState(
     typeof Notification !== "undefined" ? Notification.permission : "unsupported"
   );
@@ -35,6 +36,13 @@ export function usePushNotifications(favoriteTeamUrls = []) {
   const [supported] = useState(
     typeof window === "undefined" || ("serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined")
   );
+
+  // ── Allowed or blocked meanwhile in the phone's settings? ──
+  useEffect(() => {
+    const look = () => { if (typeof Notification !== "undefined") setPermission(Notification.permission); };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
 
   // ── Check existing subscription on mount ──
   useEffect(() => {
@@ -47,14 +55,15 @@ export function usePushNotifications(favoriteTeamUrls = []) {
         // subscription — so alerts would silently stop. Re-register it
         // (a harmless upsert) every time the app opens.
         if (sub) {
-          api.post("/api/push/subscribe", { ...sub.toJSON(), favoriteTeams: favoritesRef.current || [] })
+          api.post("/api/push/subscribe", { ...sub.toJSON(), ...followsRef.current() })
             .catch(() => {});
         }
       });
     }).catch(() => {});
   }, [supported]);
 
-  const subscribe = useCallback(async (favoriteTeamUrls) => {
+  // Call it straight from a tap: phones only ask for permission then.
+  const subscribe = useCallback(async () => {
     if (!supported) return { success: false, reason: "Push notifications not supported in this browser" };
 
     setLoading(true);
@@ -75,14 +84,8 @@ export function usePushNotifications(favoriteTeamUrls = []) {
         applicationServerKey,
       });
 
-      // If the user already had favorites picked (e.g. from onboarding or
-      // starring teams before ever enabling push), seed them immediately
-      // so their very first notification is already correctly scoped —
-      // rather than being global until the next favorites change.
-      await api.post("/api/push/subscribe", {
-        ...subscription.toJSON(),
-        favoriteTeams: favoriteTeamUrls || [],
-      });
+      // What is followed already goes along, so the very first alert is about the right clubs and matches.
+      await api.post("/api/push/subscribe", { ...subscription.toJSON(), ...followsRef.current() });
 
       setIsSubscribed(true);
       setLoading(false);

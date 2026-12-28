@@ -7,7 +7,7 @@ import { HomeNews } from "./KhuNews";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { parseKhuDate } from "../utils/khuDate";
-import { OpenVersusContext } from "../utils/navContext";
+import { FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
 import { getAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights, peekOnThisDay } from "../api";
 
@@ -254,7 +254,8 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
     const res = mine > theirs ? "Won" : mine < theirs ? "Lost" : "Drew";
     return { ...f, logo: home ? m.home_logo_url : m.away_logo_url, line1: `${res} ${mine}–${theirs}`, line2: `v ${opp}` };
   }, [favs, fixtureList, resultList]); // eslint-disable-line react-hooks/exhaustive-deps
-  const isMine = (m) => favs.some((f) => involves(m, f));
+  const followed = useContext(FollowContext)?.matches || {};
+  const isMine = (m) => Boolean(followed[m.match_url]) || favs.some((f) => involves(m, f));
 
   const [allLeagues, setAllLeagues] = useState(false);
   const shownLeagues = allLeagues ? leagues : leagues.slice(0, LEAGUE_SHORTLIST);

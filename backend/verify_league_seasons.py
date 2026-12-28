@@ -84,8 +84,8 @@ now = datetime.now(main._seo.EAT)
 day = lambda n, h="10:00": f"{now + timedelta(days=n):%d-%m-%Y} {h}"
 iso = lambda n: f"{now + timedelta(days=n):%Y-%m-%d}"
 PLM_OLD, PLM_NEW, SLM_NEW = main.LEAGUES["premier_league_men"]["url"], f"{K}/joomsport_season/premier-league-men-plm-2027/", f"{K}/joomsport_season/slm-2027/"
-pages.update({PLM_NEW: table(*NEW), f"{PLM_NEW.rstrip('/')}/?action=calendar": calendar((day(20), "Kisumu Youngstars", "vs", "Butali Warriors"), (day(27), "Strathmore Gladiators", "vs", "Kisumu Youngstars"), (day(34), "Butali Warriors", "vs", "Strathmore Gladiators")),
-              SLM_NEW: table(("Impala", 0, 0, 0, 0, "0 - 0", 0, 0)), f"{SLM_NEW.rstrip('/')}/?action=calendar": calendar(*[(day(n), "Impala", "vs", "Sailors") for n in (20, 21, 22)]),
+pages.update({PLM_NEW: table(*NEW), f"{PLM_NEW.rstrip('/')}/?action=calendar&jslimit=0": calendar((day(20), "Kisumu Youngstars", "vs", "Butali Warriors"), (day(27), "Strathmore Gladiators", "vs", "Kisumu Youngstars"), (day(34), "Butali Warriors", "vs", "Strathmore Gladiators")),
+              SLM_NEW: table(("Impala", 0, 0, 0, 0, "0 - 0", 0, 0)), f"{SLM_NEW.rstrip('/')}/?action=calendar&jslimit=0": calendar(*[(day(n), "Impala", "vs", "Sailors") for n in (20, 21, 22)]),
               PLM_OLD: table(*OLD)})
 def game(short, h, a, when, hs=None, as_=None, **more):
     return {"league_short": short, "league": short, "home_team": h, "away_team": a, "date": when, "home_score": hs, "away_score": as_, "state": "FT" if hs is not None else "NS",
@@ -107,9 +107,13 @@ class Listen(logging.Handler):
     def emit(self, r): said.append(r.getMessage())
 main.logger.addHandler(Listen())
 keep = pages.pop(PLM_NEW); main._season_job(); main._season_job()
-check("the server checks once that it can read KHU's calendar page, and says so if not", sum("would not start by itself" in s for s in said) == 1 and asked.count(f"{PLM_OLD.rstrip('/')}/?action=calendar") == 1, [s for s in said if "calendar" in s])
-main._calendar_checked, pages[f"{PLM_OLD.rstrip('/')}/?action=calendar"] = False, calendar((day(-3), "Butali Warriors", "3 - 1", "Strathmore Gladiators"), (day(9), "Butali Warriors", "vs", "Impala")); main._check_calendar()
+check("the server checks once that it can read KHU's calendar page, and says so if not", sum("would not start by itself" in s for s in said) == 1 and asked.count(f"{PLM_OLD.rstrip('/')}/?action=calendar&jslimit=0") == 1, [s for s in said if "calendar" in s])
+main._calendar_checked, pages[f"{PLM_OLD.rstrip('/')}/?action=calendar&jslimit=0"] = False, calendar((day(-3), "Butali Warriors", "3 - 1", "Strathmore Gladiators"), (day(9), "Butali Warriors", "vs", "Impala")); main._check_calendar()
 check("and what it lists when it can", "KHU's calendar page of PLM lists 2 games, 1 played" in said, said[-1:])
+held = [game("PLM", "Butali Warriors", f"Club {n}", day(-9 - n), 1, 0) for n in range(4)]
+results, main.cache["fixtures_results"]["results"] = main.cache["fixtures_results"]["results"], held
+main._calendar_checked = False; main._check_calendar(); main.cache["fixtures_results"]["results"] = results
+check("a page with only a part of the season is reported (KHU's shows 15 games unless asked for all)", "lists only 2 of its 4 games" in said[-1], said[-1:])
 check("KHU's page has no table: nothing changes, and it says so", main.LEAGUES["premier_league_men"]["year"] == "2026" and "no table" in ls.load(db)["premier_league_men"]["found"]["waits"]
       and len(main.cache["fixtures_results"]["results"]) == 3 and len(db.load_manual_results()) == 1, ls.load(db)["premier_league_men"])
 pages[PLM_NEW] = keep; main._season_job()

@@ -9,17 +9,19 @@ Flow:
   1. Frontend asks user for notification permission
   2. Browser generates a push subscription (endpoint + keys)
   3. Frontend sends that subscription to our backend -> stored in SQLite
-  4. User taps stars next to teams they follow -> favorites list is
-     attached to that SAME subscription (no login needed — this is
-     the same pattern FotMob/SofaScore used before they added accounts)
-  5. When a match goes LIVE, we only push to subscriptions that have
-     favorited one of the two teams playing — not a global blast
+  4. User taps stars next to the teams, players and matches they follow ->
+     the list is attached to that SAME subscription (no login needed — this
+     is the same pattern FotMob/SofaScore used before they added accounts)
+  5. An alert goes only to subscriptions that follow one of the two teams,
+     the match itself or the player it is about — not a global blast
 """
 
 import json
 import logging
 import os
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+
 import dbconn
 from pathlib import Path
 from pywebpush import webpush, WebPushException
@@ -103,6 +105,12 @@ def init_push_table():
         cur.execute("ALTER TABLE push_subscriptions ADD COLUMN favorite_teams_json TEXT NOT NULL DEFAULT '[]'")
     except sqlite3.OperationalError:
         pass  # column already exists
+    # Players and matches a device follows: {"players": [ids], "matches": [KHU match pages], "only": true once the
+    # device follows, or has followed, anything (then it never falls back to alerts about every match).
+    try:
+        cur.execute("ALTER TABLE push_subscriptions ADD COLUMN follows_json TEXT NOT NULL DEFAULT '{}'")
+    except sqlite3.OperationalError:
+        pass  # column already exists
     # One row per match-day alert already sent (see matchday_push.py), so a
     # restart, the 2-minute live-watch pass and the 15-minute refresh can
     # never send the same alert twice.
@@ -151,13 +159,14 @@ def has_subscription(endpoint: str) -> bool:
         conn.close()
 
 
-def save_subscription(subscription: dict, favorite_teams: list = None):
+def save_subscription(subscription: dict, favorite_teams: list = None, follows: dict = None):
     """
     Store a browser's push subscription so we can notify it later.
     If favorite_teams is provided at subscribe time, the subscriber is
     immediately scoped to only those teams (Tier 2). Otherwise they
     default to receiving alerts for every KHU match (Tier 1 — broad),
     until they set favorites later via update_favorite_teams().
+    follows: the players and matches they follow; None (an older app) leaves what is stored.
     """
     conn = get_connection()
     cur = conn.cursor()
@@ -172,6 +181,8 @@ def save_subscription(subscription: dict, favorite_teams: list = None):
                  favorite_teams_json = excluded.favorite_teams_json""",
             (endpoint, json.dumps(subscription), favorites_json),
         )
+        if follows is not None:
+            cur.execute("UPDATE push_subscriptions SET follows_json = ? WHERE endpoint = ?", (json.dumps(follows), endpoint))
         conn.commit()
         logger.info(f"Saved push subscription: {endpoint[:50]}... ({len(favorite_teams or [])} favorites)")
         return True
@@ -196,12 +207,14 @@ def get_all_subscriptions():
     return [json.loads(row["subscription_json"]) for row in rows]
 
 
-def update_favorite_teams(endpoint: str, team_urls: list):
+def update_favorite_teams(endpoint: str, team_urls: list, follows: dict = None):
     """
     Update the list of favorited team URLs for a given push subscription.
     team_urls is a list of real kenyahockeyunion.org team page URLs —
-    the same team_url values already present in standings/match data.
+    the same team_url values already present in standings/match data —
+    or the club's name where KHU gives it no page (20 clubs in 2026).
     Called whenever the user changes their favorites in the app UI.
+    follows: see save_subscription.
     """
     conn = get_connection()
     cur = conn.cursor()
@@ -209,8 +222,10 @@ def update_favorite_teams(endpoint: str, team_urls: list):
         "UPDATE push_subscriptions SET favorite_teams_json = ? WHERE endpoint = ?",
         (json.dumps(team_urls), endpoint),
     )
-    conn.commit()
     rows_affected = cur.rowcount
+    if follows is not None:
+        cur.execute("UPDATE push_subscriptions SET follows_json = ? WHERE endpoint = ?", (json.dumps(follows), endpoint))
+    conn.commit()
     conn.close()
     return rows_affected > 0
 
@@ -226,6 +241,9 @@ def get_favorite_teams(endpoint: str) -> list:
     return json.loads(row["favorite_teams_json"])
 
 
+HOUR = 3600
+
+
 def send_notification_to_all(title: str, body: str, url: str = "/"):
     """
     Push a notification to EVERY subscribed browser, regardless of favorites.
@@ -236,13 +254,40 @@ def send_notification_to_all(title: str, body: str, url: str = "/"):
     return _send_to_subscription_list(subscriptions, title, body, url)
 
 
+def follow_key(what: str) -> str:
+    """One way of writing what is followed: a KHU page without the season part, or the name of a club without a page."""
+    t = (what or "").strip().lower()
+    return t.split("?")[0].rstrip("/").replace("://www.", "://") if t.startswith("http") else " ".join(t.split())
+
+
+def _follows(row) -> dict:
+    try:
+        f = json.loads(row["follows_json"] or "{}")
+        return f if isinstance(f, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def followed_players() -> set:
+    """Every player somebody follows, so that nothing is worked out for the others."""
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT follows_json FROM push_subscriptions WHERE follows_json <> '{}'").fetchall()
+    finally:
+        conn.close()
+    return {p for r in rows for p in _follows(r).get("players") or []}
+
+
 def send_notification_to_favoriters(team_urls: list, title: str, body: str, url: str = "/",
-                                    tag: str = None, include_unscoped: bool = True):
+                                    tag: str = None, include_unscoped: bool = True, match: str = "", players=(),
+                                    keep: int = HOUR, urgent: bool = True):
     """
     Push a notification ONLY to devices that have favorited one of the
     given teams. This is the scoped alert path used when a specific
     match goes LIVE — a Strathmore fan is not bothered by a National
     League SZ match involving teams they don't follow.
+    team_urls: KHU team pages, or names of clubs without one. match: the match's KHU page, for the
+    devices that follow just that match. players: ids of one player's pages, for those who follow them.
 
     If a subscription has NO favorites set at all, we treat that as
     "notify me about everything" (matches the old global behavior for
@@ -253,8 +298,9 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
 
     `tag` lets a later alert for the same match replace the earlier one on
     the device (e.g. the 2-1 goal alert replaces the 1-1 one).
+    keep, urgent: see _send_to_subscription_list.
     """
-    team_url_set = set(team_urls)
+    teams, match, players = {follow_key(t) for t in team_urls if t}, follow_key(match), set(players)
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT * FROM push_subscriptions")
@@ -263,14 +309,32 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
 
     targeted = []
     for row in rows:
-        favorites = json.loads(row["favorite_teams_json"])
-        if (not favorites and include_unscoped) or any(fav in team_url_set for fav in favorites):
+        favorites, more = json.loads(row["favorite_teams_json"]), _follows(row)
+        nothing = not (favorites or more.get("only") or more.get("players") or more.get("matches"))
+        if ((nothing and include_unscoped) or any(follow_key(fav) in teams for fav in favorites)
+                or (match and any(follow_key(m) == match for m in more.get("matches") or [])) or players & set(more.get("players") or [])):
             targeted.append(json.loads(row["subscription_json"]))
 
-    return _send_to_subscription_list(targeted, title, body, url, tag=tag)
+    return _send_to_subscription_list(targeted, title, body, url, tag=tag, keep=keep, urgent=urgent)
 
 
-def _send_to_subscription_list(subscriptions: list, title: str, body: str, url: str, tag: str = None):
+def _send_one(sub: dict, payload: str, keep: int, headers: dict) -> str:
+    """'sent', 'gone' (the device no longer has this subscription) or 'failed'."""
+    try:
+        webpush(subscription_info=sub, data=payload, vapid_private_key=VAPID_PRIVATE_KEY_RAW_B64URL, vapid_claims=dict(VAPID_CLAIMS),
+                ttl=keep, headers=headers, timeout=10)
+        return "sent"
+    except WebPushException as e:
+        logger.warning(f"Push failed for {sub.get('endpoint','?')[:50]}: {e}")
+        return "gone" if e.response is not None and e.response.status_code in (404, 410) else "failed"
+    except Exception as e:  # noqa: BLE001 - e.g. a push service that does not answer: the other devices still get theirs
+        logger.warning(f"Push failed for {sub.get('endpoint','?')[:50]}: {type(e).__name__}")
+        return "failed"
+
+
+def _send_to_subscription_list(subscriptions: list, title: str, body: str, url: str, tag: str = None, keep: int = 24 * HOUR, urgent: bool = False):
+    """keep: for how many seconds a phone that is asleep or offline should still get it. Without it the push services
+    drop an alert that cannot be delivered at that very moment. urgent: wake a sleeping phone for it."""
     if not subscriptions:
         logger.info("No matching push subscriptions — skipping notification.")
         return {"sent": 0, "failed": 0}
@@ -279,22 +343,14 @@ def _send_to_subscription_list(subscriptions: list, title: str, body: str, url: 
     if tag:
         message["tag"] = tag
     payload = json.dumps(message)
-    sent, failed = 0, 0
-
-    for sub in subscriptions:
-        try:
-            webpush(
-                subscription_info=sub,
-                data=payload,
-                vapid_private_key=VAPID_PRIVATE_KEY_RAW_B64URL,
-                vapid_claims=dict(VAPID_CLAIMS),
-            )
-            sent += 1
-        except WebPushException as e:
-            failed += 1
-            logger.warning(f"Push failed for {sub.get('endpoint','?')[:50]}: {e}")
-            if e.response is not None and e.response.status_code in (404, 410):
-                remove_subscription(sub.get("endpoint"))
+    # Topic: of several alerts about one match that wait for a phone, only the last is delivered.
+    headers = {"Urgency": "high" if urgent else "normal", **({"Topic": tag[:32]} if tag else {})}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda sub: _send_one(sub, payload, keep, headers), subscriptions))
+    for sub, result in zip(subscriptions, results):
+        if result == "gone":
+            remove_subscription(sub.get("endpoint"))
+    sent, failed = results.count("sent"), len(results) - results.count("sent")
 
     logger.info(f"Push notification sent: {sent} succeeded, {failed} failed")
     return {"sent": sent, "failed": failed}

@@ -1799,6 +1799,52 @@ span.hm-mini{ cursor:default; }
 .hdr-icon:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 @media (max-width:374px){ .header-inner{ padding:8px 12px; } .header-right{ gap:4px; } .hdr-icon{ width:36px; min-width:36px; height:36px; } .logo{ gap:8px; } }
 @media (max-width:340px){ .logo-disclaimer{ display:none; } .logo-shield-img{ width:32px; height:32px; } }
+/* Five icons beside the name. In em, so that a phone set to large text makes room as well. */
+.logo-text{ min-width:0; overflow-x:clip; }
+@media (max-width:26.8em){ .header-right{ gap:4px; } .hdr-icon{ width:36px; min-width:36px; height:36px; } }
+@media (max-width:24.3em){ .hdr-install{ display:none; } } /* it is at the foot of every page too */
+
+/* Search */
+.find{ display:flex; align-items:center; gap:8px; min-height:48px; margin-bottom:12px; padding:0 4px 0 12px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--card); box-shadow:var(--shadow-sm); color:var(--muted); }
+.find:focus-within{ border-color:var(--red); }
+.find svg{ flex:none; }
+.find input{ flex:1; min-width:0; height:46px; padding:0; border:0; outline:0; background:none; font:inherit; font-size:max(16px, var(--fs-md)); color:var(--white); } /* under 16px an iPhone zooms in */
+.find input::placeholder{ color:var(--muted); opacity:1; }
+.find-x{ flex:none; width:40px; height:40px; border:0; background:none; font-size:var(--fs-xl); line-height:1; color:var(--muted); cursor:pointer; }
+.find-none{ margin:16px 4px; font-size:var(--fs-sm); line-height:1.45; color:var(--muted); }
+.find-clear{ min-height:32px; padding:0 4px; border:0; background:none; font:inherit; font-size:var(--fs-xs); font-weight:700; color:var(--red); cursor:pointer; }
+:root[data-theme="dark"] .find-clear{ color:#ff7a7a; }
+.find-x:focus-visible,.find-clear:focus-visible{ outline:2px solid var(--red); outline-offset:-2px; }
+.st-row .pl-avatar{ flex:none; }
+
+/* Following: what this phone follows, and its alerts */
+.fo-alerts{ padding:16px; margin-bottom:12px; }
+.fo-top{ display:flex; align-items:center; gap:12px; }
+.fo-top > div{ flex:1; min-width:0; }
+.fo-top b{ font-size:var(--fs-md); font-weight:800; }
+.fo-top p{ margin:4px 0 0; font-size:var(--fs-xs); color:var(--muted); }
+.fo-switch{ position:relative; flex:none; width:52px; height:32px; padding:0; border:0; border-radius:999px; background:#9a8a8c; cursor:pointer; }
+.fo-switch i{ position:absolute; top:4px; left:4px; width:24px; height:24px; border-radius:50%; background:#fff; transition:transform .15s; }
+.fo-switch[aria-checked="true"]{ background:#1e9e4a; }
+.fo-switch[aria-checked="true"] i{ transform:translateX(20px); }
+.fo-switch:disabled{ opacity:.5; cursor:default; }
+.fo-switch:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+.fo-alerts ul{ margin:12px 0 0; padding:0; list-style:none; font-size:var(--fs-sm); line-height:1.45; }
+.fo-alerts li + li{ margin-top:4px; }
+.fo-note{ margin:12px 0 0; padding:12px; border-radius:var(--r-sm); background:var(--surface); font-size:var(--fs-sm); line-height:1.45; }
+.fo-note .link-btn{ font-weight:700; color:var(--red); }
+:root[data-theme="dark"] .fo-note .link-btn{ color:#ff7a7a; }
+.fo-row{ display:flex; align-items:center; padding-right:12px; }
+.fo-row .st-row{ flex:1; min-width:0; }
+.pl-hero .tp-fav{ align-self:flex-start; margin-left:auto; }
+
+/* Match page, before and during the game: alerts, calendar, the way there */
+.ma{ display:flex; gap:8px; margin-top:12px; }
+.ma > *{ flex:1; min-width:0; min-height:56px; display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:8px 4px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--card); box-shadow:var(--shadow-sm); font:inherit; font-size:var(--fs-xs); font-weight:700; line-height:1.2; color:var(--red); text-align:center; text-decoration:none; cursor:pointer; }
+:root[data-theme="dark"] .ma > *{ color:#ff7a7a; }
+.ma > .on, :root[data-theme="dark"] .ma > .on{ border-color:var(--red); background:var(--red); color:#fff; }
+.ma > :disabled{ opacity:.6; }
+.ma > :focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 
 /* ══════════════════════════════════════════════════════════════
    MATCH ROWS (components/MatchRows.jsx): Fixtures, Results and the

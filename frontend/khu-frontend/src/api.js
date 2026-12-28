@@ -158,8 +158,11 @@ export const getMatchDetail = (url) => kept("/api/match", { url }, (d) => !d.is_
 export const peekMatchDetail = (url) => peek("/api/match", { url });
 export const getAllTeamsFlat = () => kept("/api/teams/all");
 export const peekAllTeamsFlat = () => peek("/api/teams/all");
-export const updatePushFavorites = (endpoint, favoriteTeams) =>
-  api.post("/api/push/update-favorites", { endpoint, favoriteTeams }).then(r => r.data);
+/** Every club, player and tournament there is (backend: search_list.py). The phone keeps it and searches it itself. */
+export const getSearchIndex = () => kept("/api/search/index");
+export const peekSearchIndex = () => peek("/api/search/index");
+/** An address of our API as a link, e.g. a match's calendar file. */
+export const apiLink = (path) => `${API_BASE}${path}`;
 
 /** Scorers, cards, clubs and standout games of a league, for a season ("" = this one). */
 export const getStats = (league, season = "") => kept("/api/stats", { league, season });

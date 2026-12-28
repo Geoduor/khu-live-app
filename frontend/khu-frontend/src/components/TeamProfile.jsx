@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { friendlyDate, kickoff } from "../utils/khuDate";
 import { getTeamProfile, peekTeamProfile } from "../api";
+import { teamKey } from "../hooks/useFavorites";
+import FollowStar from "./FollowStar";
 import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
 import EmptyState from "./EmptyState";
@@ -16,7 +18,7 @@ function splitDateTime(s) {
 }
 
 // Everything below renders API text as React text nodes only (never HTML).
-export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenTeam, onOpenPlayer, onOpenVersus, isFavorite, toggleFavorite }) {
+export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenPlayer, onOpenMatch, onOpenVersus, isFavorite, toggleFavorite }) {
   // Opens with this phone's last copy of the page (if any), then refreshes.
   const [data, setData] = useState(() => peekTeamProfile(teamUrl, teamName, league));
   const [loading, setLoading] = useState(() => !peekTeamProfile(teamUrl, teamName, league));
@@ -41,14 +43,16 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
   const form = data?.form || [];
   const summary = data?.season_summary;
   const hasMatches = upcoming.length > 0 || results.length > 0;
+  const old = data?.last_season; // a club of earlier seasons, in no league now: it has its history only
   // A team with a squad but no matches yet opens straight on the squad.
-  const activeTab = tab === "matches" && !hasMatches && squad.length > 0 ? "squad" : tab;
-  // Tapping a game under Upcoming or Results opens every meeting with that opponent
-  // (the same page the All seasons tab opens), so the head-to-head is one tap away.
+  const activeTab = old && tab === "matches" ? "history" : tab === "matches" && !hasMatches && squad.length > 0 ? "squad" : tab;
+  // Tapping a game under Results opens every meeting with that opponent (the same page the All seasons tab
+  // opens), so the head-to-head is one tap away. A game to come opens its own page, which has them too.
   const me = data?.team_name || teamName || "";
   const meLeague = data?.league_short || league || "";
   const canVersus = (opp) => Boolean(onOpenVersus && me && String(opp || "").trim().length >= 2);
   const openVersus = (opp) => onOpenVersus({ a: me, b: String(opp).trim(), league: meLeague });
+  const key = teamKey(teamUrl, data?.team_name || teamName);
 
   return (
     <div className="section tp">
@@ -66,21 +70,12 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
               <div className="tp-hero-text">
                 <h2 className="tp-name">{data.team_name || "Unknown Team"}</h2>
                 {data.position && <span className="tp-pos">#{data.position} in league</span>}
+                {old && <span className="tp-pos">Last season on record: {old}</span>}
               </div>
-              {toggleFavorite && (
-                <button
-                  type="button"
-                  className={`tp-fav ${isFavorite?.(teamUrl) ? "active" : ""}`}
-                  onClick={() => toggleFavorite(teamUrl, data.team_name)}
-                  aria-label={isFavorite?.(teamUrl) ? "Remove from Your Teams" : "Add to Your Teams"}
-                  title={isFavorite?.(teamUrl) ? "Remove from Your Teams" : "Add to Your Teams"}
-                >
-                  {isFavorite?.(teamUrl) ? "★" : "☆"}
-                </button>
-              )}
+              {toggleFavorite && !old && <FollowStar on={Boolean(isFavorite?.(key))} name={data.team_name} onToggle={() => toggleFavorite(key, data.team_name)} />}
             </div>
 
-            {(summary || form.length > 0) && (
+            {!old && (summary || form.length > 0) && (
               <div className="tp-hero-stats">
                 {summary && (
                   <dl className="tp-stats">
@@ -106,14 +101,16 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
           </header>
 
           <div className="tp-tabs" role="tablist">
-            <button
-              role="tab"
-              aria-selected={activeTab === "matches"}
-              className={activeTab === "matches" ? "active" : ""}
-              onClick={() => setTab("matches")}
-            >
-              This season
-            </button>
+            {!old && (
+              <button
+                role="tab"
+                aria-selected={activeTab === "matches"}
+                className={activeTab === "matches" ? "active" : ""}
+                onClick={() => setTab("matches")}
+              >
+                This season
+              </button>
+            )}
             <button
               role="tab"
               aria-selected={activeTab === "history"}
@@ -156,13 +153,14 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenT
                           </span>
                         </>
                       );
-                      return canVersus(f.opponent) ? (
+                      const page = Boolean(f.match_url && onOpenMatch);
+                      return page || canVersus(f.opponent) ? (
                         <button
                           type="button"
                           key={i}
                           className="tp-match th-row"
-                          onClick={() => openVersus(f.opponent)}
-                          aria-label={`${me} v ${f.opponent}, ${day}${time ? ` ${time}` : ""}. Open head-to-head.`}
+                          onClick={() => (page ? onOpenMatch(f.match_url) : openVersus(f.opponent))}
+                          aria-label={`${me} v ${f.opponent}, ${day}${time ? ` ${time}` : ""}. Open ${page ? "the match" : "head-to-head"}.`}
                         >
                           {inner}
                         </button>

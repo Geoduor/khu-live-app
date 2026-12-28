@@ -771,7 +771,8 @@ def parse_match_state(cell_text: str, has_live_marker: bool, has_digit_score: bo
 def scrape_league_calendar(league_key: str, season_url: str = "") -> dict:
     """
     Scrape the fixtures/results calendar for ONE league using JoomSport's
-    confirmed calendar view: {season_url}?action=calendar
+    confirmed calendar view: {season_url}?action=calendar&jslimit=0
+    (without jslimit=0 KHU's page has only the last 15 games of the season).
     season_url: another season of the league than the one the app shows.
 
     Real JoomSport HTML structure (from source code, sportleague/helpers/js-helper.php):
@@ -802,7 +803,7 @@ def scrape_league_calendar(league_key: str, season_url: str = "") -> dict:
     if not league:
         return {"error": f"Unknown league key: {league_key}"}
 
-    calendar_url = (season_url or league["url"]).rstrip("/") + "/?action=calendar"
+    calendar_url = (season_url or league["url"]).rstrip("/") + "/?action=calendar&jslimit=0"
     soup = fetch_page(calendar_url)
 
     if not soup:
