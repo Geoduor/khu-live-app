@@ -149,9 +149,9 @@ check("only games to come have one", [c.get("/api/calendar.ics", params={"match"
 main._statuses = keep
 db.save_tournament({"id": "cup-1", "name": "A Cup", "short_name": "", "start_date": "2027-01-22", "end_date": "2027-01-30", "venue": "Dashmesh Hockey Stadium, Sikh Union Club, Nairobi", "status": "upcoming", "description": ""})
 check("a tournament shows the way to its ground too", c.get("/api/tournaments/cup-1").json()["tournament"]["ground"]["sure"] is True)
-check("grounds Geofry told us about: Mombasa, the university's sports ground, Siaya", [(plan.ground(v)["sure"], plan.ground(v)["place"]) for v in ("Aryans Ground", "UoN Grounds", "Prisons Ground - Siaya")]
-      == [(True, "Aryans Ground, Mji Mpya Road, Mombasa, Kenya"), (True, "University of Nairobi Sports Ground, Nairobi, Kenya"), (True, "Siaya G.K. Prison, Siaya, Kenya")])
-check("another prison's ground, or only a town, is still a search", [plan.ground(v)["sure"] for v in ("Prisons Ground", "Prisons Ground - Kisumu", "Kitale")] == [False] * 3)
+check("grounds Geofry told us about: Mombasa, the university's sports ground, Siaya, Kitale", [(plan.ground(v)["sure"], plan.ground(v)["place"]) for v in ("Aryans Ground", "UoN Grounds", "Prisons Ground - Siaya", "Kitale")]
+      == [(True, "Aryans Ground, Mji Mpya Road, Mombasa, Kenya"), (True, "University of Nairobi Sports Ground, Nairobi, Kenya"), (True, "Siaya G.K. Prison, Siaya, Kenya"), (True, "St. Anthony's Boys High School, Kitale, Kenya")])
+check("another prison's ground, another ground in Kitale, or another town is still a search", [plan.ground(v)["sure"] for v in ("Prisons Ground", "Prisons Ground - Kisumu", "Kitale Club", "Kitale Showground", "Eldoret")] == [False] * 5)
 check("a ground abroad is not looked for in Kenya", plan.ground("Zamalek Sporting Club, Cairo")["place"] == "Zamalek Sporting Club, Cairo")
 check("no place for home, away or not known yet", [plan.ground(v) for v in ("", "H", "a", "TBA", None)] == [None] * 5)
 

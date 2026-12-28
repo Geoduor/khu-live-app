@@ -54,6 +54,8 @@ PLACES = {
     "thika hs": "Thika High School, Thika",
     "usiu": "United States International University Africa, Nairobi",
 }
+# KHU gives only the town, and one ground is meant (checked on the map too). "Kitale Club" would be another place.
+ONLY_THE_TOWN = {"kitale": "St. Anthony's Boys High School, Kitale"}
 
 
 def ground(venue: str) -> dict:
@@ -62,7 +64,7 @@ def ground(venue: str) -> dict:
     plain = " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split())
     if plain in NOWHERE:
         return None
-    place = next((full for start, full in PLACES.items() if plain == start or plain.startswith(start + " ")), "")
+    place = ONLY_THE_TOWN.get(plain) or next((full for start, full in PLACES.items() if plain == start or plain.startswith(start + " ")), "")
     if place:
         return {"place": f"{place}, Kenya", "sure": True, "url": "https://www.google.com/maps/dir/?" + urlencode({"api": 1, "destination": f"{place}, Kenya"})}
     place = name if "," in name else f"{name}, Kenya"
