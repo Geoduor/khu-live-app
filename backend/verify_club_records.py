@@ -92,6 +92,8 @@ s = c.get("/api/standings/premier_league_men").json()
 check("the table comes with its zones and, once decided, the champion", s["champion"] == {"club": "Western Jaguars", "points": "38", "badge": main._pdata.badge("Western Jaguars")} and s["zones"][1]["from"] == 9, s["champion"])
 every = c.get("/api/standings/all").json()["standings"]
 check("also in the list of all tables; an open league has none", every["premier_league_men"]["champion"]["club"] == "Western Jaguars" and every["super_league_men"]["champion"] is None and "champion" not in main.cache["standings"]["premier_league_men"])
+main.cache["standings"]["premier_league_women"] = {"league": "Premier League Women", "short": "PLW", "season": "2026", "standings": [row(i, f"Club {i}", 0, 0) for i in range(1, 11)]}
+check("no places are marked before the first game", c.get("/api/standings/premier_league_women").json()["zones"] == [] and len(every["super_league_men"]["zones"]) == 2)
 d = c.get("/api/seasons").json()
 check("this season's title counts at once, and 2026 is not a past season for that", [(x["label"], [lg["short"] for lg in x["leagues"]]) for x in d["decided"]] == [("2026", ["PLM"])] and "2026" not in [x["label"] for x in d["seasons"]])
 check("so does the club's page", hist("Western Jaguars", "PLM")["titles"][0]["years"][0] == "2026")

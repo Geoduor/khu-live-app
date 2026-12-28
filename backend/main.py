@@ -5285,9 +5285,10 @@ def _title_won(short: str) -> dict:
 
 
 def _with_places(block: dict) -> dict:
-    """A league's table with what its places lead to (`zones`) and its champion once the title is decided."""
-    short = block.get("short") or ""
-    return {**block, "zones": _crec.zones(short, len(block.get("standings") or [])), "champion": _title_won(short)}
+    """A league's table with what its places lead to (`zones`; not before the first game: all on 0 means nothing yet) and
+    its champion once the title is decided."""
+    short, rows = block.get("short") or "", block.get("standings") or []
+    return {**block, "zones": _crec.zones(short, len(rows)) if _started(rows) else [], "champion": _title_won(short)}
 
 
 def _titles_now() -> list:
