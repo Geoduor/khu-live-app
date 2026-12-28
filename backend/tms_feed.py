@@ -1,18 +1,18 @@
 """
 tms_feed.py: Kenya's tournaments, filled in by themselves from FIH's match system (tms.fih.ch) while they are played.
 
-The African championships are run on that system: fixtures, live scores, results, goal scorers, squads and final places. The feed of
-FIH's own website (fih_feed.py) does not carry them. For every tournament of countries in the app with Kenya in it, this looks for
+The African championships are run on that system: fixtures, live scores, results, goal scorers, line-ups, squads and final places.
+The feed of FIH's own website (fih_feed.py) does not carry them. For every tournament of countries in the app with Kenya in it, this looks for
 the men's and the women's competition there, by name and dates, and then
   - adds its games, with their day, time, teams and pitch, and moves them when FIH does;
   - shows a game that is on as LIVE (in memory only, like fih_feed.py);
-  - saves the final score, the goal scorers and the cards;
+  - saves the final score, the goal scorers, the cards, the line-ups and the umpires (tms_games.py);
   - reads Kenya's squads and, when all is played, Kenya's final place, for the pages of Kenya's teams (kenya.py).
 
 Rules:
   - What a person typed in stays: a score is only filled in where there is none, and a game entered by hand keeps its day and place.
-  - A page that does not load, or has none of what is expected, changes nothing. No game is ever deleted.
-  - Everything read is treated as untrusted: plain text, cut short; a score is a whole number up to 99.
+  - A page that does not load, or has none of what is expected, changes nothing. No game is ever deleted. The pages are read by
+    tms_pages.py, which treats everything on them as untrusted.
   - FIH gives the time at the ground. Of a ground whose time zone is not known here only the day is used.
   - The site is read gently: every minute while a game is on, every five minutes on the other hours of a match day, and every three
     hours before and after. From FAR_AHEAD days before a tournament until LONG_AFTER days after it, then never again.
@@ -27,19 +27,16 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
-import requests
-from bs4 import BeautifulSoup
-
 import fih_feed
 import kenya
-import tournament_ingest as ti
+import tms_games
+import tms_pages
 from seo_tournaments import split_stage
+from tms_pages import competitions, dates, games, place, prizes, side_of, squad, text
 
 log = logging.getLogger("tms_feed")
-BASE = "https://tms.fih.ch"
 EAT = timezone(timedelta(hours=3))
 FAR_AHEAD, LONG_AFTER = 45, 3
-MAX_BYTES = 3_000_000
 MINUTE = 60
 WHO, FILLED = "tms-feed", "tms-feed (score)"  # who entered a game: this feed, or a person and only the score is from here
 OURS = {WHO, "poster", ""}  # a game entered by one of these may be moved
@@ -48,46 +45,11 @@ ZONES = (("Nairobi", "kenya|nairobi|mombasa|kisumu|uganda|kampala|jinja|tanzania
          ("Johannesburg", "south africa|pretoria|johannesburg|randburg|cape town|stellenbosch|durban|zimbabwe|harare|bulawayo|namibia|windhoek|zambia|lusaka|"
                           "botswana|gaborone|malawi|blantyre|lilongwe|rwanda|kigali"),
          ("Lagos", "nigeria|abuja|lagos"), ("Accra", "ghana|accra"))
-MONTHS = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
-_RANGE = re.compile(r"\b(\d{1,2})(?: ([A-Z][a-z]{2}))?(?: (\d{4}))? - (\d{1,2}) ([A-Z][a-z]{2}) (\d{4})\b")
-_WAITING = re.compile(r"upcoming|schedul|line.?up|pending|not started|^$", re.I)
-_OFF = re.compile(r"cancel|postpon|abandon|suspend", re.I)
-_OVER = re.compile(r"official|complete|final|full.?time", re.I)
 
 STATUS = {"last_run": None, "last_ok": None, "last_error": "", "tournaments": {}}
 _state = {}  # {tournament: what is saved about it, see _load()}
 _next, _read_at = {}, {}  # when to look at a tournament again; when a game's own page was last read
 _others = set()  # competitions with the right name and other dates: an earlier edition
-
-
-# ── reading FIH's pages ──────────────────────────────────────────────────────
-def _text(el, n: int = 120) -> str:
-    return re.sub(r"[\x00-\x1f<>]", "", " ".join(el.get_text(" ", strip=True).split()))[:n] if el is not None else ""
-
-
-def dates(soup) -> tuple:
-    """The days of a competition from the heading of its page ("22 - 30 Jan 2027"), as ("2027-01-22", "2027-01-30"); or ("", "")."""
-    for h in soup.find_all(re.compile("^h[1-6]$")):
-        m = _RANGE.search(_text(h))
-        if m and m[5] in MONTHS and (m[2] or m[5]) in MONTHS:
-            return (f"{m[3] or m[6]}-{MONTHS[m[2] or m[5]]:02d}-{int(m[1]):02d}", f"{m[6]}-{MONTHS[m[5]]:02d}-{int(m[4]):02d}")
-    return "", ""
-
-
-def competitions(soup) -> list:
-    """[(number, name)] of every competition linked on a page."""
-    out = {}
-    for a in soup.find_all("a", href=True):
-        m = re.search(r"/competitions/(\d{1,6})(?:[?#].*)?$", a["href"])
-        if m and _text(a):
-            out.setdefault(int(m[1]), _text(a))
-    return sorted(out.items(), reverse=True)
-
-
-def side_of(name: str) -> str:
-    m = re.search(r"\((M|W|Men|Women)\)|\b(Men|Women)\b", name)
-    word = (m[1] or m[2]) if m else ""
-    return "men" if word.startswith("M") else "women" if word else ""
 
 
 def in_kenya(when: str, place: str) -> str:
@@ -101,139 +63,6 @@ def in_kenya(when: str, place: str) -> str:
     return there.astimezone(EAT).strftime("%Y-%m-%d %H:%M")
 
 
-def _table(soup, *heads) -> tuple:
-    """(rows, {heading: column}) of the first table with these headings."""
-    for table in soup.find_all("table"):
-        first = table.find("tr")
-        names = [_text(c).lower() for c in first.find_all(["th", "td"])] if first else []
-        if all(h in names for h in heads):
-            return [tr for tr in table.find_all("tr")[1:] if tr.find("td")], {n: i for i, n in enumerate(names)}
-    return [], {}
-
-
-def stage(raw: str) -> str:
-    """FIH's word for a round -> the app's: "Pool A", "Round robin", "Quarter-final", "Semi-final", "3/4", "Final", "5/8"."""
-    s = " ".join(raw.split())
-    pool = re.fullmatch(r"(?:Pool |Group )?([A-H])", s, re.I)
-    if pool:
-        return f"Pool {pool[1].upper()}"
-    if not s or re.fullmatch(r"RR|round robin|one pool|pool|\d", s, re.I):
-        return "Round robin"
-    if re.match(r"QF|quarter", s, re.I):
-        return "Quarter-final"
-    if re.match(r"SF|semi", s, re.I):
-        return "Semi-final"
-    if re.match(r"bronze", s, re.I):
-        return "3/4"
-    if re.match(r"gold|final$", s, re.I):
-        return "Final"
-    pair = re.search(r"(\d+)\D+(\d+)", s)
-    if pair:
-        return "Final" if (pair[1], pair[2]) == ("1", "2") else f"{pair[1]}/{pair[2]}"
-    return s[:40]
-
-
-def games(soup) -> list:
-    """Every game on a competition's page of matches: [{id, date, home, away, stage, state, hs, as_, so, status, venue}]."""
-    rows, col = _table(soup, "date/time", "details", "scoreline", "status")
-    out = []
-    for tr in rows:
-        cells = tr.find_all("td")
-        cell = lambda name: cells[col[name]] if name in col and col[name] < len(cells) else None
-        link = cell("details").find("a", href=True) if cell("details") else None
-        number = re.search(r"/matches/(\d{1,8})", link["href"]) if link else None
-        who = re.match(r"(.+?) v (.+?)(?: \(([^()]*)\))?$", _text(cell("details")))
-        when = re.match(r"(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})(?: (\d\d:\d\d))?", _text(cell("date/time")))
-        if not number or not who or not when or when[2] not in MONTHS:
-            continue
-        team = lambda s: ti.normalize_team(s) or s.strip()[:40]
-        score = re.match(r"(\d{1,2}) - (\d{1,2})(?: \((\d{1,2}) - (\d{1,2}) SO\))?", _text(cell("scoreline")))
-        status, venue = _text(cell("status"), 40), _text(cell("venue"), 80)
-        state = ("off" if _OFF.search(status) else "final" if score and _OVER.search(status) else
-                 "live" if score and not _WAITING.search(status) else "upcoming")
-        out.append({"id": number[1], "home": team(who[1]), "away": team(who[2]), "stage": stage(who[3] or ""),
-                    "date": f"{when[3]}-{MONTHS[when[2]]:02d}-{int(when[1]):02d}" + (f" {when[4]}" if when[4] and when[4] != "00:00" else ""),
-                    "hs": int(score[1]) if score else None, "as_": int(score[2]) if score else None,
-                    "so": (int(score[3]), int(score[4])) if score and score[3] and score[3] != score[4] else None,
-                    "state": state, "status": status, "venue": "" if re.fullmatch(r"(pitch|field)?\W*\w?", venue, re.I) else venue})
-    return out
-
-
-def person(raw: str) -> str:
-    """"ONYANGO Kelvine (C)" -> "Kelvine Onyango"."""
-    words = re.sub(r"\([A-Z, ]*\)|\bInactive\b", "", raw).split()
-    last = [w for w in words if len(w) > 1 and w == w.upper()]
-    first = [w for w in words if w not in last]
-    if not first:
-        last, first = words[:1], words[1:]
-    return " ".join("-".join(p.capitalize() for p in w.split("-")) for w in first + last)[:60]
-
-
-def events(soup, home: str, away: str) -> list:
-    """Goals and cards of one game, in order: [{kind, team, player, bib, time, how?}]."""
-    out = []
-    for where, headings in (("goals", ("team", "minute", "player")), ("cards", ("team", "minute", "person", "type"))):
-        box = soup.find(id=where)
-        rows, col = _table(box, *headings) if box else ([], {})
-        for tr in rows:
-            c = [_text(x, 60) for x in tr.find_all("td")]
-            if len(c) < len(col):
-                continue
-            team = ti.normalize_team(c[col["team"]])
-            minute = int(c[col["minute"]]) if re.fullmatch(r"\d{1,3}", c[col["minute"]]) else None
-            what = c[col["action" if where == "goals" else "type"]].lower() if where == "cards" or "action" in col else ""
-            kind = "goal" if where == "goals" else next((k for k in ("green", "yellow", "red") if k in what), "")
-            if team not in (home, away) or not kind:
-                continue
-            bib = c[col["shirt #"]] if "shirt #" in col else ""
-            how = next((k for k in ("penalty corner", "penalty stroke") if k in what), "")
-            out.append({"kind": kind, "team": "home" if team == home else "away", "player": person(c[col["player" if where == "goals" else "person"]]),
-                        "bib": int(bib) if bib.isdigit() else None, "time": f"{minute}'" if minute is not None else None, **({"how": how} if how else {}),
-                        "_t": minute if minute is not None else 999})
-    out.sort(key=lambda x: x["_t"])
-    return [{k: v for k, v in x.items() if k != "_t"} for x in out[:80]]
-
-
-def squad(soup) -> dict:
-    """A team's page -> {"squad": [{no, name, fih, goals, games, caps, gk?, captain?}], "coach"}."""
-    rows, col = _table(soup, "shirt #", "player", "goals", "games played")
-    out = {"squad": []}
-    for tr in rows:
-        c = [_text(x, 60) for x in tr.find_all("td")]
-        if len(c) < len(col) or not c[col["player"]]:
-            continue
-        number = lambda name: int(c[col[name]]) if name in col and c[col[name]].isdigit() else 0
-        raw = c[col["player"]]
-        flags = {f.strip() for m in re.findall(r"\(([A-Z, ]+)\)", raw) for f in m.split(",")}
-        out["squad"].append({"no": number("shirt #"), "name": person(raw), "fih": re.sub(r"\s*\([A-Z, ]*\)|\s*\bInactive\b", "", raw).strip(),
-                             "goals": number("goals"), "games": number("games played"), "caps": number("current caps"),
-                             **({"gk": True} if "GK" in flags else {}), **({"captain": True} if "C" in flags else {})})
-    staff, col = _table(soup, "name", "role")
-    coach = next((_text(tr.find_all("td")[col["name"]], 60) for tr in staff if _text(tr.find_all("td")[col["role"]]).lower() == "head coach"), "")
-    if coach:
-        out["coach"] = person(coach)
-    return out if out["squad"] else {}
-
-
-def place(soup) -> tuple:
-    """Kenya's place in the final standing: (place, number of teams), or None while there is none."""
-    box = soup.find(id="competitions_standings")
-    rows, col = _table(box, "team", "standing") if box else ([], {})
-    table = [(ti.normalize_team(_text(tr.find_all("td")[col["team"]])), _text(tr.find_all("td")[col["standing"]])) for tr in rows]
-    mine = next((p for team, p in table if team == kenya.KENYA and p.isdigit()), None)
-    return (int(mine), len(table)) if mine else None
-
-
-def _get(path: str):
-    r = requests.get(BASE + path, timeout=15, stream=True,
-                     headers={"User-Agent": "KHU-Live/1.0 (+https://khulive.co.ke/about.html)", "Accept": "text/html"})
-    r.raise_for_status()
-    body = r.raw.read(MAX_BYTES + 1, decode_content=True)
-    if len(body) > MAX_BYTES:
-        raise ValueError("page too large")
-    return BeautifulSoup(body, "html.parser")
-
-
 # ── what is remembered: the two competitions, whose game is whose, Kenya's squads and places ──
 def _ensure(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS tms_tournaments (tournament_id TEXT PRIMARY KEY, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
@@ -241,7 +70,7 @@ def _ensure(conn):
 
 
 def _load(db, tid: str) -> dict:
-    """{links: {side: number at FIH}, games: {number at FIH: our id, for games that were here first}, teams: {side: {squad, coach, pos, of}}}"""
+    """{links: {side: number at FIH}, games: {number at FIH: our id, for games that were here first}, teams: {side: {squad, coach, pos, of, prizes}}}"""
     if tid not in _state:
         conn = db.get_connection()
         try:
@@ -266,13 +95,38 @@ def _save(db, tid: str):
 
 
 def extra(db, tid: str) -> dict:
-    """{side: {squad, coach, pos, of}} for kenya.py."""
+    """{side: {squad, coach, pos, of, prizes}} for kenya.py."""
     return _load(db, tid)["teams"]
+
+
+def number(db, tid: str, match_id: str) -> int:
+    """The number one of our games has at FIH; 0 when it is not known there."""
+    if re.fullmatch(r"tms-\d{1,8}", match_id):
+        return int(match_id[4:])
+    return next((int(n) for n, ours in _load(db, tid)["games"].items() if ours == match_id), 0)
+
+
+def links(db, tid: str) -> dict:
+    """{side: number} of the competitions at FIH that fill in this tournament."""
+    return _load(db, tid)["links"]
 
 
 def linked(db, tid: str) -> bool:
     """Is this tournament filled in from FIH's match system?"""
-    return bool(_load(db, tid)["links"])
+    return bool(links(db, tid))
+
+
+def forget(db, tid: str):
+    """A tournament was deleted, or a new one gets its name: nothing is known about it."""
+    conn = db.get_connection()
+    try:
+        _ensure(conn)
+        conn.execute("DELETE FROM tms_tournaments WHERE tournament_id = ?", (tid,))
+        conn.commit()
+    finally:
+        conn.close()
+    _state.pop(tid, None)
+    _next.pop(tid, None)
 
 
 def link(db, tid: str, side: str, number: int):
@@ -376,15 +230,25 @@ def pace(t: dict, mine: list, now: datetime) -> int:
     return 5 * MINUTE if first <= now < last + timedelta(days=1) and 7 <= now.hour < 23 else 180 * MINUTE
 
 
-def _details(db, tid: str, state: dict, rows: list, mine: list, get, now: float):
-    """Goal scorers and cards of the games that have ended, and of Kenya's while they are on. Two pages at a time; again after ten
-    minutes while goals are missing, for as long as the tournament is looked at."""
+def _starting(m: dict, today: datetime) -> bool:
+    """Does this game start within the hour? The line-ups are in by then."""
+    try:
+        start = datetime.strptime(m["date"][:16], "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return False
+    return start - timedelta(minutes=60) <= today <= start + timedelta(minutes=30)
+
+
+def _details(db, side: str, state: dict, rows: list, mine: list, get, now: float, today: datetime):
+    """The pages of single games: scorers, cards, line-ups and umpires of the games that have ended, and of Kenya's while they are on
+    and in the hour before. Two pages at a time; again after ten minutes while goals are missing, for as long as the tournament is
+    looked at."""
     by_id = {m["match_id"]: m for m in mine}
     todo = 0
     for r in rows:
         m = by_id.get(state["games"].get(r["id"], f"tms-{r['id']}"))
         kenyan = kenya.KENYA in (r["home"], r["away"])
-        if not m or r["state"] not in ("final", "live") or r["state"] == "live" and not kenyan:
+        if not m or not (r["state"] == "final" or kenyan and (r["state"] == "live" or r["state"] == "upcoming" and _starting(m, today))):
             continue
         if state["done"].get(r["id"]) == [r["hs"], r["as_"]] or now - _read_at.get(r["id"], 0) < (2 if r["state"] == "live" else 10) * MINUTE:
             continue
@@ -392,7 +256,11 @@ def _details(db, tid: str, state: dict, rows: list, mine: list, get, now: float)
         if todo > 2:
             return
         _read_at[r["id"]] = now
-        found = events(get(f"/matches/{r['id']}"), m["home_team"], m["away_team"])
+        page = get(f"/matches/{r['id']}")
+        sheet = tms_pages.match(page)
+        found = [{**e, "player": kenya.known_as(e["player"], side)} if m[f"{e['team']}_team"] == kenya.KENYA else e for e in tms_pages.events(page, m["home_team"], m["away_team"])]
+        if sheet and {sheet["home"], sheet["away"]} == {r["home"], r["away"]} and sheet["lineups"]:
+            tms_games.keep(db, r["id"], sheet)
         if found:
             db.save_sheet_scorers(m["match_id"], found, source="tms")
         if r["state"] == "final" and sum(e["kind"] == "goal" for e in found) >= r["hs"] + r["as_"]:
@@ -400,27 +268,36 @@ def _details(db, tid: str, state: dict, rows: list, mine: list, get, now: float)
             state["changed"] = True
 
 
-def _team(db, tid: str, side: str, number: int, state: dict, rows: list, get, now: float):
-    """Kenya's squad (every six hours, and soon after each game) and, when every game is over, Kenya's place."""
+def _team(tid: str, side: str, number: int, state: dict, rows: list, get, now: float):
+    """Kenya's squad: every six hours, and soon after each game."""
     over = sum(r["state"] == "final" for r in rows if kenya.KENYA in (r["home"], r["away"]))
     known = state["teams"].setdefault(side, {})
     key = f"{tid}.{side}"
     if now - _read_at.get(key, 0) >= (360 if known.get("after") == over else 15) * MINUTE:
         _read_at[key] = now
         page = get(f"/competitions/{number}/teams")
-        team = next((m[1] for a in page.find_all("a", href=True) if ti.normalize_team(_text(a)) == kenya.KENYA and (m := re.search(r"/teams/(\d+)", a["href"]))), "")
+        team = next((m[1] for a in page.find_all("a", href=True) if tms_pages.country(text(a)) == kenya.KENYA and (m := re.search(r"/teams/(\d+)", a["href"]))), "")
         new = squad(get(f"/teams/{team}")) if team else {}
         if new and {**new, "after": over} != {k: known.get(k) for k in (*new, "after")}:
             known.update(new, after=over)
             state["changed"] = True
-    if rows and not known.get("pos") and all(r["state"] in ("final", "off") for r in rows):
-        found = place(get(f"/competitions/{number}"))
+
+
+def _end(tid: str, side: str, number: int, state: dict, rows: list, get, now: float):
+    """When every game is over: Kenya's place, and the prizes Kenyans won. FIH may write those down later, so they are looked for every
+    hour until the tournament is no longer followed."""
+    known, key = state["teams"].setdefault(side, {}), f"{tid}.{side}"
+    if rows and not (known.get("pos") and known.get("prizes")) and all(r["state"] in ("final", "off") for r in rows) and now - _read_at.get(f"{key}.end", 0) >= 60 * MINUTE:
+        page = get(f"/competitions/{number}")
+        found, won = place(page, kenya.KENYA), prizes(page, kenya.KENYA)
         if found:
-            known["pos"], known["of"] = found
+            _read_at[f"{key}.end"] = now
+        if found and found != (known.get("pos"), known.get("of")) or won and won != known.get("prizes"):
+            known.update({**({"pos": found[0], "of": found[1]} if found else {}), **({"prizes": won} if won else {})})
             state["changed"] = True
 
 
-def follow(db, t: dict, mine: list, get, now: float) -> dict:
+def follow(db, t: dict, mine: list, get, now: float, today: datetime) -> dict:
     """One look at one tournament. Returns what the admin page shows about it. A page that fails does not keep the others from
     being read."""
     tid, trouble = t["id"], []
@@ -434,7 +311,8 @@ def follow(db, t: dict, mine: list, get, now: float) -> dict:
             trouble.append(f"{type(e).__name__}: {str(e)[:120]}")
             log.warning("FIH's match system, %s: %s", t["name"], trouble[-1])
 
-    if len(state["links"]) < 2:
+    if len(state["links"]) < 2 and now - _read_at.get(f"{tid}.find", 0) >= 170 * MINUTE:
+        _read_at[f"{tid}.find"] = now
         new = attempt(find, t, state["links"], get)
         if new:
             state["links"].update(new)
@@ -447,8 +325,9 @@ def follow(db, t: dict, mine: list, get, now: float) -> dict:
             continue
         read += 1
         saved += apply(tid, side, rows, mine, state, db.save_tournament_match, now, t.get("venue") or "")
-        attempt(_details, db, tid, state, rows, mine, get, now)
-        attempt(_team, db, tid, side, number, state, rows, get, now)
+        attempt(_details, db, side, state, rows, mine, get, now, today)
+        attempt(_team, tid, side, number, state, rows, get, now)
+        attempt(_end, tid, side, number, state, rows, get, now)
     if state.pop("changed", False):
         _save(db, tid)
     if saved:
@@ -457,7 +336,7 @@ def follow(db, t: dict, mine: list, get, now: float) -> dict:
             "squads": {s: len(x.get("squad") or []) for s, x in state["teams"].items()}}
 
 
-def run_once(db, force: bool = False, now: datetime = None, get=_get) -> dict:
+def run_once(db, force: bool = False, now: datetime = None, get=tms_pages.get) -> dict:
     """Called every minute; looks at each tournament when its time has come."""
     if os.environ.get("TMS_FEED_ENABLED", "1") == "0":
         STATUS["last_error"] = "turned off (TMS_FEED_ENABLED=0)"
@@ -468,11 +347,13 @@ def run_once(db, force: bool = False, now: datetime = None, get=_get) -> dict:
         if t["id"] in fih_feed.TOURNAMENTS or not t.get("start_date") or not force and clock < _next.get(t["id"], 0):
             continue
         mine = [dict(m) for m in db.load_tournament_matches(t["id"])]
-        wait = pace(t, mine, now) if kenya.national(t, mine) else 0
+        wait = pace(t, mine, now) if kenya.national(t, mine) or links(db, t["id"]) else 0
+        if force:
+            _read_at.pop(f"{t['id']}.find", None)
         _next[t["id"]] = clock + (wait or 360 * MINUTE)
         if not wait:
             continue
-        seen = follow(db, t, mine, get, clock)
+        seen = follow(db, t, mine, get, clock, now)
         at = now.isoformat(timespec="seconds")
         STATUS["tournaments"][t["id"]] = {"name": t["name"], "at": at, **seen}
         STATUS.update(last_run=at, last_error=seen["trouble"], **({} if seen["trouble"] else {"last_ok": at}))

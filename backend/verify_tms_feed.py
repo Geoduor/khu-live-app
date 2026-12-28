@@ -12,6 +12,8 @@ from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 import fih_feed, kenya, main, matchday_push, push
 import tms_feed as tf
+import tms_games
+import tms_pages as tp
 push.DB_PATH = db.DB_PATH
 fails = []
 def check(label, ok):
@@ -36,7 +38,7 @@ def matches(name, days, rows):
             "<th>Venue</th><th>Reports</th><th>Actions</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
 def goals_page(goals, cards=()):
     g = "".join(f"<tr><td>{t}</td><td>{m}</td><td>{s}</td><td>{p}</td><td>{a}</td><td>{sc}</td></tr>" for t, m, s, p, a, sc in goals)
-    c = "".join(f"<tr><td>{t}</td><td>{m}</td><td>{s}</td><td>{p}</td><td>{k}</td><td>X</td></tr>" for t, m, s, p, k in cards) or "<tr><td colspan=6>No cards issued</td></tr>"
+    c = "".join(f"<tr><td>{t} <span>{t}</span></td><td>{m}</td><td>{s}</td><td>{p}</td><td>{k}</td><td>X</td></tr>" for t, m, s, p, k in cards) or "<tr><td colspan=6>No cards issued</td></tr>"
     return (HELP + f"<div id='goals'><table><tr><th>Team</th><th>Minute</th><th>Shirt #</th><th>Player</th><th>Action</th><th>Score</th></tr>{g}</table></div>"
             f"<div id='cards'><table><tr><th>Team</th><th>Minute</th><th>Shirt #</th><th>Person</th><th>Type</th><th>Umpire</th></tr>{c}</table></div>")
 SQUAD = HELP + ("<table><tr><th>Shirt #</th><th>Player</th><th>Goals</th><th>Games Played</th><th>Current Caps</th></tr>"
@@ -56,13 +58,13 @@ def get(path):
 
 print("── reading pages ──")
 soup = lambda html: BeautifulSoup(html, "html.parser")
-check("days of a competition, also over two months or years", [tf.dates(soup(head("x", d))) for d in (DAYS, "29 Oct - 5 Nov 2023", "28 Dec 2026 - 3 Jan 2027", "soon")] == [
+check("days of a competition, also over two months or years", [tp.dates(soup(head("x", d))) for d in (DAYS, "29 Oct - 5 Nov 2023", "28 Dec 2026 - 3 Jan 2027", "soon")] == [
     ("2027-01-22", "2027-01-30"), ("2023-10-29", "2023-11-05"), ("2026-12-28", "2027-01-03"), ("", "")])
-check("men's or women's from the name", [tf.side_of(n) for n in (M, W, "2016 Junior African Cup: Men", "13th African Games 2023 (W) - Accra , Ghana", "Trial")] == ["men", "women", "men", "women", ""])
+check("men's or women's from the name", [tp.side_of(n) for n in (M, W, "2016 Junior African Cup: Men", "13th African Games 2023 (W) - Accra , Ghana", "Trial")] == ["men", "women", "men", "women", ""])
 real = {"Pool A": "Pool A", "A": "Pool A", "Group B": "Pool B", "RR": "Round robin", "One Pool": "Round robin", "1": "Round robin", "": "Round robin", "QF1": "Quarter-final", "Quarter Final": "Quarter-final",
         "SF2": "Semi-final", "Semi-final": "Semi-final", "Final": "Final", "Gold Medal": "Final", "1st/2nd Place": "Final", "Bronze Medal": "3/4", "3rd - 4th place": "3/4", "3/4": "3/4", "5//8": "5/8", "9th - 10th place": "9/10"}
-check("every way FIH has written a round", {k: tf.stage(k) for k in real} == real)
-g = tf.games(soup(matches(M, DAYS, [
+check("every way FIH has written a round", {k: tp.stage(k) for k in real} == real)
+g = tp.games(soup(matches(M, DAYS, [
     row(1, 101, "22 Jan 2027 10:00", "KEN v UGA (Pool A)", "-", "Upcoming"), row(2, 102, "22 Jan 2027 12:00", "RSA v EGY (Pool B)", "3 - 1", "Official", "Dashmesh Stadium"),
     row(3, 103, "23 Jan 2027 14:00", "KEN v GHA (Pool A)", "1 - 1", "3rd Quarter"), row(4, 104, "24 Jan 2027 00:00", "NAM v ZIM (Pool B)", "-", "Upcoming", ""),
     row(5, 105, "29 Jan 2027 16:00", "KEN v RSA (SF1)", "2 - 2 (4 - 3 SO)", "Official"), row(6, 106, "30 Jan 2027 15:00", "Winner SF1 v Winner SF2 (Final)", "-", "Upcoming"),
@@ -77,13 +79,13 @@ check("midnight means the time is not known", by["104"]["date"] == "2027-01-24")
 check("a pitch number is no venue, a ground is", (by["101"]["venue"], by["102"]["venue"]) == ("", "Dashmesh Stadium"))
 check("an unknown team keeps FIH's letters", by["108"]["away"] == "XYZ")
 check("markup is taken out and an impossible score is no score", "<" not in by["110"]["away"] and by["110"]["hs"] is None and by["110"]["state"] == "upcoming")
-ev = tf.events(soup(goals_page([("Uganda", 40, 5, "OKELLO James", "Penalty Corner", "1 - 1"), ("Kenya", 3, 7, "WESONGA Vincent (C)", "Field Goal", "1 - 0"), ("Kenya", 55, 9, "OMWAKA Mathias", "Penalty Stroke", "2 - 1"), ("Ghana", 1, 1, "X Y", "Field Goal", "")],
-                               [("Kenya", 20, 9, "OMWAKA Mathias", "Green Card"), ("Uganda", 33, 0, "COACH Bob", "Yellow Card (5 min)")])), "Kenya", "Uganda")
+ev = tp.events(soup(goals_page([("Uganda", 40, 5, "OKELLO James", "Penalty Corner", "1 - 1"), ("Kenya", 3, 7, "WESONGA Vincent (C)", "Field Goal", "1 - 0"), ("Kenya", 55, 9, "OMWAKA Mathias", "Penalty Stroke", "2 - 1"), ("Ghana", 1, 1, "X Y", "Field Goal", "")],
+                               [("Kenya", 20, 9, "OMWAKA Mathias", " G "), ("Uganda", 33, 0, "COACH Bob", "Y (5')"), ("Kenya", 60, 9, "OMWAKA Mathias", "R")])), "Kenya", "Uganda")
 check("goals and cards in order, by team, with how", [(e["kind"], e["team"], e["player"], e["time"], e.get("how", "")) for e in ev] == [
-    ("goal", "home", "Vincent Wesonga", "3'", ""), ("green", "home", "Mathias Omwaka", "20'", ""), ("yellow", "away", "Bob Coach", "33'", ""), ("goal", "away", "James Okello", "40'", "penalty corner"), ("goal", "home", "Mathias Omwaka", "55'", "penalty stroke")])
-check("names as FIH writes them", [tf.person(x) for x in ("ONYANGO Kelvine (C)", "OKORE QUINTER (GK)", "PANESAR Manjeet Singh", "OTIENO Natasha (C,GK)", "VAN DER MERWE Jan-Piet", "")] == [
+    ("goal", "home", "Vincent Wesonga", "3'", ""), ("green", "home", "Mathias Omwaka", "20'", ""), ("yellow", "away", "Bob Coach", "33'", ""), ("goal", "away", "James Okello", "40'", "penalty corner"), ("goal", "home", "Mathias Omwaka", "55'", "penalty stroke"), ("red", "home", "Mathias Omwaka", "60'", "")])
+check("names as FIH writes them", [tp.person(x) for x in ("ONYANGO Kelvine (C)", "OKORE QUINTER (GK)", "PANESAR Manjeet Singh", "OTIENO Natasha (C,GK)", "VAN DER MERWE Jan-Piet", "")] == [
     "Kelvine Onyango", "Quinter Okore", "Manjeet Singh Panesar", "Natasha Otieno", "Jan-Piet Van Der Merwe", ""])
-sq = tf.squad(soup(SQUAD))
+sq = tp.squad(soup(SQUAD))
 check("a squad, its captain, keeper and coach; the line of totals is no player", len(sq["squad"]) == 3 and sq["squad"][1]["captain"] and sq["squad"][0]["gk"] and sq["coach"] == "Kevin Lugalia")
 check("the time at the ground becomes Kenya's", [tf.in_kenya("2027-07-10 14:00", p) for p in ("Nairobi", "Ismailia, Egypt", "Windhoek, Namibia", "Accra", "Muscat, Oman")] == [
     "2027-07-10 14:00", "2027-07-10 14:00", "2027-07-10 15:00", "2027-07-10 17:00", "2027-07-10"] and tf.in_kenya("2027-01-10 14:00", "Cairo") == "2027-01-10 15:00")
@@ -137,6 +139,9 @@ sent = []
 push.send_notification_to_favoriters = lambda **k: sent.append((k["title"], k["body"], k["url"], k["team_urls"], k["include_unscoped"]))
 day = datetime(2027, 1, 22, 16, 10)
 real_now = matchday_push.kenya_now
+tms_games.fill = lambda *a, **k: 0  # the past is not what this is about, and nothing here may ask the real site
+main.tms_new.look = lambda *a, **k: False
+main.scheduler.remove_all_jobs()
 def minute(when):
     """One run of the job, at a given time."""
     matchday_push.kenya_now = lambda: when
@@ -148,6 +153,15 @@ def minute(when):
     finally: tf.run_once = run
 main._kenya_before.clear()
 minute(day)
+def full(html, score, status, start=("WESONGA Vincent (C)",)):
+    """The same page with its heading, line-ups and umpires, as a game's page has them."""
+    side = lambda team, names: f"<div class='portlet'><div class='caption'>{team}</div><table><tr><th>#</th><th>Name</th><th>Min</th></tr>{''.join(f'<tr><td>{i}</td><td>{n}</td><td>X</td></tr>' for i, n in enumerate(names, 7))}</table></div>"
+    return (f"<div class='match_header'><div class='row'><h2>Kenya</h2><h3 class='match_scoreline'>{score}</h3><span class='match_status'>{status}</span><h2>Uganda</h2></div></div><div id='lineups3'>{side('Kenya', start)}{side('Uganda', ['OKELLO James'])}</div>"
+            f"<div id='officials'><table><tr><th>Role</th><th>Official</th></tr><tr><td>Umpire</td><td>KABASO Peter (KEN)</td></tr></table></div>" + html)
+check("within the hour before Kenya's game its page is read; without line-ups nothing is kept", "/matches/101" in asked and "/matches/102" not in asked and tms_games.load(db, 101) == {})
+site["/matches/101"] = full(goals_page([]), "-", "Lineups Pending"); minute(datetime(2027, 1, 22, 16, 25))
+check("the line-ups are there before the start", [p["name"] for p in tms_games.load(db, 101)["lineups"]["home"]["players"]] == ["Vincent Wesonga"] and tms_games.load(db, 101)["score"] is None)
+del site["/matches/101"]; sent[:] = sent[:1]
 check("starting soon", sent == [("Starting soon: Kenya v Uganda", "Junior Africa Cup 2027, U21 men · 16:30 kick-off", f"/#/tournaments/t/{JAC}/men/matches", ["Kenya"], False)])
 men[0] = row(1, 101, "22 Jan 2027 16:30", "KEN v UGA (Pool A)", "0 - 0", "1st Quarter"); show(); sent.clear()
 minute(datetime(2027, 1, 22, 16, 32))
@@ -159,17 +173,21 @@ site["/matches/101"] = goals_page([("Kenya", 3, 7, "WESONGA Vincent (C)", "Field
 minute(datetime(2027, 1, 22, 16, 36))
 c = TestClient(main.app)
 check("goal", [s[0] for s in sent] == ["Goal: Kenya 1–0 Uganda"])
+check("a page without line-ups leaves those that are known", tms_games.load(db, 101)["lineups"] != {})
 check("its scorer shows while the game is on", [e["player"] for e in db.load_match_detail("tms-101")["events"]] == ["Vincent Wesonga"])
 page = c.get("/api/kenya/men-u21").json()
 check("Kenya's page: the live game", page["next"]["game"]["live"] == {"for": 1, "against": 0, "status": "1st Quarter"} and page["next"]["name"] == "Junior Africa Cup 2027")
-site["/matches/101"] = goals_page([("Kenya", 3, 7, "WESONGA Vincent (C)", "Field Goal", "1 - 0"), ("Uganda", 40, 5, "OKELLO James", "Penalty Corner", "1 - 1"), ("Kenya", 55, 9, "OMWAKA Mathias", "Penalty Stroke", "2 - 1")])
+site["/matches/101"] = full(goals_page([("Kenya", 3, 7, "WESONGA Vincent (C)", "Field Goal", "1 - 0"), ("Uganda", 40, 5, "OKELLO James", "Penalty Corner", "1 - 1"), ("Kenya", 55, 9, "OMWAKA Mathias", "Penalty Stroke", "2 - 1")],
+                                 [("Uganda", 20, 7, "OKELLO James", "Y (5')")]), "2 - 1", "Official")
 men[0] = row(1, 101, "22 Jan 2027 16:30", "KEN v UGA (Pool A)", "2 - 1", "Official"); show(); sent.clear()
 minute(datetime(2027, 1, 22, 18, 0))
 check("full time saved, no longer live", (G()["tms-101"]["home_score"], G()["tms-101"]["away_score"], G()["tms-101"]["entered_by"]) == (2, 1, "tms-feed") and fih_feed.live_for("tms-101") is None)
 check("full time alert, once", [s[0] for s in sent] == ["Full time: Kenya 2–1 Uganda"])
 sent.clear(); minute(datetime(2027, 1, 22, 18, 1)); check("not again a minute later", sent == [])
+g = c.get("/api/kenya/game/101").json()
+check("the game in full: goals, a card, who played, the umpire", (g["score"], len(g["sheet"]["events"]), [e["kind"] for e in db.load_match_detail("tms-101")["events"]], g["sheet"]["officials"][0]["name"]) == ([2, 1], 4, ["goal", "yellow", "goal", "goal"], "Peter Kabaso"), )
 d = c.get(f"/api/tournaments/{JAC}").json()
-check("the tournament's page counts the scorers, from FIH", [(r["player"], r["team"], r["goals"]) for r in d["top_scorers"]] == [("James Okello", "Uganda", 1), ("Mathias Omwaka", "Kenya", 1), ("Vincent Wesonga", "Kenya", 1)] and d["scorers_from"] == "fih")
+check("the tournament's page counts the scorers, from FIH", [(r["player"], r["team"], r["goals"]) for r in d["top_scorers"]] == [("James Okello", "Uganda", 1), ("Mathias Gularire", "Kenya", 1), ("Vincent Wesonga", "Kenya", 1)] and d["scorers_from"] == "fih")  # FIH has him as Mathias Omwaka
 n = len([p for p in asked if p == "/matches/101"]); minute(datetime(2027, 1, 22, 18, 30))
 check("a game whose goals are all known is not opened again", len([p for p in asked if p == "/matches/101"]) == n)
 

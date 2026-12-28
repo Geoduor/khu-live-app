@@ -64,6 +64,9 @@ import kenya as _kenya
 import sheet_feed
 import rankings
 import tms_feed
+import tms_games
+import tms_new
+import tms_pages
 import yt_highlights
 import league_seasons as _lseasons
 import match_centre
@@ -4909,6 +4912,7 @@ def admin_delete_tournament(tournament_id: str, x_admin_token: str = Header(defa
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     if not db.delete_tournament(tournament_id):
         raise HTTPException(status_code=404, detail="Tournament not found.")
+    tms_feed.forget(db, tournament_id)
     return {"message": "Tournament and its matches deleted."}
 
 
@@ -4987,13 +4991,14 @@ def _khu_page_of(name: str, side: str) -> str:
 def _kenya_extra(tid: str) -> dict:
     """What FIH's match system says about Kenya's teams at one tournament, with the names the players go by here."""
     senior = not _kenya.age((db.get_tournament(tid) or {}).get("name") or "")
-    return {side: {**x, "squad": _kenya.dress(x.get("squad") or [], side, senior, _khu_page_of)} for side, x in tms_feed.extra(db, tid).items()}
+    return {side: {**x, "squad": _kenya.dress(x.get("squad") or [], side, senior, _khu_page_of), "prizes": [{**p, "name": _kenya.known_as(p["name"], side)} for p in x.get("prizes") or []]}
+            for side, x in tms_feed.extra(db, tid).items()}
 
 
 def _kenya_events() -> list:
     """Every event of Kenya's teams, newest first."""
     every = [t for t in _seo_tournaments() if _kenya.national(*t)]
-    return _kenya.events(every, _seo_today().isoformat(), _kenya_extra, fih_feed.live_for)
+    return _kenya.events(every, _seo_today().isoformat(), _kenya_extra, fih_feed.live_for, lambda tid, mid: tms_feed.number(db, tid, mid))
 
 
 def _player_page(khu: str):
@@ -5021,12 +5026,26 @@ def kenya_team(team: str):
     return page
 
 
+@app.get("/api/kenya/game/{number}")
+def kenya_game(number: int):
+    """One of Kenya's games in full: scorers, cards, the shoot-out, line-ups and umpires. number: the one it has at FIH, `fih` in the
+    lists of games. The page of a past game nobody has opened yet is read from FIH now (tms_games.py)."""
+    found = _kenya.find_game(_kenya_events(), number)
+    if not found:
+        raise HTTPException(status_code=404, detail="Game not found.")
+    return _kenya.game_page(*found, tms_games.sheet(db, number, found[1]), _player_page, rankings.current(db))
+
+
 @app.get("/api/admin/tms-feed/status")
 def tms_feed_status(x_admin_token: str = Header(default="")):
     """Admin: which of Kenya's tournaments FIH's match system fills in, when it was last read, and what went wrong."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    return tms_feed.STATUS
+    return _tms_status()
+
+
+def _tms_status() -> dict:
+    return {**tms_feed.STATUS, "past_games": {**tms_games.STATUS, "all": len(_kenya.past_games())}, "new": tms_new.STATUS}
 
 
 @app.get("/api/admin/rankings/status")
@@ -5048,11 +5067,13 @@ def rankings_run(request: Request, x_admin_token: str = Header(default="")):
 
 @app.post("/api/admin/tms-feed/run")
 def tms_feed_run(request: Request, x_admin_token: str = Header(default="")):
-    """Admin: look at FIH's match system right now."""
+    """Admin: look at FIH's match system right now. The look for new tournaments starts within a minute and takes some fifteen."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     _rate_limit(request, "tmsrun", 6, 60)
-    return tms_feed.run_once(db, force=True)
+    tms_feed.run_once(db, force=True)
+    tms_new.look_now()
+    return _tms_status()
 
 
 class TmsLinkInput(BaseModel):
@@ -5174,11 +5195,26 @@ def yt_highlights_run(request: Request, x_admin_token: str = Header(default=""))
 
 @app.get("/api/tournaments/{tournament_id}/match/{match_id}")
 def tournament_match_centre(tournament_id: str, match_id: str):
-    """Public: one game's match centre — goal scorers with minutes, cards, strokes, score by half."""
+    """Public: one game's match centre — goal scorers with minutes, cards, strokes, score by half; line-ups and umpires of a game
+    that FIH's match system fills in."""
     m = next((x for x in db.load_tournament_matches(tournament_id) if x["match_id"] == match_id), None)
     if not m:
         raise HTTPException(status_code=404, detail="Game not found.")
-    return {"match_id": match_id, "details": db.load_match_detail(match_id), **_cup_ballot(match_id)}
+    return {"match_id": match_id, "details": db.load_match_detail(match_id), **_cup_sheet(tournament_id, m), **_cup_ballot(match_id)}
+
+
+def _cup_sheet(tid: str, m: dict) -> dict:
+    """{sheet: {kicks, lineups, officials}} of a tournament's game, the teams in our order; {} when it has none."""
+    number = tms_feed.number(db, tid, m["match_id"])
+    sheet = tms_games.load(db, number) if number else {}
+    if not sheet:
+        return {}
+    if sheet["home"] != m["home_team"]:
+        sheet = tms_pages.turned(sheet)
+    event = next((e for e in _kenya_events() if any(g.get("fih") == number for g in e["games"])), None)
+    if event:
+        sheet = _kenya.named(sheet, event, _player_page)
+    return {"sheet": {k: sheet[k] for k in ("kicks", "lineups", "officials")}}
 
 
 @app.get("/api/admin/match-centre/status")
@@ -5972,13 +6008,16 @@ _kenya_before = {}  # Kenya's games as they were a minute ago
 
 def _kenya_job():
     """Every minute: Kenya's tournaments from FIH's match system, then the alerts for those who follow Kenya: starting soon,
-    live, goals and full time. With no game of Kenya around, the second part costs nothing."""
+    live, goals and full time. With no game of Kenya around, the second part costs nothing. Last, one page of the daily look for new
+    tournaments, and the page of one past game, until all of them have been read once."""
     try:
         tms_feed.run_once(db)
         now = _kenya.alert_data(_kenya_events())
         found = matchday_push.detect_score_events(_kenya_before.get("games"), now) + matchday_push.detect_kickoff_events(now)
         _kenya_before["games"] = now
         matchday_push.send_events(found, lambda m: [_kenya.KENYA])
+        tms_new.look(db)
+        tms_games.fill(db, _kenya.past_games())
     except Exception as e:  # noqa: BLE001: a failed look or alert must never stop the scheduler
         logger.error(f"Kenya's games skipped ({type(e).__name__}: {str(e)[:120]})")
 

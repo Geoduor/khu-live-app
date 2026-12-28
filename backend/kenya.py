@@ -7,7 +7,8 @@ Olympic Games and World Cups of old, and African tournaments since 2013. Finishe
 Hockey Federation's own list and from Wikipedia (`older`; the sources are named in seo_kenya.SOURCES).
 
 What is new comes from the app's own tournaments, filled in while they are played by tms_feed.py and fih_feed.py. Kenya's place on
-the world ranking is from rankings.py, the way to the Olympic Games and the Junior World Cup from kenya_road.py.
+the world ranking is from rankings.py, the way to the Olympic Games and the Junior World Cup from kenya_road.py, and one game in
+full (line-ups, scorers, umpires) from tms_games.py, by the game's number at FIH (`fih`).
 
 How things are counted:
   - A walkover is on the list of games, but in no total: nobody played.
@@ -23,6 +24,7 @@ import re
 
 import kenya_road
 import match_plan
+import tms_pages
 from seo_tournaments import placing, split_stage, stage_label
 
 FILE = os.path.join(os.path.dirname(__file__), "past_data", "kenya.json")
@@ -60,6 +62,17 @@ def _pages() -> dict:
     return {(e["team"].split("-")[0], p["name"]): p["khu"] for e in _past()["events"] for p in e.get("squad") or [] if p.get("khu")}
 
 
+@functools.lru_cache(maxsize=2)
+def _aliases(side: str) -> dict:
+    """{a name as FIH has it: the name the player goes by at KHU}, for those who differ."""
+    return {tms_pages.person(raw): name for raw, name in _past()["names"][side].items()}
+
+
+def known_as(name: str, side: str) -> str:
+    """The name a player of Kenya's goes by at KHU, for the one FIH has. side: "men" or "women"."""
+    return _aliases(side).get(name, name)
+
+
 def dress(squad: list, side: str, senior: bool, find=lambda name, side: "") -> list:
     """A new squad as FIH gives it (tms_feed.squad) with the names the players go by at KHU, and their pages there.
     find(name, side) -> KHU's page of a player who is new to the squad."""
@@ -88,8 +101,9 @@ def national(t: dict, games: list) -> bool:
     return any(KENYA in (m["home_team"], m["away_team"]) for m in games) or (not games and bool(_NATIONAL.search(t.get("name") or "")))
 
 
-def _game(m: dict, live: dict = None) -> dict:
-    """A game of one of the app's tournaments, seen from Kenya's side. for and against are left out until it is over."""
+def _game(m: dict, live: dict = None, number: int = 0) -> dict:
+    """A game of one of the app's tournaments, seen from Kenya's side. for and against are left out until it is over. number: the one
+    it has at FIH."""
     home = m["home_team"] == KENYA
     mine, theirs = ("home", "away") if home else ("away", "home")
     out = {"date": (m.get("date") or "")[:10], "stage": stage_label(split_stage(m)[1]), "opp": m[f"{theirs}_team"], "id": m["match_id"]}
@@ -97,6 +111,8 @@ def _game(m: dict, live: dict = None) -> dict:
         out["time"] = m["date"][11:16]
     if m.get("venue"):
         out["venue"] = m["venue"]
+    if number:
+        out["fih"] = number
     if not home:
         out["away"] = True
     if m.get("home_score") is not None:
@@ -108,9 +124,10 @@ def _game(m: dict, live: dict = None) -> dict:
     return out
 
 
-def of_tournament(t: dict, games: list, today: str, extra: dict = None, live_of=None) -> list:
+def of_tournament(t: dict, games: list, today: str, extra: dict = None, live_of=None, number_of=None) -> list:
     """What one of the app's tournaments is for Kenya: one event for the men, one for the women, or nothing. Before the
-    fixtures are out an event has no games. extra: {side: {squad, coach, pos, of}} from tms_feed.py. live_of(match id) -> score."""
+    fixtures are out an event has no games. extra: {side: {squad, coach, pos, of, prizes}} from tms_feed.py. live_of(match id) -> score.
+    number_of(tournament, match id) -> the game's number at FIH."""
     if not national(t, games):
         return []
     out, name = [], (t.get("name") or "").strip()
@@ -126,16 +143,16 @@ def of_tournament(t: dict, games: list, today: str, extra: dict = None, live_of=
         pos, of = more.get("pos") or placing(KENYA, mine), more.get("of") or len(teams)
         out.append({"id": f"{t['id']}.{side}", "team": side + age(name), **({"five": True} if is_five(name) else {}),
                     "name": name if re.search(r"\b(19|20)\d\d\b", name) else f"{name} {year}".strip(), "place": (t.get("venue") or "").split(",")[-1].strip(), "venue": t.get("venue") or "",
-                    "start": start, "end": end, "tid": t["id"], "games": [_game(m, live_of and live_of(m["match_id"])) for m in sorted(mine, key=lambda m: m.get("date") or "9999")],
-                    **({"pos": pos, "of": of} if pos and of else {}), **{k: more[k] for k in ("squad", "coach") if more.get(k)}})
+                    "start": start, "end": end, "tid": t["id"], "games": [_game(m, live_of and live_of(m["match_id"]), number_of(t["id"], m["match_id"]) if number_of else 0) for m in sorted(mine, key=lambda m: m.get("date") or "9999")],
+                    **({"pos": pos, "of": of} if pos and of else {}), **{k: more[k] for k in ("squad", "coach", "prizes") if more.get(k)}})
     return out
 
 
-def events(tournaments: list, today: str, extra_of=None, live_of=None) -> list:
+def events(tournaments: list, today: str, extra_of=None, live_of=None, number_of=None) -> list:
     """Every event of every Kenyan team, newest first. tournaments: [(tournament, its games)]."""
     past = _past()["events"]
     known = {e["tid"] for e in past if e.get("tid")}
-    new = [e for t, games in tournaments if t["id"] not in known for e in of_tournament(t, games, today, extra_of and extra_of(t["id"]), live_of)]
+    new = [e for t, games in tournaments if t["id"] not in known for e in of_tournament(t, games, today, extra_of and extra_of(t["id"]), live_of, number_of)]
     return sorted(new + past, key=lambda e: (e["start"], e["end"]), reverse=True)
 
 
@@ -213,13 +230,14 @@ def prizes(evs: list) -> list:
 def ranking(team: str, rankings: dict, evs: list) -> list:
     """Kenya's places on FIH's world rankings (rankings.py), the eleven first: [{five, updated, of, rank, points, place: in Africa,
     africa, games: each with the tournament it was played at}]."""
-    at = {(g["date"], g["opp"]): e for e in evs for g in e["games"]}
+    at = {(g["date"], g["opp"]): (e, g) for e in evs for g in e["games"]}
+    where = lambda e, g: {"event": {"id": e["id"], "name": e["name"]}, **({"fih": g["fih"]} if g.get("fih") else {})}
     out = []
     for key in RANKED.get(team, ()):
         r = rankings.get(key)
         if not r:
             continue
-        games = [{**{k: v for k, v in g.items() if k != "fih"}, **({"event": {"id": e["id"], "name": e["name"]}} if (e := at.get((g["date"], g["opp"]))) else {})} for g in r.get("games") or []]
+        games = [{**{k: v for k, v in g.items() if k != "fih"}, **(where(*ours) if (ours := at.get((g["date"], g["opp"]))) else {})} for g in r.get("games") or []]
         out.append({"five": key.endswith("5s"), **{k: r[k] for k in ("updated", "of", "rank", "points", "africa")},
                     "place": next(i for i, a in enumerate(r["africa"], 1) if a["name"] == KENYA), **({"games": games} if games else {})})
     return out
@@ -286,6 +304,54 @@ def team_page(team: str, every: list, today: str, person=lambda khu: "", ranking
             "caps": _people(most_caps(side, mine), person) if senior else [], "legend": LEGENDS.get(team), "prizes": _people(prizes(mine), person),
             "kinds": [{"five": five, "record": record([g for e in evs for g in e["games"]]), "since": min(e["start"][:4] for e in evs if played(e["games"])),
                        "opponents": opponents(evs), "scorers": _people(scorers(evs), person), "records": best[five]} for five, evs in kinds if any(played(e["games"]) for e in evs)]}
+
+
+def past_games() -> dict:
+    """{number at FIH: game} of every past game that has a page there."""
+    return {g["fih"]: g for e in _past()["events"] for g in e["games"] if g.get("fih")}
+
+
+def find_game(every: list, number: int) -> tuple:
+    """The event and the game with this number at FIH, or None."""
+    return next(((e, g) for e in every for g in e["games"] if g.get("fih") == number), None)
+
+
+def named(sheet: dict, e: dict, person=lambda khu: "") -> dict:
+    """A game as tms_games.py has it, with Kenya's players under the names they go by at KHU, and `player`, their page here. A player
+    the admin took off the app is not named."""
+    side, squad = e["team"].split("-")[0], {p["name"]: p["khu"] for p in e.get("squad") or [] if p.get("khu")}
+    kenya = "home" if sheet["home"] == KENYA else "away" if sheet["away"] == KENYA else ""
+
+    def who(name: str) -> dict:
+        name = known_as(name, side)
+        khu = squad.get(name) or _pages().get((side, name))
+        pid = person(khu) if khu else ""
+        return {"name": "" if pid is None else name, **({"player": pid} if pid else {})}
+
+    def line(row: dict) -> dict:
+        if row["team"] != kenya or not row["player"]:
+            return row
+        w = who(row["player"])
+        return {**row, "player": w["name"], **({"id": w["player"]} if "player" in w else {})}
+
+    lineups = {k: {**v, "players": [p for p in ({**p, **who(p["name"])} for p in v["players"]) if p["name"]]} if k == kenya else v for k, v in sheet["lineups"].items()}
+    return {**sheet, "events": [line(x) for x in sheet["events"]], "kicks": [line(x) for x in sheet["kicks"]], "lineups": lineups}
+
+
+def game_page(e: dict, g: dict, sheet: dict, person=lambda khu: "", rankings: dict = None) -> dict:
+    """One game: the tournament, the two teams in the order they were listed, the score or the live one, what it did to Kenya's points
+    and place on the world ranking, and `sheet`: what tms_games.py has of it, or None."""
+    home, away = (g["opp"], KENYA) if g.get("away") else (KENYA, g["opp"])
+    listed = lambda mine, theirs: [theirs, mine] if g.get("away") else [mine, theirs]
+    if sheet:
+        sheet = named(sheet if sheet["home"] == home else tms_pages.turned(sheet), e, person)
+    moved = next((x for r in ranking(e["team"], rankings or {}, [e]) for x in r.get("games", ()) if (x["date"], x["opp"]) == (g["date"], g["opp"])), None)
+    return {"number": g["fih"], "team": e["team"], "name": TEAMS[e["team"]][0], "event": {k: e[k] for k in ("id", "name", "place", "five", "tid") if e.get(k)},
+            "home": home, "away": away, **{k: g[k] for k in ("date", "time", "stage", "aet") if g.get(k)}, "venue": g.get("venue") or (sheet or {}).get("venue") or "",
+            "score": listed(g["for"], g["against"]) if g.get("for") is not None else None, "so": listed(*g["so"]) if g.get("so") else None,
+            "live": {"score": listed(g["live"]["for"], g["live"]["against"]), "status": g["live"]["status"]} if g.get("live") else None,
+            "ranking": {k: moved[k] for k in ("points", "before", "after")} if moved else None,
+            "sheet": {k: sheet[k] for k in ("events", "kicks", "lineups", "officials")} if sheet else None, "source": f"{tms_pages.BASE}/matches/{g['fih']}"}
 
 
 def front(every: list, today: str) -> dict:

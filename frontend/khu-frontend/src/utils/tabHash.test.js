@@ -53,6 +53,9 @@ describe("tabHash", () => {
     expect(buildHash(P("tournaments", { cups: { mode: "kenya", tid: "1814", cat: "women", view: "records" } }))).toBe("#/tournaments/kenya/women/1814");
     expect(parseHash("#/tournaments/kenya/boys/1814")).toEqual(K(null, null));
     expect(parseHash("#/tournaments/kenya/men/<img>").cups.tid).toBe(null);
+    const game = P("tournaments", { cups: { mode: "kenya", tid: "1815", cat: "men", view: null, game: "21793" } });
+    expect(parseHash("#/tournaments/kenya/men/1815/21793")).toEqual(game); expect(buildHash(game)).toBe("#/tournaments/kenya/men/1815/21793");
+    for (const junk of ["x", "123456789", "1<b>", "-1"]) expect(parseHash(`#/tournaments/kenya/men/1815/${junk}`)).toEqual(K("men", "1815"));
   });
   it("remembers an open team / match / player / shop page on top of a tab", () => {
     const t = parseHash("#/fixtures?o=team&u=https%3A%2F%2Fkenyahockeyunion.org%2Fteam%2Fbutali&n=Butali%20Warriors&l=premier_league_men");

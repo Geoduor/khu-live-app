@@ -166,7 +166,7 @@ const CACHE_RULES = [
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|stats|players\/top-scorers|players\/moves)$/, 120],
-  [/^\/api\/kenya(\/[a-z0-9-]{1,20})?$/, 15, LIVE],          // Kenya's national teams, with the score of a game that is on
+  [/^\/api\/kenya(\/[a-z0-9-]{1,20}|\/game\/\d{1,8})?$/, 15, LIVE],   // Kenya's national teams and single games, with the score of one that is on
   [/^\/api\/seo\/(leagues|teams|seasons|news|tournaments|kenya|results|fixtures)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
   [/^\/api\/(roundups\/latest|highlights\/latest|news|on-this-day)$/, 300],
   [/^\/api\/search\/index$/, 600],                          // the list the app searches on the phone

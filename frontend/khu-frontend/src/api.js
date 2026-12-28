@@ -181,6 +181,9 @@ export const peekKenya = () => peek("/api/kenya");
 /** One team: next game, tournaments with games and squads, finishes, opponents, scorers. team: "men", "women-u21", … */
 export const getKenyaTeam = (team) => kept(`/api/kenya/${team}`, undefined, (d) => !d.next?.game?.live);
 export const peekKenyaTeam = (team) => peek(`/api/kenya/${team}`);
+// One game in full, by its number at FIH. Kept on the phone once it is over and everything about it is there.
+export const getKenyaGame = (number) => kept(`/api/kenya/game/${number}`, undefined, (d) => Boolean(d.score && d.sheet));
+export const peekKenyaGame = (number) => peek(`/api/kenya/game/${number}`);
 
 // ── "Who will win?" (backend: fan_votes.py; the votes so far come with the game's page) ──
 /** answer: "home", "draw" or "away". voter: this phone's random number. Returns the votes with this one in them. */

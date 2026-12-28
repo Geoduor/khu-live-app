@@ -93,7 +93,9 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **World ranking** — where Kenya's men, women and juniors stand on FIH's world ranking and in Africa, in eleven-a-side and Hockey5s, and what each game did to their points and place. Read from the files behind FIH's own ranking pages every six hours (`backend/rankings.py`)
 - **The road to the next big tournament** — what Kenya must win to reach the Olympic Games of 2028 and the Junior World Cup of 2027, with dates, and how each step went once it is over. The rules are FIH's and are written down in `backend/kenya_road.py`
 - **Records and prizes** — most caps, the biggest win and defeat, the most goals at one tournament, and the prizes Kenyans won at tournaments, which also show on the player's page
-- **Their tournaments fill themselves in** — from 45 days before an African championship, qualifier or Africa Games in the app, the server looks for it on FIH's match system (tms.fih.ch) and then follows it: fixtures, live scores, results, goal scorers, cards, squads and Kenya's final place (`backend/tms_feed.py`). What a person typed in stays. The admin page (*Tournaments*) shows what it found and takes the competition's number by hand
+- **Every game in full** — tap a game for the scorers (and whether it was a penalty corner or a stroke), cards, the shoot-out one by one, line-ups with who came on and when, the coaches and the umpires. 185 past games have it, from FIH's own page of each game, read once and then kept (`backend/tms_games.py`, `backend/tms_pages.py`); new games as they are played, with the line-ups shortly before the start
+- **New tournaments add themselves** — once a day the server looks through the newest competitions at FIH; one with Kenya in it, a test match too, is added to the Cups tab, men's and women's together (`backend/tms_new.py`). One that an admin deletes does not come back
+- **Their tournaments fill themselves in** — from 45 days before an African championship, qualifier or Africa Games in the app, the server looks for it on FIH's match system (tms.fih.ch) and then follows it: fixtures, live scores, results, goal scorers, cards, line-ups, umpires, squads, Kenya's final place and prizes (`backend/tms_feed.py`). What a person typed in stays. The admin page (*Tournaments*) shows what it found and takes the competition's number by hand
 - **On the home screen** from a month before a tournament until it is over; a player's page lists the tournaments with Kenya; whoever follows Kenya gets alerts about all these games
 
 ### Fan votes
@@ -143,6 +145,9 @@ khu-app/
 │   ├── kenya_road.py            What Kenya must win to reach the next Olympic Games and Junior World Cup
 │   ├── rankings.py              FIH's world rankings
 │   ├── tms_feed.py              Kenya's tournaments, filled in from FIH's match system
+│   ├── tms_games.py             One of Kenya's games in full: scorers, line-ups, umpires
+│   ├── tms_new.py               Kenya's new tournaments and test matches, found at FIH
+│   ├── tms_pages.py             Reads the pages of FIH's match system
 │   ├── fan_votes.py             "Who will win?"
 │   ├── shop.py, mpesa.py        Optional in-app shop and M-Pesa (Daraja) payments
 │   ├── verify_*.py              Offline test scripts (run before deploying)
@@ -259,6 +264,8 @@ python verify_club_records.py      # places of the table, champions, titles, rec
 python verify_follow_search.py     # search, following players and matches, calendar and directions
 python verify_kenya.py             # Kenya's national teams: the records add up, pages, alerts
 python verify_rankings.py          # FIH's world rankings read right and kept up to date, and the road to the next big tournaments
+python verify_tms_games.py         # one game in full: FIH's page read right, only the right game kept, players' names
+python verify_tms_new.py           # Kenya's new tournaments from FIH's list: which ones, plain names, never twice
 python verify_tms_feed.py          # Kenya's tournaments from FIH's match system: read right, manual entries win
 python verify_votes.py             # fan votes: one per phone, closed at the start, what is stored
 python verify_khu_news.py          # KHU's magazine and news: read right, a flood of posts waits, hiding one

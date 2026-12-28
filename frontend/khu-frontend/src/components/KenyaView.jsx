@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getKenya, getKenyaTeam, peekKenya, peekKenyaTeam } from "../api";
 import { dayText } from "../utils/days";
 import { KENYA, liveScore, whenIs } from "../utils/kenya";
@@ -8,6 +8,7 @@ import FanVote from "./FanVote";
 import Flag from "./Flag";
 import { PinIcon, TrophyIcon } from "./Icons";
 import KenyaEvent from "./KenyaEvent";
+import KenyaGame from "./KenyaGame";
 import { Card, dates, finished, played, plural, useFirst, wdl } from "./KenyaParts";
 import KenyaRanking, { RankingCard } from "./KenyaRanking";
 import KenyaRoad from "./KenyaRoad";
@@ -99,12 +100,12 @@ function Tournaments({ data, past, onEvent }) {
 }
 
 /** Scorers, caps, prizes, the biggest wins and defeats, and the record against every country. */
-function Records({ data, onOpenPlayer, onEvent }) {
+function Records({ data, onOpenPlayer, onEvent, onGame }) {
   const [five, setFive] = useState(false);
   const kinds = data.kinds, kind = kinds.find((k) => k.five === five) || kinds[0];
   const open = (r) => (r.player ? () => onOpenPlayer(r.player) : undefined);
   const { win, defeat, goals } = kind?.records || {};
-  const game = (label, g) => g && { key: label, icon: <Flag name={g.opp} />, title: label, sub: `${g.opp}, ${g.event.name}`, value: `${g.for}–${g.against}`, onOpen: () => onEvent(g.event.id) };
+  const game = (label, g) => g && { key: label, icon: <Flag name={g.opp} />, title: label, sub: `${g.opp}, ${g.event.name}`, value: `${g.for}–${g.against}`, onOpen: () => onGame(g) };
   const facts = [game("Biggest win", win), game("Biggest defeat", defeat),
     goals && { key: "goals", icon: <Flag name={KENYA} />, title: "Most goals at one tournament", sub: `${goals.name}, ${goals.event.name}`, value: goals.goals, onOpen: () => onEvent(goals.event.id) }].filter(Boolean);
   const rank = (rows, key, r) => <span className="st-rank">{rows.findIndex((x) => x[key] === r[key]) + 1}</span>;
@@ -135,7 +136,7 @@ function Records({ data, onOpenPlayer, onEvent }) {
 }
 
 /**
- * Kenya's national teams: a part of the Cups tab. place: {cat: team, tid: one of its tournaments, view: a tab or "ranking"}, kept
+ * Kenya's national teams: a part of the Cups tab. place: {cat: team, tid: one of its tournaments, game: one of its games, view: a tab or "ranking"}, kept
  * in the address; without a team it opens on the one that plays next. From FIH's records and the app's own tournaments
  * (backend: kenya.py).
  */
@@ -166,14 +167,20 @@ export default function KenyaView({ place, onPlace, onOpenPlayer, onOpenTourname
     return () => { alive = false; clearInterval(iv); };
   }, [team, live]);
 
+  const from = useRef(null); // where a game was opened from, for its Back button
   const go = (next) => { onPlace({ cat: team, tid: null, view: null, ...next }); window.scrollTo(0, 0); };
   const openEvent = (id) => go({ tid: String(id) });
+  /** g: a game with its event. One without a page at FIH opens the tournament. */
+  const openGame = (g) => { from.current = place.view ? { view: place.view } : null; go({ tid: String(g.event.id), ...(g.fih ? { game: String(g.fih) } : {}) }); };
+  if (place.tid && place.game) {
+    return <div className="section"><KenyaGame key={place.game} number={place.game} onBack={() => { go(from.current || { tid: place.tid }); from.current = null; }} onOpenPlayer={onOpenPlayer} /></div>;
+  }
   const event = place.tid && shown?.events.find((e) => String(e.id) === String(place.tid) && e.games.length);
   if (event) {
-    return <div className="section"><KenyaEvent e={event} team={shown} onBack={() => go({ view: "tournaments" })} onOpenPlayer={onOpenPlayer} onOpenTournament={onOpenTournament} /></div>;
+    return <div className="section"><KenyaEvent e={event} team={shown} onBack={() => go({ view: "tournaments" })} onGame={(number) => { from.current = null; go({ tid: place.tid, game: String(number) }); }} onOpenPlayer={onOpenPlayer} onOpenTournament={onOpenTournament} /></div>;
   }
   if (place.view === "ranking" && shown?.ranking?.length) {
-    return <div className="section"><KenyaRanking key={team} team={shown} onBack={() => go({})} onEvent={openEvent} /></div>;
+    return <div className="section"><KenyaRanking key={team} team={shown} onBack={() => go({})} onGame={openGame} /></div>;
   }
 
   const side = team?.split("-")[0], age = (team || "").slice((side || "").length);
@@ -207,7 +214,7 @@ export default function KenyaView({ place, onPlace, onOpenPlayer, onOpenTourname
               </>
             )}
             {tab === "tournaments" && <Tournaments data={shown} past={past} onEvent={openEvent} />}
-            {tab === "records" && <Records data={shown} onOpenPlayer={onOpenPlayer} onEvent={openEvent} />}
+            {tab === "records" && <Records data={shown} onOpenPlayer={onOpenPlayer} onEvent={openEvent} onGame={openGame} />}
           </div>
           <p className="tn-key ke-source">
             Games, squads and places come from <a href="https://tms.fih.ch" target="_blank" rel="noopener noreferrer">FIH, the world hockey federation</a>. It has the Olympic Games and World

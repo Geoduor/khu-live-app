@@ -47,7 +47,7 @@ function Africa({ r }) {
 }
 
 /** What each game did to Kenya's points and place. */
-function Games({ games, onEvent }) {
+function Games({ games, onGame }) {
   const [shown, more] = useFirst(games);
   return (
     <section className="mr-lg st-card" aria-label="What each game did">
@@ -61,7 +61,7 @@ function Games({ games, onEvent }) {
               <span className="st-value"><b className={g.points < 0 ? "st-lost" : ""}>{change(g.points)}</b><small>{moved(g)}</small></span>
             </>
           );
-          return <li key={`${g.date}|${g.opp}`}>{g.event ? <button type="button" className="st-row" onClick={() => onEvent(g.event.id)}>{inner}</button> : <div className="st-row">{inner}</div>}</li>;
+          return <li key={`${g.date}|${g.opp}`}>{g.event ? <button type="button" className="st-row" onClick={() => onGame(g)}>{inner}</button> : <div className="st-row">{inner}</div>}</li>;
         })}
       </ul>
       {more}
@@ -71,7 +71,7 @@ function Games({ games, onEvent }) {
 }
 
 /** FIH's world ranking of one of Kenya's teams (backend: rankings.py). */
-export default function KenyaRanking({ team, onBack, onEvent }) {
+export default function KenyaRanking({ team, onBack, onGame }) {
   const [five, setFive] = useState(false);
   const list = team.ranking || [], r = list.find((x) => x.five === five) || list[0];
   return (
@@ -95,7 +95,7 @@ export default function KenyaRanking({ team, onBack, onEvent }) {
           )}
           <div className="kr-gap" />
           <Africa r={r} />
-          {r.games?.length > 0 && <Games key={String(r.five)} games={r.games} onEvent={onEvent} />}
+          {r.games?.length > 0 && <Games key={String(r.five)} games={r.games} onGame={onGame} />}
           <p className="tn-key ke-source">From <a href="https://www.fih.hockey/outdoor-hockey-rankings" target="_blank" rel="noopener noreferrer">FIH, the world hockey federation</a>, on {dayText(r.updated, { day: "numeric", month: "long", year: "numeric" })}.</p>
         </>
       )}

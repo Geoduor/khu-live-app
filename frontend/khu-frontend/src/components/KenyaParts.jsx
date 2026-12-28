@@ -44,8 +44,8 @@ export function Card({ title, rows, note }) {
   );
 }
 
-/** One game with Kenya in it, the first team on top. */
-export function GameRow({ g }) {
+/** One game with Kenya in it, the first team on top. onOpen: opens everything known about it. */
+export function GameRow({ g, onOpen }) {
   const now = g.live, done = played(g), so = done && g.so;
   const [mine, theirs] = now ? [now.for, now.against] : [g.for, g.against];
   const lead = done ? Math.sign(mine - theirs || (so ? so[0] - so[1] : 0)) : 0;
@@ -53,8 +53,13 @@ export function GameRow({ g }) {
   const kenya = line(KENYA, mine, lead), other = line(g.opp, theirs, -lead);
   const kind = now ? "live" : done ? "ft" : "time";
   const note = g.forfeit ? "Walkover: this game was not played" : so ? `${lead > 0 ? KENYA : g.opp} won ${Math.max(...so)}–${Math.min(...so)} on a shoot-out` : g.aet ? "After extra time" : "";
+  const spoken = `${KENYA}${mine != null ? ` ${mine}, ${g.opp} ${theirs}` : ` against ${g.opp}`}${now ? ", live now" : ""}${note ? `, ${note}` : ""}, ${dayText(g.date)}. Open game`;
+  const tap = onOpen && {
+    role: "button", tabIndex: 0, "aria-label": spoken, onClick: onOpen,
+    onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } },
+  };
   return (
-    <div className={`mr-row mr-${kind}`}>
+    <div className={`mr-row mr-${kind}${tap ? " mr-tap" : ""}`} {...tap}>
       <div className={`mr-st mr-st-${kind} ke-day`}>{now ? <><span className="mr-dot" aria-hidden="true" />LIVE</> : <>{dayText(g.date)}{!done && g.time && <small>{g.time}</small>}</>}</div>
       <div className="mr-teams">
         {g.away ? <>{other}{kenya}</> : <>{kenya}{other}</>}

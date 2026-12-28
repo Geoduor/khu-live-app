@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({}));
-vi.mock("../api", () => ({ getKenya: () => api.front(), peekKenya: () => null, getKenyaTeam: (t) => api.team(t), peekKenyaTeam: () => null, apiLink: (p) => p }));
+vi.mock("../api", () => ({ getKenya: () => api.front(), peekKenya: () => null, getKenyaTeam: (t) => api.team(t), peekKenyaTeam: () => null, getKenyaGame: (n) => api.game(n), peekKenyaGame: () => null, apiLink: (p) => p }));
 import { FollowContext } from "../utils/navContext";
 import { soon, together, whenIs } from "../utils/kenya";
 import HomeKenya from "./HomeKenya";
@@ -13,7 +13,7 @@ const CUP = { id: "jac.men", team: "men-u21", name: "Junior Africa Cup 2027", pl
 const GAME = { date: "2027-01-22", time: "14:00", stage: "Pool A", opp: "Egypt", id: "tms-1" };
 const AFCON = { id: 1815, team: "men", name: "Africa Cup of Nations 2025", place: "Ismailia, Egypt", start: "2025-10-11", end: "2025-10-18", pos: 4, of: 6, coach: "Michael Malungu",
   played: 2, won: 1, drawn: 1, lost: 0, for: 4, against: 3,
-  games: [{ date: "2025-10-11", stage: "Pool", opp: "Egypt", for: 2, against: 2, away: true, so: [1, 3] }, { date: "2025-10-12", stage: "Pool", opp: "Zambia", for: 5, against: 0, forfeit: true }, { date: "2025-10-18", stage: "3rd place", opp: "Nigeria", for: 2, against: 1 }],
+  games: [{ date: "2025-10-11", stage: "Pool", opp: "Egypt", for: 2, against: 2, away: true, so: [1, 3], fih: 21780 }, { date: "2025-10-12", stage: "Pool", opp: "Zambia", for: 5, against: 0, forfeit: true }, { date: "2025-10-18", stage: "3rd place", opp: "Nigeria", for: 2, against: 1 }],
   squad: [{ no: 1, name: "Joshua Omondi", games: 3, goals: 0, caps: 12, gk: true, player: "p1" }, { no: 3, name: "Kennedy Munialo", games: 6, goals: 2, captain: true }] };
 const page = (team, o = {}) => ({ team, name: `Kenya ${team}`, short: team, next: null, events: [AFCON], finishes: [{ name: "Africa Cup of Nations", places: [[1996, 2], [1983, 2]], best: 2, years: [1983, 1996] }],
   kinds: [{ five: false, record: { played: 113, won: 34, drawn: 12, lost: 67 }, since: "1956", opponents: [{ opp: "Ghana", played: 11, won: 3, drawn: 1, lost: 7, for: 20, against: 27 }],
@@ -21,7 +21,7 @@ const page = (team, o = {}) => ({ team, name: `Kenya ${team}`, short: team, next
     scorers: [{ name: "Constant Wakhura", goals: 16, games: 39, player: "p9" }, { name: "Festus Onyango", goals: 9, games: 26 }, { name: "Willis Okeyo", goals: 9, games: 30 }] },
   { five: true, record: { played: 6, won: 3, drawn: 0, lost: 3 }, since: "2022", opponents: [], scorers: [] }], ...o });
 const RANKING = [{ five: false, updated: "2026-12-28", of: 104, rank: 48, points: 1445.77, place: 5, africa: [{ rank: 14, name: "South Africa", points: 2531.46 }, { rank: 48, name: "Kenya", points: 1445.77 }],
-  games: [{ date: "2025-10-18", opp: "Nigeria", for: 1, against: 3, points: -50.82, before: 50, after: 64, event: { id: 1815, name: "Africa Cup of Nations 2025" } }, { date: "2025-10-17", opp: "Zambia", for: 2, against: 2, so: [3, 2], points: 48.92, before: 64, after: 50 },
+  games: [{ date: "2025-10-18", opp: "Nigeria", for: 1, against: 3, points: -50.82, before: 50, after: 64, fih: 21793, event: { id: 1815, name: "Africa Cup of Nations 2025" } }, { date: "2025-10-17", opp: "Zambia", for: 2, against: 2, so: [3, 2], points: 48.92, before: 64, after: 50 },
     { date: "2025-10-12", opp: "South Africa", for: 1, against: 3, points: 0, before: 71, after: 71 }] },
 { five: true, updated: "2026-12-28", of: 46, rank: 7, points: 1200, place: 2, africa: [{ rank: 5, name: "Egypt", points: 1350 }, { rank: 7, name: "Kenya", points: 1200 }] }];
 const ROAD = { title: "Road to Los Angeles 2028", goal: "Olympic Games", source: "https://www.fih.hockey/news/x", reached: false, steps: [
@@ -139,7 +139,7 @@ describe("Kenya's teams", () => {
     const games = within(screen.getByRole("region", { name: "What each game did" })).getAllByRole("listitem").map((x) => x.textContent);
     expect(games).toEqual(["Nigeria 1–318 Oct 2025, Africa Cup of Nations 2025−51down to 64th", "Zambia 2–2 (3–2 on a shoot-out)17 Oct 2025+49up to 50th", "South Africa 1–312 Oct 20250still 71st"]);
     fireEvent.click(screen.getByRole("button", { name: /Nigeria/ }));
-    expect(go.onPlace).toHaveBeenLastCalledWith({ cat: "men", tid: "1815", view: null });
+    expect(go.onPlace).toHaveBeenLastCalledWith({ cat: "men", tid: "1815", game: "21793", view: null });
     fireEvent.click(screen.getByRole("button", { name: "Hockey5s" }));
     expect(screen.getByRole("region", { name: "Africa" })).toHaveTextContent("1Egypt5th1,350" + "2Kenya7th1,200");
     expect(screen.queryByRole("region", { name: "What each game did" })).toBeNull();
@@ -156,6 +156,24 @@ describe("Kenya's teams", () => {
     expect(screen.queryByRole("button", { name: /Kennedy Munialo/ })).toBeNull(); // KHU has no page of his
     fireEvent.click(screen.getByRole("button", { name: "← Back" }));
     expect(go.onPlace).toHaveBeenCalledWith({ cat: "men", tid: null, view: "tournaments" });
+  });
+  it("a game with a page at FIH opens in full; Back leads to where it was opened", async () => {
+    api.team = (t) => Promise.resolve(page(t, { ranking: RANKING }));
+    api.game = () => Promise.resolve({ number: 21780, name: "Kenya men", event: { id: 1815, name: "Africa Cup of Nations 2025" }, home: "Egypt", away: "Kenya", date: "2025-10-11", score: [2, 2], so: [3, 1], sheet: null, source: "https://tms.fih.ch/matches/21780" });
+    const view = render(<KenyaView place={{ cat: "men", tid: "1815" }} {...go} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kenya 2, Egypt 2, Egypt won 3–1 on a shoot-out, 11 Oct. Open game" }));
+    expect(go.onPlace).toHaveBeenLastCalledWith({ cat: "men", tid: "1815", game: "21780", view: null });
+    expect(screen.queryByRole("button", { name: /Zambia.*Open game/ })).toBeNull(); // a walkover has no page
+    const at = (place) => view.rerender(<KenyaView place={place} {...go} />);
+    at({ cat: "men", tid: "1815", game: "21780" });
+    expect(await screen.findByLabelText("2 to 2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    expect(go.onPlace).toHaveBeenLastCalledWith({ cat: "men", tid: "1815", view: null });
+    at({ cat: "men", view: "ranking" });
+    fireEvent.click(await screen.findByRole("button", { name: /Nigeria/ }));
+    at({ cat: "men", tid: "1815", game: "21793" });
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    expect(go.onPlace).toHaveBeenLastCalledWith({ cat: "men", tid: null, view: "ranking" });
   });
   it("says so when it cannot be loaded", async () => {
     api.front = api.team = () => Promise.reject(new Error("offline"));
