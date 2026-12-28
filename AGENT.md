@@ -136,6 +136,14 @@ Goals and cards come from KHU's match pages (`match_sheets.py`, a job every
 every result, hand-made ones first. A missing sheet means "KHU has not
 said", never "nobody scored": the app must say how much it covers.
 
+Never take a game's season from its date, and never write a year into the
+code: leagues go on to KHU's next season one by one (`league_seasons.py`),
+and a season can end in the next year. Use `_year_of`, `_season_of` and
+`_is_over` in `main.py` (ARCHITECTURE.md 3b).
+
+KHU's news (`khu_news.py`) is KHU's text: show the title, the first lines
+and a link, never the whole article, and only as plain text.
+
 ## Persistence: Postgres, with seed files as a fallback
 
 In production, data lives in Supabase Postgres (`DATABASE_URL`), which

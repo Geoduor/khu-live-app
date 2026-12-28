@@ -31,7 +31,6 @@ export default function Transfers({ season = "", leagueShort, leagueName, onOpen
     return failed ? <ErrorState title="Could not load the transfers" message="Check your internet connection and try again." compact /> : <LoadingState message="Loading transfers..." />;
   }
   const clubs = byClub(data.moves.filter((m) => m.league_short === leagueShort));
-  const year = Number(data.season);
   return (
     <>
       {!clubs.length && <EmptyState title="No transfers found" message={`KHU's player lists show nobody new from another club in the ${leagueName} ${season ? `in ${season}` : "this season"}.`} />}
@@ -41,7 +40,7 @@ export default function Transfers({ season = "", leagueShort, leagueName, onOpen
           {c.players.map((m) => (
             <button key={m.player_id} type="button" className="tr-move" onClick={() => onOpenPlayer(m.player_id)}>
               <b>{m.player_name}</b>
-              <span><TeamLogo src={m.from_badge} name={m.from} className="mr-logo" />from {m.from}{Number(m.from_season) < year - 1 ? `, last listed in ${m.from_season}` : ""}</span>
+              <span><TeamLogo src={m.from_badge} name={m.from} className="mr-logo" />from {m.from}{m.season - m.from_season > 1 ? `, last listed in ${m.from_season}` : ""}</span>
             </button>
           ))}
         </section>

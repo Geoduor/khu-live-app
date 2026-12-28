@@ -82,7 +82,7 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
           ) : standings?.standings?.length > 0 ? (
             <>
               <div className="lt-bar">
-                <span className="lt-sub">{standings.league} · {standings.total_teams} teams</span>
+                <span className="lt-sub">{standings.season ? `${standings.season} season` : standings.league} · {standings.total_teams} teams</span>
                 <ColumnPicker value={cols} onChange={setCols} options={["short", "full", "form"]} />
               </div>
               <div className="lt-card">

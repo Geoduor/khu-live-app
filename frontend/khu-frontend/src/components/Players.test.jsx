@@ -10,7 +10,7 @@ import Transfers from "./Transfers";
 import TeamProfile from "./TeamProfile";
 import PlayerProfile from "./PlayerProfile";
 
-const move = (o) => ({ player_id: "p1", player_name: "JohnMark Odera", league_short: "PLM", from: "Strathmore University", from_season: "2025", from_badge: "", to: "Butali Warriors", to_badge: "", ...o });
+const move = (o) => ({ player_id: "p1", player_name: "JohnMark Odera", league_short: "PLM", season: "2026", from: "Strathmore University", from_season: "2025", from_badge: "", to: "Butali Warriors", to_badge: "", ...o });
 const player = (o) => ({ player_id: "a1", player_name: "Festus Onyango", jersey: 1, position: "Goalkeeper", captain: true, has_photo: false, goals: 0, season: "2026", ...o });
 
 describe("Transfers", () => {

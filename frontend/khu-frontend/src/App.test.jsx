@@ -28,6 +28,8 @@ vi.mock('./api', () => {
     getSeasons: ok({ seasons: [] }),
     getSeason: ok({}),
     getLatestRoundup: ok({}),
+    getKhuNews: ok({ items: [] }),
+    peekKhuNews: () => null,
     getAllStandings: ok({ standings: {} }),
     getPlayer: ok({}),
     playerPhotoUrl: (id) => id,

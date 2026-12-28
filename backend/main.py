@@ -35,6 +35,7 @@ import threading
 import cloudscraper
 
 from scraper import (
+    scrape_league_calendar,
     scrape_standings,
     scrape_match_detail,
     scrape_league_results_via_teams,
@@ -59,6 +60,7 @@ import tournament_ingest as ti
 import fih_feed
 import sheet_feed
 import yt_highlights
+import league_seasons as _lseasons
 import match_centre
 import push
 import matchday_push
@@ -68,6 +70,25 @@ import matchday_push
 # endpoints) need to go from a short code back to the full league
 # name/key, and LEAGUES itself is keyed the other way around.
 LEAGUES_BY_SHORT = {league["short"]: {**league, "key": key} for key, league in LEAGUES.items()}
+
+
+def _year_of(league_short: str) -> str:
+    """The year of the season a league shows. Leagues go on to the next one separately (league_seasons.py)."""
+    return (LEAGUES_BY_SHORT.get((league_short or "").upper()) or {}).get("year") or _seo.current_year(LEAGUES)
+
+
+def _started(rows: list) -> bool:
+    """Has anybody played in this table? A new season begins with a table of zeros, in which nobody leads."""
+    return any(str(r.get(k) or "0") != "0" for r in rows for k in ("played", "points"))
+
+
+def _season_of(m: dict) -> str:
+    """The season a game is filed under: the one its league shows, or for a game from before that one began, the one
+    before. A season can end in the next year, so it is not always the year of the game; it is never a later one."""
+    lg, day = LEAGUES_BY_SHORT.get((m.get("league_short") or "").upper()) or {}, match_calendar_date_key(m.get("date", ""))
+    if not lg or not day:
+        return lg.get("year") or day[:4]
+    return min(lg["before"] if day < (lg.get("since") or "") else lg["year"], day[:4])
 
 # Cloudflare-resistant scraper session for fetching from kenyahockeyunion.org
 _KHU_SCRAPER = cloudscraper.create_scraper(
@@ -1629,12 +1650,13 @@ def recompute_league_standings(league_key: str) -> dict:
     return summary
 
 
-def refresh_standings_for(league_key: str):
+def refresh_standings_for(league_key: str, data: dict = None):
     """Scrape one league; save to DB regardless of success; only update
     in-memory cache on success so a failed scrape doesn't clobber the
-    last-known-good data users are already seeing."""
+    last-known-good data users are already seeing. data: the table, if it was
+    read already."""
     try:
-        data = scrape_standings(league_key)
+        data = data or scrape_standings(league_key)
         success = not bool(data.get("error"))
         db.save_standings(league_key, data, success=success)
         if success:
@@ -2350,6 +2372,7 @@ def load_from_cache_on_boot():
     Load whatever we have in SQLite immediately on startup,
     so the API can respond instantly even before the first live scrape finishes.
     """
+    _lseasons.restore(db, LEAGUES_BY_SHORT)  # first: everything below depends on the season each league shows
     logger.info(f"Loading cached data from {dbconn.backend_name()} (instant boot)...")
     cached_standings = db.load_all_standings()
     for key, data in cached_standings.items():
@@ -2679,6 +2702,12 @@ def _match_key(m: dict) -> str:
     ])
 
 
+def _archive_item(m: dict) -> tuple:
+    """(key, game) for database.archive_matches, which files a game under the year of its date unless "season" says otherwise."""
+    key, season = _match_key(m), _season_of(m)
+    return key, m if season == key.rsplit("|", 1)[1][:4] else {**m, "season": season}
+
+
 def archive_current_matches():
     """Copy everything the cache currently shows into the permanent archive.
     Never raises (a failed archive write must not break a refresh)."""
@@ -2688,10 +2717,10 @@ def archive_current_matches():
         for bucket in ("fixtures", "results", "live"):
             for m in fr.get(bucket, []) or []:
                 if m.get("home_team") and m.get("away_team") and m.get("date"):
-                    items.append((_match_key(m), m))
+                    items.append(_archive_item(m))
         for m in db.load_pdf_fixtures():
             if m.get("home_team") and m.get("away_team") and m.get("date"):
-                items.append((_match_key(m), m))
+                items.append(_archive_item(m))
         n = db.archive_matches(items)
         if n:
             logger.info(f"Match archive: {n} new/updated record(s)")
@@ -2881,7 +2910,8 @@ def get_nlm_playoff_bracket():
     SEEDING (which real teams occupy each slot) is derived live from
     each zone's actual scraped standings — position #1 and #2 — since
     that data already exists and updates automatically as the regular
-    season progresses.
+    season progresses. The dates and grounds are those of 2026, so the
+    bracket is gone once a zone shows a later season.
 
     What this endpoint does NOT yet have: real playoff MATCH results
     (scores). KHU's site doesn't expose a confirmed scraped source for
@@ -2889,6 +2919,9 @@ def get_nlm_playoff_bracket():
     shows "TBD"/no score until we locate and build a scraper for that
     specific data once the playoffs actually begin.
     """
+    if any(lg["year"] != "2026" for key, lg in LEAGUES.items() if key.startswith("national_league_men")):
+        raise HTTPException(status_code=404, detail="KHU has not published the playoffs of this season yet.")
+
     def top_two(zone_key):
         zone_data = cache["standings"].get(zone_key, {})
         standings = zone_data.get("standings", [])
@@ -3375,6 +3408,15 @@ def add_manual_result(
         "cards": [{"team": c.team, "player_name": c.player_name.strip(), "card_type": c.card_type, "minute": c.minute} for c in payload.cards],
     }
 
+    season = _season_of(result)
+    if season != _year_of(league["short"]):  # the league has gone on to its next season: this one goes with the old games
+        match_key = db.save_manual_result({**result, "season_over": season})
+        db.archive_matches([_archive_item(result)])
+        _th_refresh_job()
+        _season_index["at"] = 0
+        return {"message": f"Saved with the games of the {season} season, which is over.", "match_key": match_key, "result": result,
+                "table_updated": False, "table_note": f"The final table of {season} does not change."}
+
     match_key = db.save_manual_result(result)
 
     # Apply immediately to the live cache, same as the PDF upload endpoint does.
@@ -3440,9 +3482,10 @@ def add_manual_result(
 
 @app.get("/api/admin/results/list")
 def list_manual_results(x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
-    """List every manually-entered result currently stored — for review, or to find a match_key to delete. Callable by you or any active agent."""
+    """List every manually-entered result currently stored — for review, or to find a match_key to delete. Those of a
+    season that is over say which one in `season_over`. Callable by you or any active agent."""
     _authorize_writer(x_admin_token, x_agent_token)
-    results = db.load_manual_results()
+    results = db.load_manual_results(over=True)
     for r in results:
         mk = r.get("match_key")
         if mk in _manual_conflicts:
@@ -3498,7 +3541,7 @@ def delete_manual_result(match_key: str, x_admin_token: str = Header(default="")
     _authorize_writer(x_admin_token, x_agent_token)
     # Look up the record BEFORE deleting — we need its league to recompute
     # the table it was affecting.
-    record = next((r for r in db.load_manual_results() if r.get("match_key") == match_key), None)
+    record = next((r for r in db.load_manual_results(over=True) if r.get("match_key") == match_key), None)
     deleted = db.delete_manual_result(match_key)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"No manual result found with match_key '{match_key}'.")
@@ -3524,7 +3567,7 @@ def export_manual_results_seed(x_admin_token: str = Header(default="")):
     """
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    results = db.load_manual_results()
+    results = db.load_manual_results(over=True)
     return {"results": results, "exported_at": datetime.now().isoformat(), "count": len(results)}
 
 
@@ -3644,7 +3687,7 @@ def export_team_stats_seed(x_admin_token: str = Header(default="")):
     """Export team-stat corrections for permanent seed-file persistence. Admin-only."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    stats = db.load_team_stats()
+    stats = db.load_team_stats(over=True)
     return {"stats": stats, "exported_at": datetime.now().isoformat(), "count": len(stats)}
 
 
@@ -3846,7 +3889,7 @@ def export_player_stats_seed(x_admin_token: str = Header(default="")):
     """Export player stats for permanent seed-file persistence. Admin-only."""
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
-    stats = db.load_player_stats()
+    stats = db.load_player_stats(over=True)
     return {"players": stats, "exported_at": datetime.now().isoformat(), "count": len(stats)}
 
 
@@ -3954,8 +3997,9 @@ def _squads(team_name: str, league_short: str = "") -> tuple:
     """(this season's players, players of earlier seasons) of a club. This season's are those on KHU's list, anyone
     added by hand and anyone with a goal recorded. Each says the `season` KHU last listed them for the club, and, when
     KHU's lists show it, the club they came `from` this season or the club they are `now_at`."""
-    season, by_hand, recs = _seo.current_year(LEAGUES), _pp.added_by_hand(), _player_records()
+    by_hand, recs = _pp.added_by_hand(), _player_records()
     pairs, others = _club_players(team_name, league_short, recs)
+    season = _year_of(league_short or (pairs[0][0]["short"] if pairs else ""))
     has_list = any(seen["season"] == season for seen, _ in pairs)
     now, before = [], []
     for seen, mine in pairs + [(None, [r]) for r in others]:
@@ -3987,7 +4031,7 @@ def _find_player(pid: str) -> tuple:
         return rec, None
     last = person["rows"][-1]
     club, short = last["club"], last["short"]
-    if rec and last["season"] != _seo.current_year(LEAGUES) and pid in _pp.added_by_hand():
+    if rec and last["season"] != _year_of(last["short"]) and pid in _pp.added_by_hand():
         club, short = rec["team_name"], rec["league_short"]
     for seen, mine in _club_players(club, short, recs)[0]:
         if seen["person"]["ids"] & person["ids"]:
@@ -4025,11 +4069,11 @@ def player_moves(season: str = ""):
     """Players KHU lists for a new club in one season (this one by default). Worked out from KHU's player lists; not an official transfer list."""
     if season and not re.fullmatch(r"\d{4}", season):
         raise HTTPException(status_code=422, detail="Season must be a year, e.g. 2026.")
-    season = season or _seo.current_year(LEAGUES)
-    return {"season": season, "moves": [
-        {"player_id": _pp.player_id(m["short"], m["to"], m["name"]), "player_name": m["name"], "league_short": m["short"],
+    moves = [m for m in _plists.moves(db, season) if season or m["season"] == _year_of(m["short"])]
+    return {"season": season or _seo.current_year(LEAGUES), "moves": [
+        {"player_id": _pp.player_id(m["short"], m["to"], m["name"]), "player_name": m["name"], "league_short": m["short"], "season": m["season"],
          "from": m["from"], "from_season": m["from_season"], "from_badge": _badge_of(m["from"], m["from_short"]),
-         "to": m["to"], "to_badge": _badge_of(m["to"], m["short"])} for m in _plists.moves(db, season)]}
+         "to": m["to"], "to_badge": _badge_of(m["to"], m["short"])} for m in moves]}
 
 
 @app.get("/api/players/{player_id}")
@@ -4044,7 +4088,7 @@ def get_player_profile(player_id: str, request: Request):
     league = LEAGUES_BY_SHORT.get(rec["league_short"], {})
     clubs = [{"season": r["season"], "team": r["club"], "team_logo_url": _badge_of(r["club"], r["short"])}
              for r in reversed(seen["person"]["rows"] if seen else [])]
-    events, this = _player_events(rec, seen), _seo.current_year(LEAGUES)
+    events, this = _player_events(rec, seen), _year_of(rec["league_short"])
     totals = collections.Counter((e["season"], "goals" if e["what"] == "goal" else f"{e['what']}_cards") for e in events)
     count = lambda season: {k: totals[(season, k)] for k in ("goals", "green_cards", "yellow_cards", "red_cards")}
     if not rec["has_stat_line"]:
@@ -4078,8 +4122,8 @@ def admin_list_players(league: str = "", team: str = "", x_admin_token: str = He
     _authorize_writer(x_admin_token, x_agent_token)
     if not team:
         return {"players": []}
-    season = _seo.current_year(LEAGUES)
     pairs, recs = _club_players(team[:120], league[:10], _player_records())
+    season = _year_of(league[:10] or (pairs[0][0]["short"] if pairs else ""))
     for seen, mine in pairs:
         recs += mine or [{**_record_of(seen, mine), "last_listed": "" if seen["season"] == season else seen["season"]}]
     recs.sort(key=lambda r: (r.get("last_listed", "") != "", r["player_name"].lower()))
@@ -5176,16 +5220,20 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
                   date_to: str = "", limit: int = 50, offset: int = 0, kind: str = ""):
     """Permanent record, newest first. kind=results -> only played matches (with a score);
     kind=fixtures -> only matches that were never played and whose date has passed;
-    empty -> everything."""
+    empty -> everything. season: a year, or "now" for the one each league shows."""
     if kind not in ("", "results", "fixtures"):
         raise HTTPException(status_code=422, detail="kind must be results or fixtures.")
     _rate_limit(request, "history", 60, 60)
-    if season and not re.fullmatch(r"\d{4}", season):
+    if season and not re.fullmatch(r"\d{4}|now", season):
         raise HTTPException(status_code=422, detail="Season must be a year, e.g. 2026.")
     today = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
-    r = db.query_match_archive(league[:10], team[:60], date_from[:10], date_to[:10], season,
+    r = db.query_match_archive(league[:10], team[:60], date_from[:10], date_to[:10],
+                               {lg["short"]: lg["year"] for lg in LEAGUES.values()} if season == "now" else season,
                                max(1, min(limit, 100)), max(0, min(offset, 100000)), kind, today)
     r["matches"] = [_with_sheet(m) if m.get("home_score") is not None else m for m in r["matches"]]
+    for m in r["matches"]:
+        for side in ("home", "away"):
+            m[f"{side}_logo_url"] = m.get(f"{side}_logo_url") or _badge_of(m.get(f"{side}_team", ""), m.get("league_short", ""))
     sts = _statuses()
     for m in r["matches"]:
         if m["match_key"] in sts:
@@ -5218,7 +5266,7 @@ def _th_live_rows() -> list:
     out = []
     for m in (cache.get("fixtures_results") or {}).get("results", []) or []:
         k = _match_key(m)
-        r = _th._row(k, k.rsplit("|", 1)[1][:4], m.get("league_short", ""), k.rsplit("|", 1)[1], m)
+        r = _th._row(k, _season_of(m), m.get("league_short", ""), k.rsplit("|", 1)[1], m)
         if r:
             out.append(r)
     return out
@@ -5242,11 +5290,34 @@ def _player_lists_job():
     """Read this season's player lists from KHU again, once a day (player_lists.py)."""
     import scraper as _sc
     try:
-        done = _plists.refresh(db, LEAGUES.values(), _seo.current_year(LEAGUES), _sc.fetch_page, polite_delay)
+        photos = []
+        done = _plists.refresh(db, LEAGUES.values(), _sc.fetch_page, polite_delay, photos)
         _season_index["at"] = 0
-        logger.info(f"Player lists: {done}")
+        logger.info(f"Player lists: {done}; new photos: {_new_photos(photos)} of {len(photos)}")
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Player lists could not be read: {type(e).__name__}: {e}")
+
+
+def _new_photos(photos: list) -> int:
+    """Save KHU's photo of every player who has none here (player_lists.refresh: photos). The list shows a small copy;
+    the whole picture is tried first. What cannot be read is tried again the next night."""
+    seen, saved = _plists.photos_seen(db), 0
+    for short, club, name, jersey, url in photos:
+        if url in seen:
+            continue
+        rec, _ = _find_player(_pp.player_id(short, club, name))
+        if rec and not rec["has_photo"]:
+            try:
+                polite_delay()
+                raw = _fetch_khu_photo(re.sub(r"-\d+x\d+(\.\w+)$", r"\1", url)) or _fetch_khu_photo(url)
+            except Exception as e:  # noqa: BLE001 - one photo must not stop the others
+                logger.warning(f"Photo of {name}: {type(e).__name__}")
+                continue
+            if not raw:
+                continue
+            saved += _pp.add_from_source(short, club, name, jersey, raw) != "unchanged"
+        _plists.photo_seen(db, url)
+    return saved
 
 
 def _match_sheets_job():
@@ -5266,6 +5337,150 @@ def _match_sheets_job():
         logger.warning(f"Match sheets could not be read: {type(e).__name__}: {e}")
 
 
+# ── The next season (league_seasons.py) ──────────────────────────────────────
+_TABLE_KEYS = ("position", "team", "team_url", "team_logo_url", "played", "won", "drawn", "lost", "goals_for", "goals_against", "goal_diff", "points")
+
+
+def _games_left(short: str) -> int:
+    """How many games with a date a league still has to play in the season it shows."""
+    today, fr = datetime.now(_seo.EAT).strftime("%Y-%m-%d"), cache.get("fixtures_results") or {}
+    return sum(1 for bucket in ("fixtures", "live") for m in fr.get(bucket) or []
+               if (m.get("league_short") or "").upper() == short and match_calendar_date_key(m.get("date", "")) >= today)
+
+
+def _change_season(key: str, season: dict) -> bool:
+    """Make a league show another season, inside _refresh_lock. Its games leave the live lists (the archive has them;
+    the next refresh brings the other season's), and what was entered by hand goes or comes back with its season.
+    Nothing changes, and the answer is False, when KHU's page has no table to show."""
+    league = LEAGUES[key]
+    table = scrape_standings(key, season)
+    if table.get("error") or not table.get("standings"):
+        return False
+    archive_current_matches()
+    db.set_aside(league["short"], league["year"])
+    db.set_aside(league["short"], season["year"], back=True)
+    _lseasons.show(key, season, LEAGUES_BY_SHORT[league["short"]])
+    fr = dict(cache.get("fixtures_results") or {})
+    for bucket in ("fixtures", "results", "live"):
+        fr[bucket] = [m for m in fr.get(bucket) or [] if (m.get("league_short") or "").upper() != league["short"]]
+        fr[f"total_{bucket}"] = len(fr[bucket])
+    cache["fixtures_results"] = fr
+    db.save_fixtures_results(fr, keep_timestamp=True)
+    refresh_standings_for(key, table)
+    _season_index["at"] = 0
+    return True
+
+
+def _start_season(key: str, season: dict) -> str:
+    """Go on to KHU's next season of a league (season: league_seasons.look). The table of the old one is saved with the
+    past seasons. Returns "", or why it cannot be done yet."""
+    league, today = LEAGUES[key], datetime.now(_seo.EAT).date().isoformat()
+    with _refresh_lock:
+        old, left = _lseasons.of(league), _games_left(league["short"])
+        rows = [{k: r.get(k, "") for k in _TABLE_KEYS} for r in (cache["standings"].get(key) or {}).get("standings") or [] if not r.get("is_placeholder")]
+        if not _change_season(key, {**season, "since": season.get("first") or today, "before": old["year"]}):
+            return "KHU has no table for it yet"
+        if _started(rows):
+            db.add_imported_league(old["year"], f"{old['year']} season", {
+                "league": league["name"], "short": league["short"], "gender": league["gender"], "tier": league.get("tier", 1), "zone": league.get("zone"),
+                "sid": int(old["sid"]), "standings": rows, "table_from": "khu", "final": not left, "source": "khu-live",
+                "imported_at": datetime.now().isoformat(), **({"as_of": today} if left else {})}, "khu-live")
+        _lseasons.save(db, key, {"now": {**_lseasons.of(league), "name": season.get("name", "")}, "old": old, "found": None, "skip": []})
+    logger.info(f"{league['short']} goes on to the {league['year']} season (KHU season {league['sid']})")
+    return ""
+
+
+def _season_back(key: str) -> str:
+    """The admin takes a league back to the season before; the newer one does not start by itself again. Returns "", or
+    why it cannot be done."""
+    state, gone = _lseasons.load(db)[key], int(LEAGUES[key]["sid"])
+    if not state["now"] or not state["old"]:
+        return "there is no season before this one to go back to"
+    with _refresh_lock:
+        if not _change_season(key, state["old"]):
+            return "KHU's page of the season before does not answer; try again in a minute"
+        base = int(state["old"]["sid"]) <= int(_lseasons.BASE[key]["sid"])
+        _lseasons.save(db, key, {"now": None if base else state["old"], "old": None, "found": None, "skip": [*state["skip"], gone]})
+    return ""
+
+
+_calendar_checked = False
+
+
+def _check_calendar():
+    """Once per server start: can this server read KHU's calendar page? A new season only starts by itself if it can,
+    and that is needed once a year, so a change on KHU's side must show in the log long before."""
+    global _calendar_checked
+    if _calendar_checked:
+        return
+    _calendar_checked = True
+    key = next(iter(LEAGUES))
+    seen = _lseasons.look({}, scrape_league_calendar(key).get("matches") or [], datetime.now(_seo.EAT).date())
+    if seen["games"]:
+        logger.info(f"KHU's calendar page of {LEAGUES[key]['short']} lists {seen['games']} games, {seen['played']} played")
+    else:
+        logger.warning("KHU's calendar page shows no games: a new season would not start by itself")
+
+
+def _season_job():
+    """Look at KHU's list of seasons and start those whose time has come."""
+    fr = cache.get("fixtures_results") or {}
+    if not db.should_attempt_scrape(cooldown_seconds=300) or not (fr.get("fixtures") or fr.get("results")):
+        return  # KHU's site is not answering, or we do not know yet what is left to play
+    try:
+        _check_calendar()
+        feed, states = _lseasons.read_feed(), _lseasons.load(db)
+    except Exception as e:  # noqa: BLE001 - the app goes on with the seasons it shows
+        logger.warning(f"KHU's list of seasons could not be read: {type(e).__name__}: {e}")
+        return
+    today = datetime.now(_seo.EAT).date()
+    logger.info(f"KHU's list of seasons: {len(feed)} of our leagues, the newest {feed[0]['name'] if feed else '-'}")
+    for key, league in LEAGUES.items():
+        state = states[key]
+        found = _lseasons.newer([*feed, *([state["found"]] if state["found"] else [])], league, state["skip"])
+        if not found:
+            continue
+        try:
+            polite_delay()
+            found = _lseasons.look(found, scrape_league_calendar(key, found["url"]).get("matches") or [], today)
+            waits = _lseasons.waits_for(found, _games_left(league["short"]), today) or _start_season(key, found)
+            if waits and {**found, "waits": waits} != state["found"]:
+                _lseasons.save(db, key, {**state, "found": {**found, "waits": waits}})
+                logger.info(f"{league['short']}: KHU has a {found['year']} season; it waits: {waits}")
+        except Exception as e:  # noqa: BLE001 - one league must not stop the others
+            logger.warning(f"{league['short']}: the {found['year']} season could not be read: {type(e).__name__}: {e}")
+
+
+@app.get("/api/admin/league-seasons")
+def admin_league_seasons(x_admin_token: str = Header(default="")):
+    """The season each league shows, and a newer one of KHU's that waits to start."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    states = _lseasons.load(db)
+    return {"leagues": [{"key": key, "name": lg["name"], "short": lg["short"], "year": lg["year"], "sid": lg["sid"], "since": lg.get("since", ""),
+                         "found": states[key]["found"], "back_to": (states[key]["old"] or {}).get("year", "") if states[key]["now"] else ""}
+                        for key, lg in LEAGUES.items()]}
+
+
+@app.post("/api/admin/league-seasons/{key}/{action}")
+def admin_change_league_season(key: str, action: str, x_admin_token: str = Header(default="")):
+    """action: start (the season that waits, now) or back (to the season before)."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if key not in LEAGUES or action not in ("start", "back"):
+        raise HTTPException(status_code=404, detail="Unknown league or action.")
+    name = LEAGUES[key]["name"]
+    found = _lseasons.load(db)[key]["found"]
+    if action == "start" and not found:
+        raise HTTPException(status_code=409, detail=f"KHU has no newer season of {name}.")
+    problem = _start_season(key, found) if action == "start" else _season_back(key)
+    if problem:
+        raise HTTPException(status_code=409, detail=f"Not changed: {problem}.")
+    return {"message": f"{name} shows the {LEAGUES[key]['year']} season now. Its games follow with the next refresh, within 15 minutes."}
+
+
+scheduler.add_job(_season_job, "interval", hours=6, id="league_seasons", replace_existing=True, max_instances=1,
+                  coalesce=True, next_run_time=datetime.now() + timedelta(minutes=12))
 scheduler.add_job(_match_sheets_job, "interval", minutes=15, id="match_sheets", replace_existing=True, max_instances=1,
                   coalesce=True, next_run_time=datetime.now() + timedelta(minutes=8))
 scheduler.add_job(_player_lists_job, "cron", hour=1, minute=25, id="player_lists", replace_existing=True, max_instances=1,
@@ -5305,7 +5520,8 @@ def league_stats(request: Request, league: str = "", season: str = ""):
     """What one league's results add up to in a season (this one by default): goals and cards by player, the clubs'
     attack, defence, clean sheets and unbeaten runs, and the games that stand out."""
     _rate_limit(request, "stats", 60, 60)
-    short, this = league.strip().upper()[:10], _seo.current_year(LEAGUES)
+    short = league.strip().upper()[:10]
+    this = _year_of(short)
     season = season or this
     if not re.fullmatch(r"\d{4}", season):
         raise HTTPException(status_code=422, detail="Season must be a year, e.g. 2026.")
@@ -5318,7 +5534,7 @@ def league_stats(request: Request, league: str = "", season: str = ""):
         people = [{"player_id": "", **p} for p in _sstats.tally(games)]
         saved = [lg for lg in ((db.get_season_snapshot(season) or {}).get("data") or {}).get("leagues") or [] if lg.get("short") == short]
         table, whole = [row for lg in saved for _, rows in _pdata.tables(lg) for row in rows], sum(lg.get("games") or 0 for lg in saved)
-    if not (games or table):
+    if not games and not _started(table):
         raise HTTPException(status_code=404, detail="Nothing on record for this league and season.")
 
     club = functools.lru_cache(maxsize=None)(lambda name: {
@@ -5606,11 +5822,20 @@ def _awards() -> list:
     return out
 
 
+def _is_over(league_short: str, season: str) -> bool:
+    """Is a season a past one for a league? Not while the league still shows it on the Table page."""
+    return (LEAGUES_BY_SHORT.get((league_short or "").upper()) or {}).get("year") != season
+
+
 def _all_seasons() -> list:
     """Past seasons for the season picker and the champions list (past_data.index). They hardly ever change, so they
     are read once an hour, or straight after a season is saved (which sets `at` to 0)."""
     if time.time() - _season_index["at"] > 3600:
-        seasons = _pdata.index(db.load_season_snapshots(), db.archive_counts())
+        saved = db.load_season_snapshots()
+        _pdata.learn(saved)
+        seasons = _pdata.index(saved, db.archive_counts())
+        over = [[lg for lg in s["leagues"] if _is_over(lg["short"], s["label"])] for s in seasons]
+        seasons = [{**s, "leagues": lgs} for s, lgs in zip(seasons, over) if lgs or not s["leagues"]]
         moved, awards = collections.Counter((m["season"], m["short"]) for m in _plists.moves(db)), _awards()
         for s in seasons:
             for lg in s["leagues"]:
@@ -5633,7 +5858,12 @@ def get_season(label: str):
     snap = db.get_season_snapshot(_season_label_or_400(label))
     if not snap:
         raise HTTPException(status_code=404, detail="Season not found.")
-    return _pdata.season_page(snap)
+    page = _pdata.season_page(snap)
+    page["data"]["leagues"] = [lg for lg in page["data"]["leagues"] if _is_over(lg.get("short"), label)]
+    for lg in page["data"]["leagues"]:
+        for r in [*lg["standings"], *(r for g in lg["groups"] for r in g["standings"])]:
+            r["team_logo_url"] = r.get("team_logo_url") or _badge_of(r.get("team", ""), lg.get("short", ""))
+    return page
 
 
 # ── Search-engine pages (seo_pages.py) ───────────────────────────────────────
@@ -5773,7 +6003,7 @@ def seo_league(league_slug: str):
     blk = cache["standings"].get(key) if key in LEAGUES else None
     if not blk or not blk.get("standings"):
         return _seo_not_found("League")
-    year = _seo.current_year(LEAGUES)
+    year = LEAGUES[key]["year"]
     name = blk.get("league") or LEAGUES[key]["name"]
     short = (blk.get("short") or LEAGUES[key]["short"]).upper()
     rows = blk["standings"]
@@ -5781,11 +6011,13 @@ def seo_league(league_slug: str):
     res, fix = _seo_matches()
     res = [m for m in res if (m.get("league_short") or "").upper() == short][:12]
     fix = [m for m in fix if (m.get("league_short") or "").upper() == short][:12]
-    top = rows[0]
+    top, started = rows[0], _started(rows)
     lead = (f"{top.get('team')} top the {name} table with {top.get('points')} points from {top.get('played')} games"
             if top.get("team") else f"The {name} table")
     second = rows[1] if len(rows) > 1 else None
-    if second:
+    if not started:
+        lead = f"The {name} {year} season has not started yet; {len(rows)} teams play in it."
+    elif second:
         lead += f", ahead of {second.get('team')} on {second.get('points')}."
     else:
         lead += "."
@@ -5810,7 +6042,7 @@ def seo_league(league_slug: str):
         crumbs=[("KHU Live", "/"), ("League tables", "/leagues/"), (name, f"/leagues/{_seo.league_slug(key)}")],
         body=body, jsonld=ld, app_link=_app_league_link(key), kicker=f"{short} · {year} season",
         lead=f"{lead} Live standings, latest results and upcoming fixtures.",
-        chips=[(len(rows), "teams"), (top.get("points", "–"), f"pts for {top.get('team', 'the leader')}")],
+        chips=[(len(rows), "teams")] + ([(top.get("points", "–"), f"pts for {top.get('team', 'the leader')}")] if started else []),
         updated=_seo_updated(key), faq=[
             (f"How many teams are in the {name}?",
              f"{len(rows)} teams this season: " + ", ".join(str(r.get("team", "")) for r in rows[:4] if r.get("team"))
@@ -5856,22 +6088,25 @@ def seo_team(team_slug: str):
             team_loose_key(m.get("home_team", "")), team_loose_key(m.get("away_team", "")))
     res = [m for m in res if mine(m)][:10]
     fix = [m for m in fix if mine(m)][:8]
-    pos = _seo.ordinal(r.get("position"))
+    blk = cache["standings"].get(t["key"], {})
+    table, year = blk.get("standings", []) or [], LEAGUES[t["key"]]["year"]
+    pos = _seo.ordinal(r.get("position")) if _started(table) else ""
     lead = (f"{name} are {pos} in the {t['league']} with {r.get('points')} points from {r.get('played')} games "
             f"({r.get('won')} won, {r.get('drawn')} drawn, {r.get('lost')} lost).")
+    where = f"{name} are {pos} with {r.get('points')} points from {r.get('played')} games."
+    if not pos:
+        lead = where = f"{name} play in the {t['league']}. The {year} season has not started yet."
     nxt = fix[0] if fix else None
     if nxt:
         opp = nxt["away_team"] if team_loose_key(nxt.get("home_team", "")) == me else nxt["home_team"]
         lead += f" Next match: against {opp}, {_seo._nice_date(_parse_match_date(nxt.get('date', ''))) or nxt.get('date', '')}."
-    blk = cache["standings"].get(t["key"], {})
     from urllib.parse import quote
     app_link = (f"/#/table/{t['key']}?o=team&n={quote(name)}&l={t['key']}"
                 + (f"&u={quote(t['url'], safe='')}" if t["url"] else ""))
-    table = blk.get("standings", []) or []
     at = next((i for i, row in enumerate(table) if team_loose_key(row.get("team", "")) == me), None)
     near = [table[i] for i in (at - 1 if at is not None else -1, at + 1 if at is not None else -1) if 0 <= i < len(table)]
     related = [(f"/leagues/{_seo.league_slug(t['key'])}", f"{t['league']} table, results and fixtures")] + [
-        (f"/teams/{team_slugs[row['team']]}", f"{row['team']} ({_seo.ordinal(row.get('position'))})") for row in near if row.get("team") in team_slugs]
+        (f"/teams/{team_slugs[row['team']]}", row["team"] + (f" ({_seo.ordinal(row.get('position'))})" if pos else "")) for row in near if row.get("team") in team_slugs]
     body = (_seo.qa(f"How did {name} do in their last match?",
                     f"{_seo_said(res[0], True)}." if res else f"{name} have no recorded results yet this season.",
                     _seo_mh(res, team_slugs, True) if res else "")
@@ -5879,8 +6114,7 @@ def seo_team(team_slug: str):
                       f"{_seo_said(nxt, False)}." if nxt else f"{name} have no matches scheduled right now.",
                       _seo_mh(fix, team_slugs, False) if fix else "")
             + _seo.qa(f"Where are {name} in the {t['league']} table?",
-                      f"{name} are {pos} with {r.get('points')} points from {r.get('played')} games.",
-                      _seo.table_html(table, team_slugs, SEO_API_BASE))
+                      where, _seo.table_html(table, team_slugs, SEO_API_BASE))
             + f'<h2>More from the {_seo.e(t["league"])}</h2><ul class="links">'
             + "".join(f'<li><a href="{_seo.e(href)}">{_seo.e(text)}</a></li>' for href, text in related) + "</ul>")
     ld = [{"@type": "SportsTeam", "name": name, "sport": "Field hockey",
@@ -5890,7 +6124,7 @@ def seo_team(team_slug: str):
     ld += [_seo.event_ld(m, _parse_match_date, t["league"]) for m in fix[:5]]
     return _seo_html(_seo.page(
         path=f"/teams/{team_slug}",
-        title=(f"{name}: {pos} in the {t['league']} {_seo.current_year(LEAGUES)}, results & fixtures | KHU Live" if pos
+        title=(f"{name}: {pos} in the {t['league']} {year}, results & fixtures | KHU Live" if pos
                else f"{name} — fixtures, results & {t['league']} position | KHU Live"),
         description=lead, h1=f"{name}: fixtures, results and table",
         crumbs=[("KHU Live", "/"), ("Teams", "/teams/"), (name, f"/teams/{team_slug}")],
@@ -6056,7 +6290,7 @@ def seo_llms_txt():
     for k, blk in _seo_leagues():
         name = blk.get("league") or LEAGUES[k]["name"]
         top = blk["standings"][0] if blk.get("standings") else {}
-        lead = f": {top.get('team')} lead with {top.get('points')} points from {top.get('played')} games" if top.get("team") else ""
+        lead = f": {top.get('team')} lead with {top.get('points')} points from {top.get('played')} games" if top.get("team") and _started(blk["standings"]) else ""
         lines.append(f"- [{name}]({S}/leagues/{_seo.league_slug(k)}){lead}")
     upcoming = _seo_fixtures_page()["description"].removesuffix(_seot.FIXTURES_ABOUT)
     lines += ["", "## Fixtures, results and tournaments", "", f"- [Fixtures]({S}/fixtures/): {upcoming}",
@@ -6233,6 +6467,77 @@ def admin_home_video_delete(payload: HomeVideoHide, x_admin_token: str = Header(
     if not db.delete_home_video(payload.youtube_id):
         raise HTTPException(status_code=404, detail="Not in the list.")
     return {"message": "Removed. (An automatic video that was hidden shows again.)"}
+
+
+# ── KHU's magazine and news (khu_news.py) ────────────────────────────────────
+import khu_news as _knews
+
+
+def _khu_json(url: str):
+    resp = safe_get(_KHU_SCRAPER, url, headers=SCRAPER_HEADERS, timeout=25)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _khu_file_size(url: str) -> int:
+    """How big a file on KHU's site is, without downloading it; 0 when it does not say."""
+    try:
+        polite_delay()
+        resp = _KHU_SCRAPER.head(url, headers=SCRAPER_HEADERS, timeout=15, allow_redirects=False)
+        return int(resp.headers.get("Content-Length") or 0) if resp.status_code == 200 else 0
+    except Exception:  # noqa: BLE001 - asked again at the next reading
+        return 0
+
+
+def _news_job(accept: bool = False) -> str:
+    """Read KHU's posts. Returns "" or what went wrong; what the app shows stays as it was then."""
+    try:
+        done = _knews.refresh(db, _khu_json, _khu_file_size, accept)
+        if any(done.values()):
+            logger.info(f"KHU news: {done}")
+        return ""
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"KHU's news could not be read: {type(e).__name__}: {e}")
+        return "KHU's website did not answer as expected. The app keeps showing what it has."
+
+
+scheduler.add_job(_news_job, "interval", hours=6, id="khu_news", replace_existing=True, max_instances=1,
+                  coalesce=True, next_run_time=datetime.now() + timedelta(minutes=5))
+
+
+@app.get("/api/news")
+def khu_news():
+    """What KHU published on its website, newest first (khu_news.parse): title, date, picture, the first lines of a news
+    text, and the address on KHU's site where the rest is."""
+    return {"items": _knews.shown(db)}
+
+
+@app.get("/api/admin/news")
+def admin_news(x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    return {"items": _knews.every(db), "held": _knews.held}
+
+
+@app.post("/api/admin/news/read")
+def admin_read_news(request: Request, x_admin_token: str = Header(default="")):
+    """Read KHU's website now, and show whatever is new, also a lot at once."""
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    _rate_limit(request, "newsread", 6, 600)
+    problem = _news_job(accept=True)
+    if problem:
+        raise HTTPException(status_code=502, detail=problem)
+    return {"message": f"Read. The app has {len(_knews.shown(db))} posts of KHU."}
+
+
+@app.post("/api/admin/news/{post_id}/{action}")
+def admin_hide_news(post_id: int, action: str, x_admin_token: str = Header(default="")):
+    if not _is_admin(x_admin_token):
+        raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
+    if action not in ("hide", "show") or not _knews.hide(db, post_id, action == "hide"):
+        raise HTTPException(status_code=404, detail="Unknown post.")
+    return {"message": "Hidden from the app." if action == "hide" else "Shown in the app again."}
 
 
 # ── Weekly round-up articles (roundups.py) ───────────────────────────────────

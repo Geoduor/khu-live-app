@@ -16,7 +16,6 @@ import { PastResults, UnplayedGames } from "./PastMatches";
 const lg = (short, name, gender, tier, o = {}) => ({ short, name, gender, tier, table: true, results: 0, moves: 0, won: null, ...o });
 const won = (club, points = "", o = {}) => ({ club, points, badge: "", by: "", url: "", ...o });
 const SEASONS = { current: "2026", seasons: [
-  { label: "2026", title: "2026 season", note: "", leagues: [lg("PLM", "Premier League Men", "men", 1)] }, // just saved to history: still this season
   { label: "2021", title: "2021 season", note: "Not played (Covid-19)", leagues: [] },
   { label: "2018", title: "2018 season", note: "", leagues: [
     lg("PLM", "Premier League Men", "men", 1, { results: 122, moves: 1, won: won("Butali Warriors", 60, { by: "Nation", url: "https://nation.africa/x" }) }),
@@ -28,7 +27,7 @@ const SEASONS = { current: "2026", seasons: [
 ] };
 const row = (position, team, points) => ({ position, team, points, played: 22, won: 1, drawn: 1, lost: 1, goal_diff: 3, team_url: `https://k/${team}` });
 const LEAGUES = [{ key: "premier_league_men", name: "Premier League Men", short: "PLM" }, { key: "premier_league_women", name: "Premier League Women", short: "PLW" }, { key: "nlm_cz", name: "National League Men — Central Zone", short: "NLM-CZ" }];
-const NOW = { league: "Premier League Men", total_teams: 1, standings: [row(1, "Western Jaguars", 38)] };
+const NOW = { league: "Premier League Men", season: "2026", total_teams: 1, standings: [row(1, "Western Jaguars", 38)] };
 const game = (o) => ({ home_team: "Kenya Police", away_team: "Butali Warriors", home_score: 1, away_score: 2, state: "FT", date: "09-12-2018 16:00", league: "Premier League Men", league_short: "PLM", ...o });
 
 function Page({ start = null, league = "premier_league_men", ...props }) {
@@ -62,6 +61,7 @@ describe("Table page", () => {
   it("opens on this season and lists every other season once", async () => {
     render(<Page />);
     expect(screen.getByText("Western Jaguars")).toBeInTheDocument();
+    expect(screen.getByText("2026 season · 1 teams")).toBeInTheDocument(); // leagues go on to the next season one by one
     await screen.findByRole("option", { name: "2018" });
     expect(within(screen.getByLabelText("Season")).getAllByRole("option").map((o) => o.textContent)).toEqual(["This season", "2021 (no season)", "2018", "2013"]);
   });
@@ -184,7 +184,6 @@ describe("Champions list", () => {
     fireEvent.click(r);
     expect(open).toHaveBeenCalledWith("2013");
     expect(screen.getByText("Not played (Covid-19)")).toBeInTheDocument();
-    expect(screen.queryByText("2026")).toBeNull();
   });
 });
 
@@ -203,9 +202,9 @@ describe("Old games", () => {
     await waitFor(() => expect(api.getMatchHistory).toHaveBeenLastCalledWith(expect.objectContaining({ team: "Strath" })));
     expect(api.getMatchHistory).not.toHaveBeenCalledWith(expect.objectContaining({ team: "St" }));
   });
-  it("games with no score yet are this season's only", async () => {
+  it("games with no score yet are those of the season each league shows", async () => {
     render(<UnplayedGames leagues={LEAGUES} />);
-    await waitFor(() => expect(api.getMatchHistory).toHaveBeenCalledWith(expect.objectContaining({ kind: "fixtures", season: "2026" })));
+    await waitFor(() => expect(api.getMatchHistory).toHaveBeenCalledWith(expect.objectContaining({ kind: "fixtures", season: "now" })));
   });
   it("offers another try when the list cannot be loaded", async () => {
     api.getMatchHistory = vi.fn(() => Promise.reject(new Error("offline")));

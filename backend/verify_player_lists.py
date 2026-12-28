@@ -89,25 +89,23 @@ def fetcher(answers):
         if isinstance(a, Exception): raise a
         return a
     return fetch
-L = [{"short": "PLM", "url": f"{K}/joomsport_season/plm-2026/"}, {"short": "PLW", "url": f"{K}/joomsport_season/plw-2026/"},
-     {"short": "SLM", "url": f"{K}/joomsport_season/slm-2026/"}, {"short": "NLM-EZ", "url": f"{K}/joomsport_season/ez-2026/"}]
+L = [{"short": short, "year": "2026", "url": f"{K}/joomsport_season/{page}-2026/"} for short, page in (("PLM", "plm"), ("PLW", "plw"), ("SLM", "slm"), ("NLM-EZ", "ez"))]
 many = page(*[row(f"p{i}", f"Player {i}", "butali-warriors", "Butali Warriors", 0, i) for i in range(90)],
             row("griffins-okombe", "Griffins Okombe", "kenya-police", "Kenya Police", 0, 8))
 pauses = []
-done = pl.refresh(db, L, "2026", fetcher({"plm-2026": many, "plw-2026": page(row("x", "X", "y", "Y", 0, 1)), "slm-2026": RuntimeError("timeout"), "ez-2026": page()}), lambda: pauses.append(1))
+done = pl.refresh(db, L, fetcher({"plm-2026": many, "plw-2026": page(row("x", "X", "y", "Y", 0, 1)), "slm-2026": RuntimeError("timeout"), "ez-2026": page()}), lambda: pauses.append(1))
 check("asks KHU for the whole list, one league at a time, with a pause", asked[0] == f"{K}/joomsport_season/plm-2026/?action=playerlist&jslimit=0" and len(pauses) == 4)
 check("a new list is saved; a page that is empty, broken or far too short changes nothing", done == {"PLM": "91 players", "PLW": "kept the last one", "SLM": "kept the last one", "NLM-EZ": "none published"}, done)
 now = pl.lists(db)
 check("the database wins over the file, other lists stay", len(now[("2026", "PLM")]["Butali Warriors"]) == 90 and now[("2026", "PLW")] == every[("2026", "PLW")] and now[("2025", "PLM")] == every[("2025", "PLM")])
 check("a move shows as soon as KHU lists it", any(m["name"] == "Griffins Okombe" and m["from"] == "Wazalendo" and m["to"] == "Kenya Police" for m in pl.moves(db, "2026")))
-check("the same list again: unchanged", pl.refresh(db, L[:1], "2026", fetcher({"plm-2026": many}), lambda: None) == {"PLM": "unchanged"})
+check("the same list again: unchanged", pl.refresh(db, L[:1], fetcher({"plm-2026": many}), lambda: None) == {"PLM": "unchanged"})
 check("lists are in the backup and can be restored", any(r["league_short"] == "PLM" for r in __import__("backup").build_backup()["player_lists"])
       and pl.restore(db, [{"season": "2027", "league_short": "PLM", "data_json": '{"X": [["a", "A"]]}'}, {"season": "2026", "league_short": "PLM", "data_json": "{}"}]) == 1
       and len(pl.lists(db)[("2026", "PLM")]) == 2)
 conn = db.get_connection(); conn.execute("DELETE FROM player_lists"); conn.commit(); conn.close(); pl._people = None
 
 print("5. Team pages")
-main._seo.current_year = lambda leagues: "2026"
 c = TestClient(main.app)
 png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 pp.add_from_source("PLM", "Butali Warriors", "Festus Onyango", 1)
@@ -223,6 +221,45 @@ prof = [q for q in seen if "FROM player_profiles" in q]
 check("profiles are read once for two pages, without the photos", len(prof) == 1 and "photo_b64," not in prof[0] and "*" not in prof[0], prof)
 pp.save_profile("PLM", "Butali Warriors", "Typed In", 78, "Forward", "", True, "", by="Admin")
 check("a change shows at once", next(p for p in team("Butali Warriors", "PLM")["squad"] if p["player_name"] == "Typed In")["jersey"] == 78)
+
+print("9. Photos KHU adds")
+import scraper
+UP = f"{K}/wp-content/uploads"
+JPG = b"\xff\xd8\xff" + b"0" * 400
+with_photo = lambda url, *r: row(*r).replace("player_st.png", url)
+lineup = [with_photo(f"{UP}/2027/01/Ann-150x150.jpeg", "ann-new", "Ann New", "butali-warriors", "Butali Warriors", 0, 41),
+          with_photo(f"{UP}/2027/01/Big-150x150.jpg", "ben-big", "Ben Big", "butali-warriors", "Butali Warriors", 0, 42),
+          with_photo(f"{UP}/2027/01/Typed-150x150.jpg", "typed-in", "Typed In", "butali-warriors", "Butali Warriors", 0, 78),
+          with_photo(f"{UP}/2027/01/Gone-150x150.jpg", "gone-guy", "Gone Guy", "butali-warriors", "Butali Warriors", 0, 43),
+          row("no-photo", "No Photo", "butali-warriors", "Butali Warriors", 0, 44),
+          *[row(f"q{i}", f"Reserve {i}", "butali-warriors", "Butali Warriors", 0) for i in range(80)]]
+pictures = {}
+pl.parse(page(*lineup), pictures)
+check("the address of every real photo, none for the grey stand-in", sorted(pictures) == ["ann-new", "ben-big", "gone-guy", "typed-in"] and pictures["ann-new"].endswith("Ann-150x150.jpeg"), pictures)
+files, wanted = {f"{UP}/2027/01/Ann.jpeg": JPG, f"{UP}/2027/01/Big-150x150.jpg": JPG, f"{UP}/2027/01/Typed.jpg": JPG, f"{UP}/2027/01/Gone.jpg": JPG}, []
+def photo_file(url):
+    wanted.append(url.rsplit("/", 1)[1])
+    got = files.get(url)
+    if isinstance(got, Exception): raise got
+    return got
+scraper.fetch_page = lambda url, timeout=20: page(*lineup) if "premier-league-men" in url else None
+main._fetch_khu_photo, main.polite_delay = photo_file, lambda: None
+pp.save_profile("PLM", "Butali Warriors", "Typed In", 78, "Forward", "", True, "", photo_data_url="data:image/png;base64," + __import__("base64").b64encode(b"\x89PNG\r\n\x1a\n" + b"1" * 90).decode(), by="Admin")
+main._player_lists_job()
+has = lambda name: next((p["has_photo"] for p in team("Butali Warriors", "PLM")["squad"] if p["player_name"] == name), None)
+pid = lambda name: pp.player_id("PLM", "Butali Warriors", name)
+check("a player without a photo gets KHU's, the whole picture", has("Ann New") and pp.get_photo(pid("Ann New")) == ("image/jpeg", JPG) and "Ann-150x150.jpeg" not in wanted, wanted)
+check("too big: the small copy of the list", has("Ben Big") and wanted[1:3] == ["Big.jpg", "Big-150x150.jpg"], wanted)
+check("a photo that is here already stays, and KHU's is not even read", pp.get_photo(pid("Typed In"))[0] == "image/png" and "Typed.jpg" not in wanted)
+check("nobody else has one", not has("No Photo"))
+c.delete(f"/api/admin/players/profile/{pid('Gone Guy')}", headers={"x-admin-token": "tok-123"})
+pp.save_profile("PLM", "Butali Warriors", "Ann New", 41, "", "", False, "", remove_photo=True, by="Admin")
+wanted.clear(); main._player_lists_job()
+check("a photo the admin took off does not come back, nor does a removed player", not has("Ann New") and has("Gone Guy") is None and wanted == [], wanted)
+lineup[0] = lineup[0].replace("Ann-150x150", "Ann-2-150x150"); files[f"{UP}/2027/01/Ann-2.jpeg"] = ConnectionError("no answer")
+main._player_lists_job(); first = has("Ann New")
+files[f"{UP}/2027/01/Ann-2.jpeg"] = JPG; main._player_lists_job()
+check("a new photo on KHU's site does come, also when the first try failed", not first and has("Ann New"))
 
 print("\n" + ("ALL PLAYER LIST CHECKS PASSED" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

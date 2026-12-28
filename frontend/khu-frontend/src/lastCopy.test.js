@@ -105,9 +105,9 @@ describe("last good answer", () => {
 
   it("leaders come from saved tables when those are newer", async () => {
     inThePage(Date.now() - 7200e3);
-    answers["/api/standings/all"] = { standings: { plm: { standings: [{ team: "New leader" }, { team: "Second" }] } } };
+    answers["/api/standings/all"] = { standings: { plm: { standings: [{ team: "New leader" }, { team: "Second" }] }, slm: { standings: [{ team: "First by name", points: "0" }] } } };
     await api.getAllStandings();
-    expect(api.peekLeaders()).toEqual({ plm: { team: "New leader" } });
+    expect(api.peekLeaders()).toEqual({ plm: { team: "New leader" } }); // and nobody leads a season without a game yet
   });
 
   it("ignores scores in the page that are weeks old, or damaged", async () => {

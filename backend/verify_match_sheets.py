@@ -23,7 +23,6 @@ def check(label, ok, why=""):
     if not ok: fails.append(label)
 
 db.init_db()
-main._seo.current_year = lambda leagues: "2026"
 K = "https://www.kenyahockeyunion.org"
 url = lambda page: f"{K}/joomsport_match/{page}/"
 who = lambda page, name: f'<div class="js_div_particName"><a href="{K}/joomsport_player/{page}/?sid=3622">{name}</a></div>'

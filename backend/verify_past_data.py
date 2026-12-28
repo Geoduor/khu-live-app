@@ -202,5 +202,14 @@ check("a season with no table is not offered to Google", "noindex" in c.get("/ap
 x = c.get("/api/seo/sitemap.xml").text
 check("sitemap: seasons with tables only", all(f"/seasons/{y}<" in x for y in ("2009", "2017", "2018", "2019", "2025")) and "/seasons/2016<" not in x)
 
+print("Badges of clubs that leave the leagues")
+before, UP = dict(pd.clubs()), f"{K}/wp-content/uploads/"
+old_table = lambda *rows: [{"label": "2027", "data": {"leagues": [{"short": "SLM", "standings": [{"team": t, "team_url": u, "team_logo_url": b, "points": 3} for t, u, b in rows]}]}}]
+pd.learn(old_table(("Brand New Club", f"{K}/joomsport_team/brand-new-club/?sid=9", UP + "2027/01/new-150x150.png"), ("Dedan Kimathi University", "", UP + "2027/01/dkut.png"),
+                   ("KENYA POLICE HC", f"{K}/joomsport_team/{before['Kenya Police']['page']}/", ""), ("Grey Club", "", UP + "teams_st.png"), ("Butali Warriors", "", UP + "2027/01/other.png")))
+check("a club the files do not know keeps its page and badge", (pd.page("Brand New Club"), pd.badge("Brand New Club")) == (f"{K}/joomsport_team/brand-new-club/", UP + "2027/01/new-150x150.png"))
+check("a known club without a badge gets one, one that has it keeps it", pd.badge("Dedan Kimathi University") == UP + "2027/01/dkut.png" and pd.badge("Butali Warriors") == UP + before["Butali Warriors"]["badge"])
+check("an old spelling never takes a club's page, and the grey stand-in is no badge", "page" not in pd.clubs().get("KENYA POLICE HC", {}) and pd.badge("Grey Club") == "")
+
 print("\n" + ("ALL PAST DATA CHECKS PASSED" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

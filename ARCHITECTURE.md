@@ -115,11 +115,34 @@ The real season ID for each of KHU's 8 current leagues was obtained
 directly from their own site (visible in standings-widget links) and is
 hardcoded in `scraper.py`'s `LEAGUES` dict.
 
+As of December 2026 the calendar page does arrive complete: every game of
+the league, on one page. The refresh still reads the team pages; only
+`league_seasons.py` uses the calendar, to see whether a new season has
+games with dates.
+
 **Tradeoff**: this means one HTTP request per team instead of one per
 league — roughly 70-90 requests per refresh cycle instead of 8. A small
 courtesy delay is added between requests to avoid hammering KHU's server.
 Matches that appear on both participating teams' pages are deduplicated
 by their match URL.
+
+### 3b. The season is not the calendar year
+
+Each league in `scraper.LEAGUES` has the `year`, `url` and `sid` of the
+season it shows. `league_seasons.py` finds KHU's next one and
+`main._start_season` switches a league to it; the database remembers it
+(`league_seasons`), and `load_from_cache_on_boot` applies it before
+anything else. Leagues switch one by one, and a season can end in the next
+year, so code must ask:
+
+- `_year_of(league)`: the season a league shows now;
+- `_season_of(match)`: the season a game is filed under (the archive's
+  `season` column), which is not always the year of its date;
+- `_is_over(league, year)`: whether a season is a past one for a league.
+
+What was entered by hand for a season that is over stays in its table with
+`season_over` in the entry (`database.set_aside`); the loaders leave it out
+unless asked with `over=True`, which backups and exports do.
 
 ## 4. Persistence: Postgres first, seed files as a backstop
 

@@ -72,7 +72,7 @@ describe("tabHash", () => {
       P("tournaments", { cups: { mode: "cups", tid: "fih-youth-hockey5s-world-cup-2026-cairo", cat: "women", view: "tables" } }),
       P("results", { overlay: { type: "team", url: "https://kenyahockeyunion.org/teams/x?id=3", name: "Kisumu Youngstars", league: "nlm_south" } }),
       P("home", { overlay: { type: "player", id: "p_42" } }),
-      P("tournaments", { overlay: { type: "bracket" } }),
+      P("tournaments", { overlay: { type: "bracket" } }), P("home", { overlay: { type: "news" } }),
     ];
     for (const p of places) expect(parseHash(buildHash(p))).toEqual(p);
   });

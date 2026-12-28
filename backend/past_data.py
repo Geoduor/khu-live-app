@@ -35,10 +35,12 @@ import hashlib
 import json
 import logging
 import os
+import re
 from datetime import date
 
 import past_seasons as ps
 import scraper as sc
+from khusquads import is_placeholder
 
 logger = logging.getLogger("past_data")
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "past_data")
@@ -61,6 +63,26 @@ def clubs() -> dict:
     if _clubs is None:
         _clubs = _read("clubs.json")
     return _clubs
+
+
+def learn(snapshots: list):
+    """Fill in the page and badge of clubs that clubs.json does not have, from the tables of saved seasons. So a club
+    keeps them in old results and on player pages after it has left the leagues."""
+    global _clubs
+    new, pages = {}, {c.get("page") for c in clubs().values()}
+    for r in (r for s in snapshots for lg in (s.get("data") or {}).get("leagues") or [] for _, rows in tables(lg) for r in rows):
+        name, logo = (r.get("team") or "").strip(), r.get("team_logo_url") or ""
+        had, link = new.get(name) or clubs().get(name) or {}, re.search(r"/joomsport_team/([^/?#]+)", r.get("team_url") or "")
+        got = {}
+        if link and not had.get("page") and link.group(1) not in pages:  # one page is one club, however old tables spell it
+            got["page"] = link.group(1)
+            pages.add(got["page"])
+        if logo.startswith(UPLOADS) and not had.get("badge") and not is_placeholder(logo):
+            got["badge"] = logo[len(UPLOADS):]
+        if name and got:
+            new[name] = {**had, **got}
+    if new:
+        _clubs = {**clubs(), **new}
 
 
 def former_names() -> list:
@@ -142,9 +164,10 @@ def load() -> list:
 def apply(db) -> dict:
     """Bring the database in step with the files. Safe to run at every start: a season whose files have not changed
     since the last time is left alone (its saved leagues carry the files' `version`)."""
-    tally = {"tables": 0, "matches": 0}
+    tally, saved = {"tables": 0, "matches": 0}, db.load_season_snapshots()
+    learn(saved)
     for season in load():
-        snap = db.get_season_snapshot(season["label"]) or {}
+        snap = next((s for s in saved if s["label"] == season["label"]), {})
         now = {(lg.get("short"), int(lg.get("sid") or 0)): lg for lg in (snap.get("data") or {}).get("leagues") or []}
         todo = [e for e in season["leagues"] if now.get((e["short"], e["sid"])) != e]
         if not todo:

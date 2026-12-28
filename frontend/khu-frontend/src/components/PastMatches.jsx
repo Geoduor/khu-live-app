@@ -48,7 +48,6 @@ export function PastResults({ onOpenMatch, isFavorite }) {
 
 /** Fixtures page -> No score yet: this season's games whose date has passed without a score on KHU's website. */
 export function UnplayedGames({ leagues, onOpenMatch, isFavorite }) {
-  const { current, failed } = useSeasons();
   const [league, setLeague] = useState("");
   const { text, setText, team } = useTyped();
   return (
@@ -61,8 +60,8 @@ export function UnplayedGames({ leagues, onOpenMatch, isFavorite }) {
         </select>
         <TeamSearch value={text} onChange={setText} />
       </div>
-      {(current || failed) && <HistoryList kind="fixtures" season={current} league={league} team={team} unit="games" onOpenMatch={onOpenMatch} isFavorite={isFavorite}
-        empty="Every game that was due has a score." />}
+      <HistoryList kind="fixtures" season="now" league={league} team={team} unit="games" onOpenMatch={onOpenMatch} isFavorite={isFavorite}
+        empty="Every game that was due has a score." />
     </div>
   );
 }

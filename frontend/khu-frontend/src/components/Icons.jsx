@@ -11,6 +11,9 @@ export const TrophyIcon = (p) => (
 export const PinIcon = (p) => (
   <Svg {...p}><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.3" /></Svg>
 );
+export const PaperIcon = (p) => (
+  <Svg {...p}><path d="M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2V5z" /><path d="M17 9h3v9a2 2 0 0 1-2 2" /><path d="M7.5 9h6M7.5 12.5h6M7.5 16h3.5" /></Svg>
+);
 export const WarningIcon = (p) => (
   <Svg {...p}><path d="M12 4 2.8 19.5h18.4L12 4z" /><path d="M12 10v4.2M12 17.1v.1" /></Svg>
 );

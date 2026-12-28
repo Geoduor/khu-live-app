@@ -127,13 +127,18 @@ TEAM_NAME_CORRECTIONS = {
 # normally in whichever league they actually belong to.
 #
 # Format: { league_key: {set of team names to exclude from that league} }
+# Checked for the 2026 season only: a later season is taken as KHU gives it.
+CHECKED_SEASON = "2026"
 LEAGUE_EXCLUSIONS = {
     "super_league_women": {"Kenyatta University Ladies", "Kenyatta University"},
 }
 
 
-def is_excluded_from_league(team_name: str, league_key: str) -> bool:
-    """Check whether a team should be excluded from a given league's standings/results."""
+def is_excluded_from_league(team_name: str, league_key: str, year: str = "") -> bool:
+    """Check whether a team should be excluded from a given league's standings/results.
+    year: the season, if not the one the league shows."""
+    if (year or LEAGUES.get(league_key, {}).get("year")) != CHECKED_SEASON:
+        return False
     excluded_names = LEAGUE_EXCLUSIONS.get(league_key, set())
     return team_name.strip() in excluded_names
 
@@ -291,6 +296,12 @@ LEAGUES = {
         "sid": "3625",
     },
 }
+
+
+# The year of the season each league shows. league_seasons.py moves a league on to KHU's next season by changing its
+# url, sid and year; "since" is then the day that season's first game is on.
+for _lg in LEAGUES.values():
+    _lg["year"] = re.search(r"(20\d\d)", _lg["url"]).group(1)
 
 
 # ── Politeness / throttling ──
@@ -564,7 +575,7 @@ def find_standings_table(soup):
     return None
 
 
-def parse_standings_table(table, league_key: str = "") -> list:
+def parse_standings_table(table, league_key: str = "", year: str = "") -> list:
     """
     Parse a JoomSport standings table into a list of team dicts.
     Column order (confirmed from KHU screenshot):
@@ -618,7 +629,7 @@ def parse_standings_table(table, league_key: str = "") -> list:
 
         # Skip teams confirmed to be wrongly listed in this league on
         # KHU's own live site (see LEAGUE_EXCLUSIONS docstring above).
-        if league_key and is_excluded_from_league(team_name, league_key):
+        if league_key and is_excluded_from_league(team_name, league_key, year):
             logger.info(f"Excluding '{team_name}' from {league_key} (confirmed site error)")
             continue
 
@@ -667,14 +678,17 @@ def parse_standings_table(table, league_key: str = "") -> list:
     return standings
 
 
-def scrape_standings(league_key: str) -> dict:
+def scrape_standings(league_key: str, season: dict = None) -> dict:
     """
     Scrape standings for one league from kenyahockeyunion.org.
     Handles leagues with alt_urls (Super League) by trying each URL.
+    season: {url, year} of another season of the league than the one the app shows.
     """
     league = LEAGUES.get(league_key)
     if not league:
         return {"error": f"Unknown league key: {league_key}"}
+    if season:
+        league = {**league, "alt_urls": None, "url": season["url"], "year": season["year"]}
 
     # Use alt_url fallback for leagues that had 404 issues
     if league.get("alt_urls"):
@@ -722,8 +736,9 @@ def scrape_standings(league_key: str) -> dict:
             "source_url":  used_url,
         }
 
-    standings = parse_standings_table(table, league_key=league_key)
-    standings = inject_placeholder_teams(standings, league_key)
+    standings = parse_standings_table(table, league_key=league_key, year=league["year"])
+    if league["year"] == CHECKED_SEASON:
+        standings = inject_placeholder_teams(standings, league_key)
 
     return {
         "league":      league["name"],
@@ -731,6 +746,7 @@ def scrape_standings(league_key: str) -> dict:
         "gender":      league["gender"],
         "tier":        league.get("tier", 1),
         "zone":        league.get("zone", None),
+        "season":      league["year"],
         "standings":   standings,
         "total_teams": len(standings),
         "scraped_at":  datetime.now().isoformat(),
@@ -752,10 +768,11 @@ def parse_match_state(cell_text: str, has_live_marker: bool, has_digit_score: bo
     return MATCH_STATE_NOT_STARTED
 
 
-def scrape_league_calendar(league_key: str) -> dict:
+def scrape_league_calendar(league_key: str, season_url: str = "") -> dict:
     """
     Scrape the fixtures/results calendar for ONE league using JoomSport's
     confirmed calendar view: {season_url}?action=calendar
+    season_url: another season of the league than the one the app shows.
 
     Real JoomSport HTML structure (from source code, sportleague/helpers/js-helper.php):
       <div class="jstable jsMatchDivMain">
@@ -785,7 +802,7 @@ def scrape_league_calendar(league_key: str) -> dict:
     if not league:
         return {"error": f"Unknown league key: {league_key}"}
 
-    calendar_url = league["url"].rstrip("/") + "/?action=calendar"
+    calendar_url = (season_url or league["url"]).rstrip("/") + "/?action=calendar"
     soup = fetch_page(calendar_url)
 
     if not soup:
