@@ -43,7 +43,8 @@ vi.mock("../api", () => ({
   getTournament: () => Promise.resolve(detail),
   getTournamentMatch: () => Promise.resolve({ details: sheetDetails }),
 }));
-import TournamentsView, { shootout, stageLabel, startsLabel, weekdayRange, daysBetween, orderDivisions, buildPools, teamDivisions, confirmedTeams } from "./TournamentsView";
+import TournamentsView, { shootout, stageLabel, orderDivisions, buildPools, teamDivisions, confirmedTeams } from "./TournamentsView";
+import { daysBetween, startsLabel, weekdayRange } from "../utils/days";
 
 describe("tournament helpers", () => {
   it("says when a tournament starts, in words", () => {
@@ -228,6 +229,26 @@ describe("tournament page", () => {
     expect(within(t).queryByText("Alice")).toBeNull();
   });
 
+  it("a tournament of the national teams: Kenya's own page is a tap away, scorers and kinds of goals come from FIH", async () => {
+    detail = { ...SATURDAY, scorers_from: "fih", top_scorers: [{ player: "Constant Wakhura", team: "UOE", division: "Men", goals: 3 }],
+      kenya: [{ team: "men-u21", id: "jac.men", name: "Kenya under-21 men" }, { team: "women-u21", id: 1771, name: "Kenya under-21 women" }] };
+    sheetDetails = { source: "tms", periods: [], events: [{ kind: "goal", team: "home", player: "Constant Wakhura", time: "40'", how: "penalty corner" }, { kind: "yellow", team: "away", player: "B Two", time: "50'" }] };
+    const open = vi.fn();
+    render(<TournamentsView selectedId="gesoko" onSelect={() => {}} onOpenKenya={open} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Kenya under-21 men: results and squads" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Women" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kenya under-21 women: results and squads" }));
+    expect(open.mock.calls).toEqual([["men-u21", "jac.men"], ["women-u21", "1771"]]);
+    fireEvent.click(screen.getByRole("tab", { name: "Men" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Scorers" }));
+    expect(screen.getByText(/From FIH, the world hockey federation/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Games" }));
+    fireEvent.click(screen.getByRole("button", { name: /UOE 3, BMF 1/ }));
+    expect(await screen.findByText("penalty corner")).toBeInTheDocument();
+    expect(screen.getByText("Yellow card")).toBeInTheDocument();
+    expect(screen.getByText("Match data: FIH match centre")).toBeInTheDocument();
+    sheetDetails = null;
+  });
   it("has no Scorers tab when the sheet names no scorers", async () => {
     vi.setSystemTime(new Date(2026, 11, 19, 20, 0));
     detail = { ...SATURDAY, live_count: 0, top_scorers: [] };

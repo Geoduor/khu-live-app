@@ -1,5 +1,6 @@
 // Fetches what the home screen shows and shortens it to what the first screen needs (docs/HOME_PAGE.md).
 import { parseKhuDate } from "../src/utils/khuDate";
+import { soon } from "../src/utils/kenya";
 import { API_BASE, leadersOf } from "../src/api";
 
 const DAY_MS = 86400000;
@@ -29,9 +30,10 @@ export function nearest(list, newestFirst) {
  * good page stays up. `at` is rounded down to the hour: the page then only changes when the scores do.
  */
 export async function gather(now = Date.now()) {
-  const [leagues, results, tables, fixtures, roundup, highlights] = await Promise.all([
+  const [leagues, results, tables, fixtures, roundup, highlights, kenya] = await Promise.all([
     ask("/api/leagues"), ask("/api/results"), ask("/api/standings/all"),
     askNicely("/api/fixtures"), askNicely("/api/roundups/latest"), askNicely("/api/highlights/latest"),
+    askNicely("/api/kenya"),
   ]);
   if (!leagues.leagues?.length) throw new Error("no leagues in the answer");
 
@@ -47,5 +49,8 @@ export async function gather(now = Date.now()) {
   if (highlights?.videos?.length) {
     data["/api/highlights/latest"] = { videos: highlights.videos.map((v) => ({ youtube_id: v.youtube_id, title: v.title, subtitle: v.subtitle, credit: v.credit })) };
   }
+  // Without the score of a game that is on: this page can be ten minutes old, and the app asks for the score itself.
+  const early = (n) => (n?.game?.live ? { ...n, game: { ...n.game, live: undefined } } : n);
+  if (soon(kenya).length) data["/api/kenya"] = { next: { team: kenya.next?.team }, teams: kenya.teams.map((t) => ({ ...t, next: early(t.next) })) };
   return { at: Math.floor(now / HOUR_MS) * HOUR_MS, data, leaders };
 }

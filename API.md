@@ -45,6 +45,9 @@ These require no authentication and are what the frontend uses directly.
 | POST | `/api/analytics/hit`, `/api/analytics/install` | Private, cookie-free counts (screen views, installs). Respects Do Not Track |
 | GET | `/api/tournaments` | All tournaments with `matches_total` / `matches_played`. Separate from league data |
 | GET | `/api/tournaments/{id}` | One tournament: details, matches grouped by stage (chronological: first game at the top, Final last), computed group tables and `rosters` (real team names per gender/section, used for dropdowns) |
+| GET | `/api/kenya` | Kenya's six national teams and what each plays `next`: the tournament (`out`: are its fixtures out?) and the next `game`, with the score while it is on. At the top level `next` is the soonest of them |
+| GET | `/api/kenya/{team}` | One team (`men`, `women`, `men-u21`, `women-u21`, `men-u18`, `women-u18`): `next`, `events` (every tournament: place, totals, games seen from Kenya's side, squad with goals and caps), `finishes`, and `kinds` (eleven-a-side and Hockey5s apart: record, opponents, scorers) |
+| POST | `/api/votes` | "Who will win?" Body: `{game, answer, voter}`: the game's KHU page or the id of a tournament's game; `home`, `draw` or `away`; 32 hex digits the phone made up. Returns the votes so far. 409 when voting is closed, 422 for a draw in a knockout game. The votes come with `/api/match`, `/api/tournaments/{id}/match/{match_id}` and the next game of `/api/kenya/{team}` as `votes`: `{game, open, home, draw, away, knockout?}` |
 | GET | `/api/playoffs/nlm` | National League playoff bracket of 2026; 404 once a zone shows a later season |
 | GET | `/api/logo?url=` | Proxies a KHU-hosted team logo image (works around suspected hotlink protection) |
 | POST | `/api/refresh` | Start a background refresh and return immediately (`Refresh started`, or `A refresh is already running`). Rate-limited to once per 60 s; only one scrape runs at a time |
@@ -297,6 +300,18 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 * Env: `FIH_FEED_ENABLED=0` turns it off; `FIH_FEED_URLS` (comma-separated, fih.hockey only) overrides the address.
 
 
+## FIH's match system (Kenya's national teams)
+
+`backend/tms_feed.py` reads the public pages of `https://tms.fih.ch`, where the African championships are run, for every tournament
+of countries in the app with Kenya in it. Every minute while a game is on, every five minutes on the other hours of a match day,
+every three hours from 45 days before until three days after; then never again.
+
+* It looks for the men's and the women's competition by name and dates, adds and moves their games (`match_id` = `tms-<number at FIH>`, `entered_by` = `tms-feed`), shows live scores, and saves results, goal scorers, cards, Kenya's squads and final place. A score or game a person entered stays; a score filled into such a game is marked `tms-feed (score)`.
+* `GET /api/admin/tms-feed/status`, `POST /api/admin/tms-feed/run` (6/min): what it found and when it last looked; look now.
+* `POST /api/admin/tms-feed/link` `{tournament_id, men, women}`: name the competitions by their number at FIH (0: look for it again).
+* `GET /api/tournaments/{id}` has `scorers_from: "fih"` for such a tournament, and `kenya`: Kenya's own pages for it.
+* Off: `TMS_FEED_ENABLED=0`.
+
 ## Match highlight videos (tournaments)
 
 * `POST /api/admin/tournaments/{tournament_id}/highlights` (admin) `{match_id, url, credit}` — `url` must be a YouTube link (watch / youtu.be / shorts / live / embed) or an 11-character id; only the id is stored. Saving again replaces it.
@@ -330,6 +345,7 @@ Mapped tournaments: `fih_feed.TOURNAMENTS` (our id -> text in FIH's `series_name
 | GET | `/api/seo/leagues`, `/api/seo/leagues/{league-slug}` | Served on the site as `/leagues/…`; league slug = league key with `-` (e.g. `premier-league-men`) |
 | GET | `/api/seo/teams`, `/api/seo/teams/{team-slug}` | Served as `/teams/…`; team slug from the team's name |
 | GET | `/api/seo/seasons`, `/api/seo/seasons/{label}` | Served as `/seasons/…` |
+| GET | `/api/seo/kenya`, `/api/seo/kenya/{team}` | Served as `/kenya/…`: Kenya's national teams |
 | GET | `/api/seo/news`, `/api/seo/news/{slug}` | Served as `/news/…`: weekly round-ups (published only) |
 | GET | `/api/seo/sitemap.xml` | Served as `/sitemap.xml`; every page above plus the static pages |
 

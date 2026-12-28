@@ -78,6 +78,22 @@ describe("A player's page", () => {
     expect(screen.queryByText("This season")).toBeNull();
     expect(screen.queryByText(/Goals this season/)).toBeNull();
     expect(screen.queryByText("Awards")).toBeNull();
+    expect(screen.queryByText("Played for Kenya")).toBeNull();
+  });
+  it("lists the tournaments with Kenya's teams, five at first, and opens one", async () => {
+    const open = vi.fn();
+    const at = (i, o = {}) => ({ id: 1800 + i, team: "men", short: "Men", event: `Cup ${i}`, start: "2025-10-11", games: 1, goals: 0, ...o });
+    api.getPlayer = () => Promise.resolve({ ...rec, clubs: [], kenya: { caps: 24, events: [at(15, { games: 6, goals: 2, captain: true }), at(1, { team: "men-u21", short: "U21 men" }), at(2), at(3), at(4), at(5)] } });
+    render(<PlayerProfile playerId="a1" onBack={() => {}} onOpenKenya={open} />);
+    const first = await screen.findByRole("button", { name: /Cup 15/ });
+    expect(first).toHaveTextContent("Cup 15Men, 6 games, 2 goals, captain");
+    fireEvent.click(first);
+    expect(open).toHaveBeenCalledWith("men", "1815");
+    expect(screen.getByText("U21 men, 1 game")).toBeInTheDocument();
+    expect(screen.getByText(/^24 caps/)).toBeInTheDocument();
+    expect(screen.queryByText("Cup 5")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 6" }));
+    expect(screen.getByText("Cup 5")).toBeInTheDocument();
   });
   it("shows goals and cards on record, this season and before, and opens the game", async () => {
     const open = vi.fn();

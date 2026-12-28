@@ -52,6 +52,9 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `tournaments.py` | Pure tournament logic (no I/O): validation, match state, group tables, stage order |
 | `tournament_ingest.py` | Safe rules for filling tournament scores from pasted text or a feed (never overwrites a person's score, never invents teams) |
 | `fih_feed.py` / `match_centre.py` / `yt_highlights.py` | Automatic FIH scores and live state, scorers/cards, YouTube highlights for FIH-covered tournaments (see §9) |
+| `kenya.py` | Kenya's national teams (pure): the past from `past_data/kenya.json` plus the app's own tournaments; records, opponents, scorers, finishes, what comes next, and their games for the alerts |
+| `tms_feed.py` | Kenya's tournaments, read from FIH's match system (tms.fih.ch): fixtures, live and final scores, scorers, cards, squads, final place |
+| `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |
 | `home_videos.py` | Highlight videos that rotate on the home screen (Kenyan games only) |
 | `verify_*.py` | Offline test scripts, one per area; run by hand before deploying |
@@ -287,6 +290,11 @@ scheduler, each only on the tournament's dates:
 | `fih_feed.run_once` | 20 s | fih.hockey `default.aspx?methodtype=3…` (the feed its schedule page polls) | finished scores (`entered_by = fih-feed`), live scores in memory (`fih_feed.LIVE`), new knockout games, and each game's match-centre id |
 | `match_centre.run_once` | 30 s | FIH's match-centre data (`fixture_detail?fixtureId=<sr_game_id>`, the request fih.hockey's match pages make) | `tournament_match_details` — scorers, cards, strokes, score by half |
 | `yt_highlights.run_once` | 10 min | the permitted YouTube channel's public video feed | `tournament_highlights` (`added_by = youtube-auto`) |
+
+African championships are not in that feed. For every tournament of countries with Kenya in it `tms_feed.run_once` (called
+every 60 s by `_kenya_job`, which then sends the alerts to whoever follows Kenya) reads FIH's match system instead and
+writes the same tables: games (`entered_by = tms-feed`), `fih_feed.LIVE`, `tournament_match_details` (`source = tms`), and what only
+Kenya's pages need in `tms_tournaments`.
 
 All three go through the same rules as manual entry
 (`backend/tournament_ingest.py`): only existing games are scored, a score a

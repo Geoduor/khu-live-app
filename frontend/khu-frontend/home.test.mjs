@@ -37,6 +37,7 @@ console.log("Drawing the page");
 const K = "https://www.kenyahockeyunion.org";
 const game = (date, home_team, home_score, away_team, away_score, short = "PLM") => ({ date, home_team, home_score, away_team, away_score, league: "Premier League Men", league_short: short,
   home_team_url: `${K}/joomsport_team/a/`, away_team_url: `${K}/joomsport_team/b/`, home_logo_url: `${K}/a.png`, away_logo_url: "", match_url: `${K}/joomsport_match/${home_score}-${away_score}/`, venue: "" });
+const soon = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 const nasty = '</script><img src=x onerror="alert(1)">';
 const answers = {
   "/api/leagues": { leagues: [{ key: "premier_league_men", name: "Premier League Men", short: "PLM", url: "" }] },
@@ -44,6 +45,8 @@ const answers = {
   "/api/standings/all": { standings: { premier_league_men: { standings: [{ team: "Western Jaguars", points: "38", team_logo_url: "", played: "18" }, { team: "Second", points: "37" }] } } },
   "/api/fixtures": { fixtures: [game("05-01-2099 15:00", "Kenya Police", null, "Greensharks", null)] },
   "/api/roundups/latest": { slug: "r", title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: Butali go top", days: "", url: "/news/kenya-hockey-round-up-2026-12-13" },
+  "/api/kenya": { teams: [{ key: "men-u21", name: "Kenya under-21 men", short: "U21 men", next: { id: "jac.men", team: "men-u21", name: "Junior Africa Cup", place: "Nairobi", start: soon(5), end: soon(12), tid: "jac", out: false, game: null } },
+    { key: "women", name: "Kenya women", short: "Women", next: { id: "ac.women", team: "women", name: "Africa Cup", place: "Nairobi", start: soon(-1), end: soon(4), tid: "ac", out: true, game: { date: soon(0), time: "14:00", stage: "Pool A", opp: "Egypt", id: "x1", live: { for: 7, against: 8, status: "Q3" } } } }], next: { team: "women" } },
   "/api/highlights/latest": { videos: [{ youtube_id: "abcdefghijk", title: "Butali 4–1 Sikh Union", subtitle: "Premier League Men" }] },
 };
 const quiet = { warn: console.warn, error: console.error };
@@ -63,6 +66,8 @@ const data = JSON.parse(json);
 check("answers with a page", page.status === 200 && /text\/html/.test(page.headers["Content-Type"]), `${page.status}`);
 check("the latest results are in it", drawn.includes("Butali Warriors") && drawn.includes("Sikh Union Nairobi") && /matches · 9 goals/.test(drawn.replace(/<!-- -->/g, "")));
 check("so are the table leader, the next game and the round-up", drawn.includes("Western Jaguars") && drawn.includes("Kenya Police") && drawn.includes("Butali go top"));
+check("Kenya's coming tournament, with a link to the team's page", drawn.includes("Junior Africa Cup") && drawn.includes('href="/kenya/men-u21"') && data.data["/api/kenya"].next.team === "women");
+check("a game that is on: its time, not a score that would be minutes old", drawn.includes("Kenya v Egypt") && drawn.includes("14:00") && !drawn.includes("7 – 8") && !json.includes('"live"'));
 check("one heading, and links to the main pages and each league's table", count(page.body, /<h1/g) === 1 && ["/leagues/", "/results/", "/fixtures/", "/tournaments/", "/teams/", "/seasons/", "/news/", "/leagues/premier-league-men"].every((h) => drawn.includes(`href="${h}"`)));
 check("kick-off times are Kenyan", drawn.includes("15:00"));
 check("a team name can never become code", !page.body.includes("<img src=x") && !json.includes("<"));
@@ -71,7 +76,7 @@ check("the page only changes when the scores do", (await ask()).body === page.bo
 check("small enough to load fast", page.body.length < 110 * 1024, `${Math.round(page.body.length / 1024)} KB`);
 check("nothing in it comes from another company's site", !/(?:src|href)="https?:\/\/(?!khulive\.co\.ke|khu-edge\.geoduor\.workers\.dev)/.test(page.body));
 for (const need of ["/api/leagues", "/api/results", "/api/standings/all"]) check(`without ${need} it reports a failure, so the last good page stays`, (await ask([need])).status === 503);
-const less = await ask(["/api/fixtures", "/api/highlights/latest", "/api/roundups/latest"]);
+const less = await ask(["/api/fixtures", "/api/highlights/latest", "/api/roundups/latest", "/api/kenya"]);
 check("without the extras it still draws the scores", less.status === 200 && less.body.includes("Butali Warriors"));
 const post = await ask([], "POST");
 check("only reads are answered", post.status === 405 && post.asked === 0);

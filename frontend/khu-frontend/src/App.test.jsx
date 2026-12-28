@@ -35,6 +35,10 @@ vi.mock('./api', () => {
     peekSearchIndex: () => null,
     apiLink: (p) => p,
     peekOnThisDay: () => null,
+    getKenya: vi.fn(ok({ teams: [], next: null })),
+    peekKenya: () => null,
+    getKenyaTeam: ok({ team: 'men-u21', name: 'Kenya under-21 men', next: null, events: [], finishes: [], kinds: [] }),
+    peekKenyaTeam: () => null,
     getAllStandings: ok({ standings: {} }),
     getPlayer: ok({}),
     playerPhotoUrl: (id) => id,
@@ -86,7 +90,7 @@ vi.mock('./hooks/usePushNotifications', () => ({
 
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import App from './App';
-import { getLeagues } from './api';
+import { getKenya, getLeagues } from './api';
 
 test('renders KHU app branding', async () => {
   render(<App />);
@@ -109,6 +113,19 @@ test('the team picker opens only when the "Follow your club" card is tapped', as
   expect(screen.getByText('Butali Warriors')).toBeInTheDocument();
   expect(screen.queryByText('Follow your club to see its next match here')).toBeNull();
   localStorage.clear();
+});
+
+test("Kenya's coming tournament on the home screen opens the team's page in the Cups tab", async () => {
+  const day = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+  const next = { id: 'jac.men', team: 'men-u21', name: 'Junior Africa Cup', place: 'Nairobi', start: day, end: day, tid: 'jac', out: false, game: null };
+  getKenya.mockResolvedValueOnce({ teams: [{ key: 'men-u21', short: 'U21 men', next }], next });
+  render(<App />);
+  fireEvent.click(await screen.findByText('Junior Africa Cup'));
+  expect(await screen.findByRole('heading', { name: 'Kenya under-21 men' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/tournaments/kenya/men-u21');
+  fireEvent.click(screen.getByRole('button', { name: 'Champions' }));
+  expect(window.location.hash).toBe('#/tournaments/past');
+  window.location.hash = '';
 });
 
 test('a club without a KHU page can be followed and opened by its name', async () => {

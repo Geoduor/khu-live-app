@@ -33,6 +33,8 @@ describe("SearchView", () => {
     expect(group("Tournaments")).toEqual(["Gesoko Cup2026"]);
     type("2018");
     expect(group("Past seasons")).toEqual(["2018 seasonTables, champions and results"]);
+    type("under 21");
+    expect(group("National teams")).toEqual(["Kenya under-21 menGames, squads and records", "Kenya under-21 womenGames, squads and records"]);
     type("top scorers");
     expect(group("In the app")).toEqual(["Top scorers and stats"]);
     type("shop");

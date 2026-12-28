@@ -5,6 +5,7 @@
 //   #/table/2018/PLM                            the Table tab on a past season and league
 //   #/table/premier_league_men/stats            ...on its Stats (or moves; or results of a past season)
 //   #/tournaments/past                          Cups → Champions
+//   #/tournaments/kenya/men-u21/1772            Cups → Kenya, a team, one of its tournaments
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
@@ -19,6 +20,8 @@ const TID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const CAT_RE = /^[a-z]{1,20}$/;
 const VIEWS = ["matches", "tables", "scorers"];
 const TABLE_VIEWS = ["stats", "moves", "results"]; // besides the table itself
+export const KENYA_TEAMS = ["men", "women", "men-u21", "women-u21", "men-u18", "women-u18"];
+const EVENT_RE = /^[A-Za-z0-9_.-]{1,90}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
 const SEASON_RE = /^\d{4}[A-Za-z0-9_-]{0,16}$/;
@@ -73,6 +76,13 @@ export function parseHash(hash) {
   }
   if (tab === "tournaments") {
     if (parts[1] === "past") out.cups.mode = "seasons";
+    else if (parts[1] === "kenya") {
+      out.cups.mode = "kenya";
+      if (KENYA_TEAMS.includes(parts[2])) {
+        out.cups.cat = parts[2];
+        if (parts[3] && EVENT_RE.test(parts[3])) out.cups.tid = parts[3];
+      }
+    }
     else if (parts[1] === "t" && parts[2] && TID_RE.test(parts[2])) {
       out.cups.tid = parts[2];
       if (parts[3] && CAT_RE.test(parts[3])) out.cups.cat = parts[3];
@@ -94,6 +104,7 @@ export function buildHash(place) {
     if (p.tab === "tournaments" && p.cups) {
       const c = p.cups;
       if (c.mode === "seasons") path += "/past";
+      else if (c.mode === "kenya") path += `/kenya${KENYA_TEAMS.includes(c.cat) ? `/${c.cat}${c.tid && EVENT_RE.test(c.tid) ? `/${c.tid}` : ""}` : ""}`;
       else if (c.tid && TID_RE.test(c.tid)) {
         path += `/t/${c.tid}`;
         const cat = c.cat && CAT_RE.test(c.cat) ? c.cat : null;
@@ -127,13 +138,15 @@ export function readInitial(win = typeof window !== "undefined" ? window : null)
 }
 
 // Does going from one address to the next open a new screen the phone's Back button should close?
-// Opening a team, match, player, shop, bracket, the news, the search or head-to-head does, and so do opening a past season
+// Opening a team, match, player, shop, bracket, the news, the search or head-to-head does, and so do opening a past season,
+// one of Kenya's tournaments
 // and leaving Home for another tab (so Back from any tab returns Home, like a native app). Moving between
 // the other tabs, or changing a league, the past season's year or a Cups view, just updates the address.
 function opensScreen(from, to) {
   if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
   if (to.past && !from.past && !to.overlay && !from.overlay) return true;
+  if (to.cups.mode === "kenya" && to.cups.tid && !(from.cups.mode === "kenya" && from.cups.tid) && !to.overlay) return true;
   return from.tab === "home" && !from.overlay && to.tab !== "home" && !to.overlay;
 }
 

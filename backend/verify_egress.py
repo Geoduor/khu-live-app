@@ -139,6 +139,18 @@ check("a saved game shows at once, with its shoot-out", g5 and g5[0]["home_so"] 
 db.delete_tournament_match("g5")
 check("a deleted game goes at once", not [x for x in db.load_tournament_matches() if x["match_id"] == "g5"])
 c = orig(); c.execute("UPDATE tournament_matches SET home_score = 9 WHERE match_id = 'g1'"); c.commit(); c.close()
-db._tm_cache["at"] -= 601
+db._tm_cache["games"] = (db._tm_cache["games"][0] - 601, db._tm_cache["games"][1])
 check("a change made straight in the database shows after 10 minutes", [x for x in db.load_tournament_matches() if x["match_id"] == "g1"][0]["home_score"] == 9)
+counts["tl"] = 0
+def _ex2(s, q, *a):
+    if "description, status FROM tournaments" in q: counts["tl"] += 1
+    return _ex(s, q, *a)
+Wrap.execute = _ex2
+db._forget_tournament_matches()
+db.save_tournament({"id": "t2", "name": "Two"})
+check("the list of tournaments is read once too", [bool(db.get_tournament(x)) for x in ("t2", "none", "t2")] == [True, False, True] and db.load_tournaments() and counts["tl"] == 1)
+db.save_tournament({"id": "t2", "name": "Two, renamed"})
+check("a renamed tournament shows at once", db.get_tournament("t2")["name"] == "Two, renamed" and counts["tl"] == 2)
+db.delete_tournament("t2")
+check("a deleted tournament goes at once", db.get_tournament("t2") is None)
 print("FAILS:", fails); sys.exit(1 if fails else 0)

@@ -35,6 +35,13 @@ describe("what a phone follows", () => {
     act(() => result.current.hearAll());
     expect(result.current.payload().follows.only).toBe(false);
   });
+  it("for the server Kenya is one more team to send alerts about", () => {
+    const { result } = renderHook(() => useFavorites());
+    act(() => { result.current.toggle("nations", "Kenya", "Kenya"); result.current.toggleFavorite(BW, "Butali Warriors"); });
+    expect(result.current.payload()).toEqual({ favoriteTeams: [BW, "Kenya"], follows: { players: [], matches: [], only: true } });
+    expect(result.current.favoriteList).toEqual([{ team_url: BW, team_name: "Butali Warriors" }]); // it is no club
+    expect(readFollows().nations).toEqual({ Kenya: "Kenya" });
+  });
   it("tells the alerts of this phone at once, when they are on", async () => {
     const sub = { endpoint: "https://fcm.googleapis.com/x" };
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { serviceWorker: { ready: Promise.resolve({ pushManager: { getSubscription: () => Promise.resolve(sub) } }) } }));

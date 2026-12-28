@@ -109,6 +109,11 @@ function App() {
     setOverlay(null); setTab("tournaments"); setCups({ mode: "cups", tid, cat: cat || null, view: "matches" });
     window.scrollTo(0, 0);
   }, []);
+  // Kenya's national teams, a part of the Cups tab; without a team the one that plays next.
+  const openKenya = useCallback((team, event) => {
+    setOverlay(null); setTab("tournaments"); setCups({ mode: "kenya", tid: event || null, cat: team || null, view: null });
+    window.scrollTo(0, 0);
+  }, []);
   // A year on the champions list opens that season on the Table page.
   const openSeason = useCallback((season) => { setPast(season ? { season, short: "" } : null); setTableView("table"); setTab("table"); window.scrollTo(0, 0); }, []);
   // The Shop button only appears once at least one store has been set up.
@@ -141,14 +146,14 @@ function App() {
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
-  const { favoriteList, isFavorite, toggleFavorite, players, matches, only, toggle, hearAll, payload } = useFavorites();
+  const { favoriteList, isFavorite, toggleFavorite, players, matches, nations, only, toggle, hearAll, payload } = useFavorites();
   const { supported, permission, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(payload);
   // What the pages need to follow a match or a player, and to turn the alerts on.
   const follow = useMemo(() => ({
-    players, matches, only, toggle, hearAll,
+    players, matches, nations, only, toggle, hearAll,
     open: () => { setOverlay((prev) => ({ type: "following", from: prev && prev.type !== "following" ? prev : null })); window.scrollTo(0, 0); },
     alerts: { supported, permission, on: isSubscribed, busy: pushLoading, turnOn: async () => (await subscribe())?.success === true, turnOff: unsubscribe },
-  }), [players, matches, only, toggle, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
+  }), [players, matches, nations, only, toggle, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
   const { toggleTheme, isDark } = useTheme();
   const festive = isFestive();
   const installState = useInstallPrompt();
@@ -165,6 +170,7 @@ function App() {
     else if (x.kind === "player") setOverlay({ type: "player", id: x.id, from });
     else if (x.kind === "league") { setSelectedLeague(x.id); table("table"); }
     else if (x.kind === "cup") goTab(() => tickerOpenTournament(x.id));
+    else if (x.kind === "nation") goTab(() => openKenya(x.id));
     else if (x.kind === "season") goTab(() => openSeason(x.id));
     else if (x.id === "stats" || x.id === "moves") table(x.id);
     else if (x.id === "champions") goTab(() => { setTab("tournaments"); setCups({ mode: "seasons", tid: null, cat: null, view: null }); });
@@ -435,7 +441,7 @@ function App() {
           <TeamProfile teamUrl={overlay.url} teamName={overlay.name} league={overlay.league} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenMatch={openMatch} onOpenVersus={openVersus} isFavorite={isFavorite} toggleFavorite={toggleFavorite} />
         )}
         {overlay?.type === "player" && (
-          <PlayerProfile playerId={overlay.id} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenMatch={openMatch} />
+          <PlayerProfile playerId={overlay.id} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenMatch={openMatch} onOpenKenya={openKenya} />
         )}
         {overlay?.type === "match" && (
           <MatchDetail matchUrl={overlay.url} onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenPlayer={openPlayer} onOpenVersus={openVersus} />
@@ -456,7 +462,7 @@ function App() {
         {overlay?.type === "following" && (
           <Suspense fallback={<LoadingState message="Opening..." />}>
             <FollowingView teams={favoriteList} onAddTeams={() => setPickingTeams(true)} onSearch={openSearch} onOpenTeam={openTeam} onOpenPlayer={openPlayer}
-              onOpenMatch={openMatch} onBack={() => setOverlay(overlay.from || null)} />
+              onOpenKenya={() => openKenya(null)} onOpenMatch={openMatch} onBack={() => setOverlay(overlay.from || null)} />
           </Suspense>
         )}
 
@@ -480,6 +486,7 @@ function App() {
             onGoToResults={() => setTab("results")}
             onGoToFixtures={() => setTab("fixtures")}
             onGoToCups={() => setTab("tournaments")}
+            onOpenKenya={openKenya}
             onFollowTeams={() => setPickingTeams(true)}
           />
         )}
@@ -506,7 +513,7 @@ function App() {
           <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} isFavorite={isFavorite} />
         )}
 
-        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} onOpenSeason={openSeason} /></Suspense>}
+        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} onOpenSeason={openSeason} onOpenPlayer={openPlayer} /></Suspense>}
 
         {!overlay && tab === "results" && (
           <ResultsView results={results} leagues={leagues} loading={loadingResults} onOpenMatch={openMatch} isFavorite={isFavorite} />

@@ -1140,21 +1140,15 @@ def save_tournament(t: dict):
           t.get("description", ""), t.get("status", "upcoming"), datetime.now().isoformat()))
     conn.commit()
     conn.close()
+    _forget_tournament_matches()
 
 
 def load_tournaments() -> list:
-    conn = get_connection()
-    rows = conn.execute("SELECT id, name, start_date, end_date, venue, description, status FROM tournaments").fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    return _kept("tournaments", "SELECT id, name, start_date, end_date, venue, description, status FROM tournaments")
 
 
 def get_tournament(tournament_id: str):
-    conn = get_connection()
-    row = conn.execute("SELECT id, name, start_date, end_date, venue, description, status FROM tournaments WHERE id = ?",
-                       (tournament_id,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return next((t for t in load_tournaments() if t["id"] == tournament_id), None)
 
 
 def delete_tournament(tournament_id: str) -> bool:
@@ -1228,10 +1222,10 @@ def save_match_detail(match_id: str, data: dict, is_final: bool):
     conn.close()
 
 
-def save_sheet_scorers(match_id: str, events: list):
-    """Goal scorers named in the organisers' sheet, stored as the game's details. Never touches a game
-    that is linked to FIH's match centre (those details come from FIH)."""
-    data = json.dumps({"events": events, "source": "sheet"}, ensure_ascii=False)
+def save_sheet_scorers(match_id: str, events: list, source: str = "sheet"):
+    """Goal scorers named in the organisers' sheet, or in FIH's match system (source "tms"), stored as the game's
+    details. Never touches a game that is linked to FIH's match centre (those details come from there)."""
+    data = json.dumps({"events": events, "source": source}, ensure_ascii=False)
     conn = get_connection()
     conn.execute("""
         INSERT INTO tournament_match_details (match_id, sr_id, data_json, is_final, updated_at)
@@ -1244,7 +1238,7 @@ def save_sheet_scorers(match_id: str, events: list):
 
 
 def load_sheet_scorers(tournament_id: str) -> dict:
-    """{match_id: events} for one tournament's games whose scorers came from a sheet."""
+    """{match_id: events} for one tournament's games whose scorers came from a sheet or from FIH's match system."""
     conn = get_connection()
     rows = conn.execute("""SELECT d.match_id, d.data_json FROM tournament_match_details d
         JOIN tournament_matches m ON m.match_id = d.match_id
@@ -1256,7 +1250,7 @@ def load_sheet_scorers(tournament_id: str) -> dict:
             data = json.loads(r["data_json"] or "{}")
         except ValueError:
             continue
-        if data.get("source") == "sheet":
+        if data.get("source") in ("sheet", "tms"):
             out[r["match_id"]] = data.get("events") or []
     return out
 
@@ -1321,30 +1315,34 @@ def load_highlights(tournament_id: str = None) -> list:
     return [dict(r) for r in rows]
 
 
-# Every game of every tournament, kept in memory: the tournaments page, search pages and the live feeds read them
-# many times a minute, and reading the whole table each time was a large, steady part of the database's monthly
-# traffic (egress). The functions in this file that write games drop the copy; it is also re-read every
+# Every tournament and all of their games, kept in memory: the tournaments page, search pages and the live feeds read
+# them many times a minute, and reading the whole tables each time was a large, steady part of the database's monthly
+# traffic (egress). The functions in this file that write them drop the copy; it is also re-read every
 # 10 minutes, so a change made straight in the database shows within 10 minutes.
 _TM_CACHE_SECONDS = 600
-_tm_cache = {"at": 0.0, "rows": None, "gen": 0}
+_tm_cache = {"gen": 0, "tournaments": (0.0, None), "games": (0.0, None)}  # when each was read, and its rows
 
 
 def _forget_tournament_matches():
-    _tm_cache.update(at=0.0, rows=None, gen=_tm_cache["gen"] + 1)
+    _tm_cache.update(tournaments=(0.0, None), games=(0.0, None), gen=_tm_cache["gen"] + 1)
+
+
+def _kept(table: str, query: str) -> list:
+    at, rows = _tm_cache[table]
+    if rows is None or time.time() - at > _TM_CACHE_SECONDS:
+        gen = _tm_cache["gen"]
+        conn = get_connection()
+        rows = [dict(r) for r in conn.execute(query).fetchall()]
+        conn.close()
+        if gen == _tm_cache["gen"]:  # nothing was written while we read
+            _tm_cache[table] = (time.time(), rows)
+    return [dict(r) for r in rows]  # copies: callers may change them
 
 
 def load_tournament_matches(tournament_id: str = None) -> list:
-    rows = _tm_cache["rows"]
-    if rows is None or time.time() - _tm_cache["at"] > _TM_CACHE_SECONDS:
-        gen = _tm_cache["gen"]
-        conn = get_connection()
-        rows = [dict(r) for r in conn.execute(
-            "SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, "
-            "home_so, away_so, date, venue, entered_by FROM tournament_matches").fetchall()]
-        conn.close()
-        if gen == _tm_cache["gen"]:  # nothing was written while we read
-            _tm_cache.update(at=time.time(), rows=rows)
-    return [dict(r) for r in rows if not tournament_id or r["tournament_id"] == tournament_id]  # copies: callers may change them
+    rows = _kept("games", "SELECT match_id, tournament_id, stage, group_name, home_team, away_team, home_score, away_score, "
+                          "home_so, away_so, date, venue, entered_by FROM tournament_matches")
+    return [r for r in rows if not tournament_id or r["tournament_id"] == tournament_id]
 
 
 def delete_tournament_match(match_id: str) -> bool:

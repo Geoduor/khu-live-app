@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { getMatchDetail, peekMatchDetail } from "../api";
+import FanVote from "./FanVote";
 import HeadToHead from "./HeadToHead";
 import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
@@ -22,6 +23,9 @@ function stateOf(m, now = new Date()) {
   const day = parseKhuDate(m.date);
   return day && day < new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? "No score yet" : "Upcoming";
 }
+
+/** Which answer to "Who will win?" was right: "home", "draw" or "away"; "" before full time. */
+const winner = (h, a) => (h == null || a == null ? "" : h > a ? "home" : h < a ? "away" : "draw");
 
 const CARD_NAME = { green: "Green card", yellow: "Yellow card", red: "Red card" };
 
@@ -140,6 +144,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
           </div>
 
           {(data.is_live || stateOf(data) === "Upcoming") && <MatchActions match={{ ...data, match_url: matchUrl }} />}
+          {data.votes && <FanVote votes={data.votes} home={data.home_team} away={data.away_team} won={data.is_live ? "" : winner(data.home_score, data.away_score)} />}
 
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">

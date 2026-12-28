@@ -18,7 +18,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("the page behind the bell", () => {
   let last;
   const Page = ({ start = {}, teams = [], ...props }) => {
-    const [f, setF] = useState({ players: {}, matches: {}, teams: Object.fromEntries(teams.map((t) => [t, t])), only: false, ...start });
+    const [f, setF] = useState({ players: {}, matches: {}, nations: {}, teams: Object.fromEntries(teams.map((t) => [t, t])), only: false, ...start });
     last = f;
     const follow = { ...f, alerts: start.alerts || alerts(), hearAll: start.hearAll, open: () => {},
       toggle: (kind, key, info) => setF((p) => { const n = { ...p[kind] }; if (key in n) delete n[key]; else n[key] = info; return { ...p, [kind]: n }; }) };
@@ -38,6 +38,16 @@ describe("the page behind the bell", () => {
     expect(last.players).toEqual({});
     fireEvent.click(screen.getByRole("button", { name: "Follow Festus Onyango" })); // still on the page
     expect(last.players).toEqual({ a1: { name: "Festus Onyango", team: "Butali Warriors" } });
+  });
+  it("Kenya's teams are always there to follow, or to open", () => {
+    const openKenya = vi.fn();
+    render(<Page start={{ alerts: alerts({ on: true }) }} onOpenKenya={openKenya} />);
+    expect(screen.getByText(/You follow nothing yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Follow Kenya" }));
+    expect(last.nations).toEqual({ Kenya: "Kenya" });
+    expect(screen.queryByText(/You follow nothing/)).toBeNull();
+    fireEvent.click(region("National teams").getByText("Kenya"));
+    expect(openKenya).toHaveBeenCalled();
   });
   it("turns alerts on and off, and says when that failed", async () => {
     const a = alerts({ turnOn: vi.fn(() => Promise.resolve(false)) });

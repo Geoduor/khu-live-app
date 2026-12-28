@@ -21,6 +21,10 @@ TEAM_ALIASES = {
     "India": ["ind"], "Iran": ["iri", "irn", "ir iran", "islamic republic of iran"], "Kazakhstan": ["kaz"],
     "Kenya": ["ken"], "Nigeria": ["nga", "ngr", "nig"], "Poland": ["pol"], "South Africa": ["rsa", "zaf", "republic of south africa"],
     "Switzerland": ["sui", "che"], "Ukraine": ["ukr"], "Uruguay": ["uru", "ury"],
+    "Algeria": ["alg", "dza"], "Botswana": ["bot", "bwa"], "Burundi": ["bdi"], "Cameroon": ["cmr"], "Eswatini": ["swz", "swaziland"], "Ghana": ["gha"],
+    "Ivory Coast": ["civ", "cote d ivoire", "c te d ivoire"], "Malawi": ["maw", "mwi"], "Morocco": ["mar"], "Mozambique": ["moz"], "Namibia": ["nam"],
+    "Rwanda": ["rwa"], "Senegal": ["sen"], "Seychelles": ["sey", "syc"], "Sierra Leone": ["sle"], "Sudan": ["sud", "sdn"], "Tanzania": ["tan", "tza"],
+    "Togo": ["tog", "tgo"], "Tunisia": ["tun"], "Uganda": ["uga"], "Zambia": ["zam", "zmb"], "Zimbabwe": ["zim", "zwe"],
 }
 _LOOKUP = {}
 for canon, alts in TEAM_ALIASES.items():

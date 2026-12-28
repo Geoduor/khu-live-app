@@ -11,6 +11,8 @@ vi.mock("../api", () => ({
   peekKhuNews: () => null,
   getOnThisDay: () => Promise.resolve(day.now),
   peekOnThisDay: () => null,
+  getKenya: () => Promise.resolve({ teams: [] }),
+  peekKenya: () => null,
   peekLeaders: () => ({}),
   leadersOf: (d) => Object.fromEntries(Object.entries(d?.standings || {}).map(([k, v]) => [k, v.standings[0]])),
   peekLatestRoundup: () => null,
