@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSearchIndex, peekSearchIndex } from "../api";
 import { useSeasons } from "../hooks/useSeasons";
+import { TEAMS as NATIONAL } from "../utils/kenya";
 import { search } from "../utils/search";
+import Flag from "./Flag";
 import { SearchIcon } from "./HeaderIcons";
 import { PlayerAvatar } from "./PlayerProfile";
 import TeamLogo from "./TeamLogo";
@@ -9,7 +11,7 @@ import TeamLogo from "./TeamLogo";
 const FIRST = 5; // rows of a group before "Show all"
 const RECENT_KEY = "khu_searched"; // what was opened from here last, on this phone only
 const RECENT_MAX = 6;
-const TITLES = { clubs: "Clubs", players: "Players", leagues: "Leagues", cups: "Tournaments", seasons: "Past seasons", pages: "In the app" };
+const TITLES = { clubs: "Clubs", nations: "National teams", players: "Players", leagues: "Leagues", cups: "Tournaments", seasons: "Past seasons", pages: "In the app" };
 
 // Screens people look for by name, with the words they may type for them.
 const PAGES = [
@@ -36,6 +38,7 @@ function lists(index, leagues, seasons, shop) {
       kind: "club", id: c.url, title: c.name, league: c.league, logo: c.logo, say: [c.name, ...(c.was || [])],
       sub: c.until ? `Last season on record: ${c.until}` : `${league[c.league] || c.league}${c.was ? `, once ${c.was.join(", ")}` : ""}`,
     })),
+    nations: NATIONAL.map(([id, title, words]) => ({ kind: "nation", id, title, say: [title, words], sub: "Games, squads and records" })),
     players: (index?.players || []).map(([id, name, club, season, photo]) => ({ kind: "player", id, title: name, photo: Boolean(photo), say: name, sub: `${club}${season && season !== index.players[0][3] ? `, ${season}` : ""}` })),
     leagues: leagues.map((l) => ({ kind: "league", id: l.key, title: l.name, say: [l.name, l.short], sub: "Table, stats and transfers" })),
     cups: (index?.cups || []).map((t) => ({ kind: "cup", id: t.id, title: t.name, say: `${t.name} ${t.date.slice(0, 4)}`, sub: t.date.slice(0, 4) })),
@@ -49,6 +52,7 @@ function Row({ x, onOpen }) {
     <li>
       <button type="button" className="st-row" onClick={() => onOpen(x)}>
         {x.kind === "club" && <TeamLogo src={x.logo} name={x.title} className="st-logo" />}
+        {x.kind === "nation" && <Flag name="Kenya" />}
         {x.kind === "player" && <PlayerAvatar id={x.id} name={x.title} hasPhoto={x.photo} size={28} />}
         <span className="st-who"><b>{x.title}</b>{x.sub && <small>{x.sub}</small>}</span>
       </button>

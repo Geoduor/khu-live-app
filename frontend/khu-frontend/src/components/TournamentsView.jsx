@@ -8,6 +8,7 @@ import { isKenya, flagFor } from "../utils/flags";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
+import { daysBetween, parseDate, startsLabel, todayKey, weekdayRange } from "../utils/days";
 
 const STATUS_LABEL = { upcoming: "Upcoming", ongoing: "Live now", completed: "Completed" };
 
@@ -24,10 +25,6 @@ function dateRange(t) {
   }
   return fmt(t.start_date || t.end_date, true);
 }
-const todayKey = () => {
-  const n = new Date();
-  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-};
 // The stored status is set by hand, so work it out from the dates first
 // (a tournament whose last day has passed is over, whatever its scores say),
 // then from the scores.
@@ -39,37 +36,6 @@ function liveStatus(t, played, total) {
   if (total > 0 && played >= total) return "completed";
   if (played > 0 || (t.start_date && t.start_date <= today)) return "ongoing";
   return t.status;
-}
-
-function parseDate(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(s || "");
-  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
-}
-/** Whole days from date a to date b ("YYYY-MM-DD"), or null. */
-export function daysBetween(a, b) {
-  const pa = parseDate(a), pb = parseDate(b);
-  if (!pa || !pb) return null;
-  return Math.round((Date.UTC(pb.getFullYear(), pb.getMonth(), pb.getDate()) - Date.UTC(pa.getFullYear(), pa.getMonth(), pa.getDate())) / 86400000);
-}
-/** "Starts tomorrow", "Starts Saturday", "Starts in 12 days" — for a tournament that has not begun. */
-export function startsLabel(t, today = todayKey()) {
-  if (!t.start_date) return "Dates to be confirmed";
-  const n = daysBetween(today, t.start_date);
-  if (n == null) return "Upcoming";
-  if (n <= 0) return "Starts today";
-  if (n === 1) return "Starts tomorrow";
-  if (n < 7) return `Starts ${parseDate(t.start_date).toLocaleDateString("en-GB", { weekday: "long" })}`;
-  return `Starts in ${n} days`;
-}
-/** "Sat 19 – Sun 20 Dec 2026" */
-export function weekdayRange(t) {
-  const a = parseDate(t.start_date), b = parseDate(t.end_date || t.start_date);
-  if (!a) return "Dates to be confirmed";
-  const wd = (d) => d.toLocaleDateString("en-GB", { weekday: "short" });
-  const mon = (d) => d.toLocaleDateString("en-GB", { month: "short" });
-  if (!b || a.getTime() === b.getTime()) return `${wd(a)} ${a.getDate()} ${mon(a)} ${a.getFullYear()}`;
-  const sameMonth = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
-  return `${wd(a)} ${a.getDate()}${sameMonth ? "" : ` ${mon(a)}`} – ${wd(b)} ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
 }
 
 /**
@@ -194,7 +160,7 @@ function ProgressRing({ played, total }) {
  * the league tables/fixtures/results. List → tap a tournament → its
  * matches (by day) and pools.
  */
-export default function TournamentsView({ selectedId: selectedProp, onSelect, detailPlace, onDetailPlace } = {}) {
+export default function TournamentsView({ selectedId: selectedProp, onSelect, detailPlace, onDetailPlace, onOpenKenya } = {}) {
   const [list, setList] = useState(() => peekTournaments()?.tournaments || null);
   const [error, setError] = useState("");
   const [ownId, setOwnId] = useState(null);
@@ -211,7 +177,7 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
   useEffect(() => { load(); }, [load]);
 
   if (selectedId) {
-    return <TournamentDetail id={selectedId} onBack={() => setSelectedId(null)} place={detailPlace} onPlace={onDetailPlace} />;
+    return <TournamentDetail id={selectedId} onBack={() => setSelectedId(null)} place={detailPlace} onPlace={onDetailPlace} onOpenKenya={onOpenKenya} />;
   }
 
   const order = { ongoing: 0, upcoming: 1, completed: 2 };
@@ -452,7 +418,7 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
                   {events.map((e, i) => (
                     <li key={i} className={`ms-ev ms-${e.team}`}>
                       <span className="ms-t">{e.time || ""}</span>
-                      <span className="ms-who"><EvIcon kind={e.kind} /><span>{e.player}{e.kind !== "goal" ? <em>{EV_LABEL[e.kind]}</em> : null}</span></span>
+                      <span className="ms-who"><EvIcon kind={e.kind} /><span>{e.player}{(e.kind !== "goal" || e.how) && <em>{e.kind === "goal" ? e.how : EV_LABEL[e.kind]}</em>}</span></span>
                     </li>
                   ))}
                 </ol>
@@ -468,8 +434,8 @@ function MatchSheet({ tid, m, onClose, onWatch }) {
   );
 }
 
-/** Top scorers from the organisers' sheet: rank, player, team, goals (players level on goals share a rank). */
-function ScorersTable({ rows, pick }) {
+/** Top scorers: rank, player, team, goals (players level on goals share a rank). from: "fih", or the organisers' sheet. */
+function ScorersTable({ rows, pick, from }) {
   let rank = 0, last = null;
   const ranked = rows.map((r, i) => { if (r.goals !== last) { rank = i + 1; last = r.goals; } return { ...r, rank }; });
   const goals = rows.reduce((n, r) => n + r.goals, 0);
@@ -493,7 +459,7 @@ function ScorersTable({ rows, pick }) {
           </tbody>
         </table>
       </section>
-      <p className="tn-key">From the scorers the organisers write in their results sheet. A goal with no scorer named isn't counted.</p>
+      <p className="tn-key">{from === "fih" ? "From FIH, the world hockey federation." : "From the scorers the organisers write in their results sheet."} A goal with no scorer named isn&apos;t counted.</p>
     </div>
   );
 }
@@ -575,7 +541,7 @@ function PoolTable({ pool, formOf, pick, onShare }) {
   );
 }
 
-function TournamentDetail({ id, onBack, place, onPlace }) {
+function TournamentDetail({ id, onBack, place, onPlace, onOpenKenya }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [tab, setTabState] = useState(["tables", "matches", "scorers"].includes(place?.view) ? place.view : "");
@@ -622,6 +588,8 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
   const divisions = useMemo(() => orderDivisions([...cats, ...confDivs.map((d) => d.name)]), [cats, confDivs]);
   const active = divisions.find((c) => c.toLowerCase() === catSlug) || divisions[0] || "";
   const exhibition = isExhibition(active);
+  // Kenya's own page for this tournament: the men's, or the women's when those are chosen.
+  const kenya = (data?.kenya || []).find((k) => k.team.startsWith("women") === /^(women|ladies|girls)$/i.test(active)) || data?.kenya?.[0];
 
   // Games carry their division in the stage ("Men – Pool A"); if none do, the tournament is one competition.
   const mine = useMemo(() => matches.filter((m) => !cats.length || catOf(m.stage) === active), [matches, cats, active]);
@@ -757,6 +725,10 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
             </button>
           )}
 
+          {kenya && onOpenKenya && (
+            <button type="button" className="ke-link ke-link-flag" onClick={() => onOpenKenya(kenya.team, String(kenya.id))}><Flag name="Kenya" size="sm" />{kenya.name}: results and squads</button>
+          )}
+
           {divisions.length > 1 && (
             <div className="tv-seg tn-seg" role="tablist" aria-label="Competition">
               {divisions.map((c) => (
@@ -784,7 +756,7 @@ function TournamentDetail({ id, onBack, place, onPlace }) {
                 </div>
               )}
 
-              {shownTab === "scorers" && <ScorersTable rows={scorers} pick={pick} />}
+              {shownTab === "scorers" && <ScorersTable rows={scorers} pick={pick} from={data.scorers_from} />}
 
               {shownTab === "matches" && (
                 mine.length === 0 ? (

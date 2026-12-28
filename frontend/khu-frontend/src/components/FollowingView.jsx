@@ -2,7 +2,9 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { getAllStandings, peekAllStandings } from "../api";
 import { isIOSDevice, isStandaloneAlready } from "../hooks/useInstallPrompt";
 import { friendlyDate } from "../utils/khuDate";
+import { KENYA } from "../utils/kenya";
 import { FollowContext } from "../utils/navContext";
+import Flag from "./Flag";
 import FollowStar from "./FollowStar";
 import { PlayerAvatar } from "./PlayerProfile";
 import TeamLogo from "./TeamLogo";
@@ -35,7 +37,7 @@ function Alerts({ follow, nothing }) {
       {!alerts.on && problem && <p className="fo-note">{problem}</p>}
       {!alerts.on && failed && !problem && <p className="fo-note" role="alert">{failed}</p>}
       <ul>
-        <li><b>Your clubs and matches:</b> 30 minutes before, the start, every goal and full time.</li>
+        <li><b>Your clubs and matches, and Kenya:</b> 30 minutes before, the start, every goal and full time.</li>
         <li><b>Your players:</b> their goals, when KHU names the scorers of the game.</li>
       </ul>
       {alerts.on && nothing && (only
@@ -67,7 +69,7 @@ function List({ title, rows, empty, action }) {
  * Everything this phone follows, and its alerts: the page behind the bell. What was on the list when the page opened
  * stays on it with an empty star after one tap, so a slip of the finger is put right with another.
  */
-export default function FollowingView({ teams, onAddTeams, onSearch, onOpenTeam, onOpenPlayer, onOpenMatch, onBack }) {
+export default function FollowingView({ teams, onAddTeams, onSearch, onOpenTeam, onOpenPlayer, onOpenMatch, onOpenKenya, onBack }) {
   const follow = useContext(FollowContext);
   const [before] = useState(() => ({ teams: Object.fromEntries(teams.map((t) => [t.team_url, t.team_name])), players: follow.players, matches: follow.matches }));
   const now = { teams: Object.fromEntries(teams.map((t) => [t.team_url, t.team_name])), players: follow.players, matches: follow.matches };
@@ -86,13 +88,17 @@ export default function FollowingView({ teams, onAddTeams, onSearch, onOpenTeam,
     <div className="section">
       <button className="back-btn" onClick={onBack}>← Back</button>
       <div className="sec-head"><h1 className="sec-title">Following</h1></div>
-      <Alerts follow={follow} nothing={!teams.length && !Object.keys(follow.players).length && !Object.keys(follow.matches).length} />
+      <Alerts follow={follow} nothing={!teams.length && ![follow.players, follow.matches, follow.nations].some((x) => Object.keys(x).length)} />
       <List title="Clubs" empty="Follow a club to see its games first."
         action={<button type="button" className="find-clear" onClick={onAddTeams}>Add clubs</button>}
         rows={rows("teams", (key, name) => {
           const c = club(key, name);
           return { name, sub: c.league || "", icon: <TeamLogo src={c.team_logo_url} name={name} className="st-logo" />, onOpen: () => onOpenTeam(key, name, c.short || "") };
         })} />
+      <List title="National teams" rows={[{
+        key: KENYA, name: KENYA, sub: "Men and women, senior, under 21 and under 18", icon: <Flag name={KENYA} />, onOpen: onOpenKenya,
+        on: KENYA in follow.nations, onToggle: () => follow.toggle("nations", KENYA, KENYA),
+      }]} />
       <List title="Players" empty="Open a player and tap the star."
         action={<button type="button" className="find-clear" onClick={onSearch}>Find a player</button>}
         rows={rows("players", (id, p) => ({ name: p.name, sub: p.team, icon: <PlayerAvatar id={id} name={p.name} hasPhoto={p.photo} size={28} />, onOpen: () => onOpenPlayer(id) }))} />

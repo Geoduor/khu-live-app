@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useState } from "react";
 import { getPlayer, playerPhotoUrl } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
+import Flag from "./Flag";
 import FollowStar from "./FollowStar";
 import TeamLogo from "./TeamLogo";
 import { TrophyIcon } from "./Icons";
@@ -29,10 +30,13 @@ function record(s) {
   return parts.filter(Boolean).join(", ");
 }
 
-/** One player: photo, details, clubs, awards, and the goals and cards on record. */
-export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatch }) {
+const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** One player: photo, details, clubs, awards, tournaments for Kenya, and the goals and cards on record. */
+export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatch, onOpenKenya }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
+  const [allForKenya, setAllForKenya] = useState(false);
   const follow = useContext(FollowContext);
   // A player has an address for every club they were at. Followed under any of them is followed.
   const followed = data && follow ? [data.player_id, ...(data.ids || [])].find((id) => follow.players[id]) : "";
@@ -41,6 +45,7 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatc
     let alive = true;
     setData(null);
     setError(false);
+    setAllForKenya(false);
     getPlayer(playerId)
       .then((d) => alive && setData(d))
       .catch(() => alive && setError(true));
@@ -88,6 +93,21 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatc
               <ul className="pl-clubs">
                 {data.awards.map((a) => <li key={`${a.season}|${a.award}`}><b>{a.season}</b><TrophyIcon size={18} className="sn-cup" /><span>{a.award}, {a.league}</span></li>)}
               </ul>
+            </div>
+          )}
+
+          {data.kenya?.events?.length > 0 && (
+            <div className="profile-block">
+              <div className="profile-block-title">Played for Kenya</div>
+              <div className="mr-lg">
+                <ul className="st-list">
+                  {data.kenya.events.slice(0, allForKenya ? undefined : 5).map((e) => (
+                    <li key={e.id}><button type="button" className="st-row" onClick={() => onOpenKenya(e.team, String(e.id))}><Flag name="Kenya" /><span className="st-who"><b>{e.event}</b><small>{[e.short, count(e.games, "game"), e.goals && count(e.goals, "goal"), e.captain && "captain"].filter(Boolean).join(", ")}</small></span></button></li>
+                  ))}
+                </ul>
+                {!allForKenya && data.kenya.events.length > 5 && <button type="button" className="st-all" onClick={() => setAllForKenya(true)}>Show all {data.kenya.events.length}</button>}
+              </div>
+              {data.kenya.caps > 0 && <div className="ts-note">{count(data.kenya.caps, "cap")}: games for the senior eleven-a-side team, as FIH counts them.</div>}
             </div>
           )}
 

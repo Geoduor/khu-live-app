@@ -4,6 +4,7 @@ import TeamLogo from "./TeamLogo";
 import SponsorSlot from "./SponsorSlot";
 import { shortHeadline } from "./RoundupLink";
 import { HomeNews } from "./KhuNews";
+import HomeKenya from "./HomeKenya";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { parseKhuDate } from "../utils/khuDate";
@@ -18,10 +19,11 @@ import { getAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLea
  *      match as the first card; without videos, one featured match instead.
  *   2. Four tiles: last matchday, next matchday, the weekend round-up and your
  *      team. Each opens the full page for it.
- *   3. Results and fixtures as small side-scrolling cards, so a busy weekend
+ *   3. Kenya's national teams, from a month before a tournament until it is over (HomeKenya.jsx).
+ *   4. Results and fixtures as small side-scrolling cards, so a busy weekend
  *      never makes the page longer.
- *   4. The top of the main tables, with all eight a tap away.
- *   5. Games of earlier seasons played on this day, and the two newest posts of KHU's own website (KhuNews.jsx).
+ *   5. The top of the main tables, with all eight a tap away.
+ *   6. Games of earlier seasons played on this day, and the two newest posts of KHU's own website (KhuNews.jsx).
  * Everything that opens a page is a real link (AppLink): this screen is also drawn on the server, so it can be
  * read and used before the app has loaded (docs/HOME_PAGE.md).
  * Sharing, favourite stars and full match details stay on the match page and
@@ -176,7 +178,7 @@ function Featured({ m, mode, onOpenMatch }) {
 }
 
 export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live, loadingFixtures, loadingResults,
-  onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onOpenNews, onGoToResults, onGoToFixtures, onGoToCups, onFollowTeams }) {
+  onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onOpenNews, onGoToResults, onGoToFixtures, onGoToCups, onOpenKenya, onFollowTeams }) {
   const liveList = useMemo(() => (live?.live || []).filter((m) => m.home_team), [live]);
   const resultList = useMemo(() => results?.most_recent || results?.results || [], [results]);
   const fixtureList = useMemo(() => (fixtures?.fixtures || []).filter((m) => m && m.home_team), [fixtures]);
@@ -331,6 +333,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
       </div>
 
       <Rail title="Live now" items={liveRest} mode="live" isMine={isMine} onOpenMatch={onOpenMatch} />
+      <HomeKenya onOpen={onOpenKenya} />
       <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" moreHref="/results/" onMore={onGoToResults}
         items={byLeague(lastDay)} mode="results" isMine={isMine} onOpenMatch={onOpenMatch} />
       <Rail title="Coming up" sub={spanLabel(nextDay.map((x) => x.d))} more="All fixtures" moreHref="/fixtures/" onMore={onGoToFixtures}

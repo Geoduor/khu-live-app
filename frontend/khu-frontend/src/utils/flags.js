@@ -13,9 +13,12 @@ const ISO = {
   switzerland: "ch", tanzania: "tz", thailand: "th", trinidad: "tt", "trinidad and tobago": "tt", turkey: "tr",
   uganda: "ug", ukraine: "ua", "united states": "us", usa: "us", uruguay: "uy", wales: "gb-wls", zambia: "zm",
   zimbabwe: "zw", "dominican republic": "do", "united arab emirates": "ae", uae: "ae",
+  afghanistan: "af", azerbaijan: "az", belarus: "by", burundi: "bi", cameroon: "cm", eswatini: "sz", "ivory coast": "ci", morocco: "ma",
+  mozambique: "mz", rwanda: "rw", senegal: "sn", seychelles: "sc", "sierra leone": "sl", sudan: "sd", togo: "tg", tunisia: "tn",
+  vanuatu: "vu", "west germany": "de",
 };
 const FILES = import.meta.glob(
-  "../../node_modules/flag-icons/flags/4x3/{dz,ar,au,at,bd,be,bw,br,ca,cl,cn,cz,eg,gb-eng,fj,fr,de,gh,gb,in,id,ir,ie,it,jp,kz,ke,kr,my,mw,mx,na,nl,nz,ng,om,pk,py,pl,pr,gb-sct,sg,za,es,lk,ch,tz,th,tt,tr,ug,ua,us,uy,gb-wls,zm,zw,do,ae}.svg",
+  "../../node_modules/flag-icons/flags/4x3/{dz,ar,au,at,bd,be,bw,br,ca,cl,cn,cz,eg,gb-eng,fj,fr,de,gh,gb,in,id,ir,ie,it,jp,kz,ke,kr,my,mw,mx,na,nl,nz,ng,om,pk,py,pl,pr,gb-sct,sg,za,es,lk,ch,tz,th,tt,tr,ug,ua,us,uy,gb-wls,zm,zw,do,ae,af,az,by,bi,cm,sz,ci,ma,mz,rw,sn,sc,sl,sd,tg,tn,vu}.svg",
   { query: "?url&no-inline", import: "default", eager: true }
 );
 const URLS = {};

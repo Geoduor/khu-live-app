@@ -174,6 +174,14 @@ export const peekTournaments = () => peek("/api/tournaments");
 export const getTournament = (id) => api.get(`/api/tournaments/${encodeURIComponent(id)}`).then(r => r.data);
 export const getTournamentMatch = (id, matchId) => api.get(`/api/tournaments/${encodeURIComponent(id)}/match/${encodeURIComponent(matchId)}`).then(r => r.data);
 
+// ── Kenya's national teams (backend: kenya.py) ──
+/** The six teams and what each plays next. */
+export const getKenya = () => kept("/api/kenya");
+export const peekKenya = () => peek("/api/kenya");
+/** One team: next game, tournaments with games and squads, finishes, opponents, scorers. team: "men", "women-u21", … */
+export const getKenyaTeam = (team) => kept(`/api/kenya/${team}`);
+export const peekKenyaTeam = (team) => peek(`/api/kenya/${team}`);
+
 // ── Past matches archive + status notices ──
 export const getMatchHistory = (params = {}) => kept("/api/matches/history", params);
 export const peekMatchHistory = (params = {}) => peek("/api/matches/history", params);

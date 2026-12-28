@@ -8,6 +8,7 @@ export const PAGES = [
   ["/results/", "Latest results"],
   ["/fixtures/", "Fixtures"],
   ["/tournaments/", "Tournaments"],
+  ["/kenya/", "Kenya national teams"],
   ["/news/", "Weekend round-ups"],
   ["/teams/", "Teams"],
   ["/seasons/", "Past seasons"],
