@@ -294,6 +294,7 @@ check("rules: only public read pages have a lifetime", freshSeconds(new Request(
   && freshSeconds(new Request("https://x/api/live"), new URL("https://x/api/live")) === 10);
 const fresh = (p) => freshSeconds(new Request(`https://x${p}`), new URL(`https://x${p}`));
 check("Kenya's teams and single games are kept for a few seconds, nothing else under that address", fresh("/api/kenya") === 15 && fresh("/api/kenya/men-u21") === 15 && fresh("/api/kenya/game/21793") === 15 && fresh("/api/kenya/game/x") === 0 && fresh("/api/kenya/game/1/2") === 0);
+check("Kenya's umpires and clubs change rarely: kept for ten minutes", fresh("/api/kenya/umpires") === 600 && fresh("/api/kenya/clubs") === 600 && fresh("/api/kenya/umpires/1") === 0);
 
 console.log("IPv6 rotation");
 const { ipKey } = await import("./worker.js");

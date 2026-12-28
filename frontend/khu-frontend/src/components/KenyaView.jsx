@@ -7,15 +7,18 @@ import ErrorState from "./ErrorState";
 import FanVote from "./FanVote";
 import Flag from "./Flag";
 import { PinIcon, TrophyIcon } from "./Icons";
+import KenyaClubs from "./KenyaClubs";
 import KenyaEvent from "./KenyaEvent";
 import KenyaGame from "./KenyaGame";
 import { Card, dates, finished, played, plural, useFirst, wdl } from "./KenyaParts";
 import KenyaRanking, { RankingCard } from "./KenyaRanking";
 import KenyaRoad from "./KenyaRoad";
+import KenyaUmpires from "./KenyaUmpires";
 import LoadingState from "./LoadingState";
 import { AlertButton, GroundLink } from "./MatchActions";
 
 const SIDES = [["men", "Men"], ["women", "Women"]];
+const MORE = [["umpires", "Kenyan umpires abroad", "Who they are, their games and their tournaments"], ["clubs", "Kenyan clubs in Africa", "Their medals at Africa's club cup since 1990"]];
 const AGES = [["", "Senior"], ["-u21", "Under 21"], ["-u18", "Under 18"]];
 
 const andList = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : String(list[0]));
@@ -136,11 +139,30 @@ function Records({ data, onOpenPlayer, onEvent, onGame }) {
 }
 
 /**
- * Kenya's national teams: a part of the Cups tab. place: {cat: team, tid: one of its tournaments, game: one of its games, view: a tab or "ranking"}, kept
- * in the address; without a team it opens on the one that plays next. From FIH's records and the app's own tournaments
- * (backend: kenya.py).
+ * Kenya in the Cups tab: the six national teams, the umpires abroad (view "umpires", tid: one of them) and the clubs at
+ * Africa's club cup (view "clubs", cat: women or men). All of it is kept in the address.
  */
-export default function KenyaView({ place, onPlace, onOpenPlayer, onOpenTournament }) {
+export default function KenyaView(props) {
+  const { place, onPlace, onOpenTeam } = props;
+  const from = useRef(null); // where a game was opened from, for its Back button
+  const back = useRef(null); // the same for the umpires and the clubs
+  const open = (next) => { onPlace({ cat: null, tid: null, view: null, ...next }); window.scrollTo(0, 0); };
+  const home = () => { open(back.current || {}); back.current = null; };
+  if (place.view === "umpires") {
+    const list = () => open({ view: "umpires" });
+    return <div className="section"><KenyaUmpires id={place.tid} onPerson={(id) => open({ view: "umpires", tid: id })} onBack={place.tid && !back.current?.game ? list : home} /></div>;
+  }
+  if (place.view === "clubs") {
+    return <div className="section"><KenyaClubs side={place.cat || "women"} onSide={(cat) => onPlace({ cat, tid: null, view: "clubs" })} onBack={home} onOpenTeam={onOpenTeam} /></div>;
+  }
+  return <Teams {...props} from={from} onMore={(next, here) => { back.current = here; open(next); }} />;
+}
+
+/**
+ * The national teams. place: {cat: team, tid: one of its tournaments, game: one of its games, view: a tab or "ranking"}; without a
+ * team it opens on the one that plays next. From FIH's records and the app's own tournaments (backend: kenya.py).
+ */
+function Teams({ place, from, onPlace, onOpenPlayer, onOpenTournament, onMore }) {
   const [front, setFront] = useState(() => peekKenya());
   const team = place.cat || (front && (front.next?.team || "men"));
   const [data, setData] = useState(() => (team ? peekKenyaTeam(team) : null));
@@ -167,13 +189,13 @@ export default function KenyaView({ place, onPlace, onOpenPlayer, onOpenTourname
     return () => { alive = false; clearInterval(iv); };
   }, [team, live]);
 
-  const from = useRef(null); // where a game was opened from, for its Back button
   const go = (next) => { onPlace({ cat: team, tid: null, view: null, ...next }); window.scrollTo(0, 0); };
   const openEvent = (id) => go({ tid: String(id) });
   /** g: a game with its event. One without a page at FIH opens the tournament. */
   const openGame = (g) => { from.current = place.view ? { view: place.view } : null; go({ tid: String(g.event.id), ...(g.fih ? { game: String(g.fih) } : {}) }); };
   if (place.tid && place.game) {
-    return <div className="section"><KenyaGame key={place.game} number={place.game} onBack={() => { go(from.current || { tid: place.tid }); from.current = null; }} onOpenPlayer={onOpenPlayer} /></div>;
+    return <div className="section"><KenyaGame key={place.game} number={place.game} onBack={() => { go(from.current || { tid: place.tid }); from.current = null; }} onOpenPlayer={onOpenPlayer}
+      onOpenUmpire={(id) => onMore({ view: "umpires", tid: String(id) }, { cat: team, tid: place.tid, game: place.game })} /></div>;
   }
   const event = place.tid && shown?.events.find((e) => String(e.id) === String(place.tid) && e.games.length);
   if (event) {
@@ -216,6 +238,12 @@ export default function KenyaView({ place, onPlace, onOpenPlayer, onOpenTourname
             {tab === "tournaments" && <Tournaments data={shown} past={past} onEvent={openEvent} />}
             {tab === "records" && <Records data={shown} onOpenPlayer={onOpenPlayer} onEvent={openEvent} onGame={openGame} />}
           </div>
+          <section className="mr-lg st-card" aria-label="More from Kenyan hockey">
+            <div className="mr-lgh st-head"><b>More from Kenyan hockey</b></div>
+            <ul className="st-list">
+              {MORE.map(([view, title, sub]) => <li key={view}><button type="button" className="st-row ke-more" onClick={() => onMore({ view, cat: view === "clubs" ? side : null }, { cat: place.cat, view: place.view })}><span className="st-who"><b>{title}</b><small>{sub}</small></span></button></li>)}
+            </ul>
+          </section>
           <p className="tn-key ke-source">
             Games, squads and places come from <a href="https://tms.fih.ch" target="_blank" rel="noopener noreferrer">FIH, the world hockey federation</a>. It has the Olympic Games and World
             Cups since 1956 and African tournaments since 2013. Finishes from before that are from the African Hockey Federation and Wikipedia.

@@ -8,6 +8,8 @@
 //   #/tournaments/kenya/men-u21/1772            Cups → Kenya, a team, one of its tournaments
 //   #/tournaments/kenya/men/1815/21793          ...and one game of that tournament, by its number at FIH
 //   #/tournaments/kenya/women/ranking           ...or its world ranking, or one of its tabs
+//   #/tournaments/kenya/umpires/11400           Kenya's umpires abroad, and one of them
+//   #/tournaments/kenya/clubs/men               Kenyan clubs at Africa's club cup
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
@@ -24,6 +26,7 @@ const VIEWS = ["matches", "tables", "scorers"];
 const TABLE_VIEWS = ["stats", "moves", "results"]; // besides the table itself
 export const KENYA_TEAMS = ["men", "women", "men-u21", "women-u21", "men-u18", "women-u18"];
 const KENYA_VIEWS = ["tournaments", "records", "ranking"]; // besides what a team's page opens on
+export const KENYA_PAGES = ["umpires", "clubs"]; // pages that belong to no team
 const EVENT_RE = /^[A-Za-z0-9_.-]{1,90}$/;
 const GAME_RE = /^\d{1,8}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
@@ -89,6 +92,10 @@ export function parseHash(hash) {
           out.cups.tid = parts[3];
           if (GAME_RE.test(parts[4] || "")) out.cups.game = parts[4];
         }
+      } else if (KENYA_PAGES.includes(parts[2])) {
+        out.cups.view = parts[2];
+        if (parts[2] === "umpires" && GAME_RE.test(parts[3] || "")) out.cups.tid = parts[3];
+        if (parts[2] === "clubs" && KENYA_TEAMS.includes(parts[3])) out.cups.cat = parts[3].split("-")[0];
       }
     }
     else if (parts[1] === "t" && parts[2] && TID_RE.test(parts[2])) {
@@ -115,7 +122,11 @@ export function buildHash(place) {
       else if (c.mode === "kenya") {
         const game = GAME_RE.test(c.game || "") ? `/${c.game}` : "";
         const page = c.tid && EVENT_RE.test(c.tid) ? c.tid + game : KENYA_VIEWS.includes(c.view) ? c.view : "";
-        path += `/kenya${KENYA_TEAMS.includes(c.cat) ? `/${c.cat}${page && `/${page}`}` : ""}`;
+        const team = KENYA_TEAMS.includes(c.cat);
+        if (KENYA_PAGES.includes(c.view)) {
+          const part = c.view === "umpires" ? GAME_RE.test(c.tid || "") && c.tid : team && c.cat.split("-")[0];
+          path += `/kenya/${c.view}${part ? `/${part}` : ""}`;
+        } else path += `/kenya${team ? `/${c.cat}${page && `/${page}`}` : ""}`;
       }
       else if (c.tid && TID_RE.test(c.tid)) {
         path += `/t/${c.tid}`;
@@ -151,14 +162,18 @@ export function readInitial(win = typeof window !== "undefined" ? window : null)
 
 // Does going from one address to the next open a new screen the phone's Back button should close?
 // Opening a team, match, player, shop, bracket, the news, the search or head-to-head does, and so do opening a past season,
-// one of Kenya's tournaments
+// going deeper into Kenya's pages
 // and leaving Home for another tab (so Back from any tab returns Home, like a native app). Moving between
 // the other tabs, or changing a league, the past season's year or a Cups view, just updates the address.
+const wide = (c) => c.mode === "kenya" && KENYA_PAGES.includes(c.view);
+/** 0 one of Kenya's teams, 1 its ranking, the umpires or the clubs, 2 a tournament or one umpire, 3 a game. */
+const depth = (c) => (c.mode !== "kenya" ? 0 : c.game ? 3 : c.tid ? 2 : c.view === "ranking" || wide(c) ? 1 : 0);
+
 function opensScreen(from, to) {
   if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
   if (to.past && !from.past && !to.overlay && !from.overlay) return true;
-  if (to.cups.mode === "kenya" && to.cups.tid && !(from.cups.mode === "kenya" && from.cups.tid) && !to.overlay) return true;
+  if (!to.overlay && (depth(to.cups) > depth(from.cups) || (wide(to.cups) && !wide(from.cups)))) return true;
   return from.tab === "home" && !from.overlay && to.tab !== "home" && !to.overlay;
 }
 

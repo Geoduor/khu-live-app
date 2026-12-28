@@ -264,6 +264,8 @@ same form: the entry is kept because it carries scorers. Tested in
   single games in full, `tms_new.py` adds new tournaments, and `tms_pages.py` is the only file that knows how FIH's pages look. The past is
   a file (`past_data/kenya.json`); new tournaments come from the app's own. Under-18 players may be named in the app but
   not on the pages for search engines (`seo_kenya.py`).
+- Two things about Kenya have no source a program can read and are changed by hand: a new edition of Africa's club cup
+  (`past_data/africa_clubs.json`, with its source) and the panels on FIH's list of umpires, a PDF (`panel` in `past_data/officials.json`).
 - Fan votes (`fan_votes.py`) store no phone number, name, address or unscrambled id. Keep it so, and never present them as odds.
 - Live data must not be served stale: in `edge/worker.js` live routes carry the
   `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint.

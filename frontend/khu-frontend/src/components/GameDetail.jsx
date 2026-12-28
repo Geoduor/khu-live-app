@@ -95,19 +95,21 @@ export function Lineups({ lineups, home, away, events = [], over = true, onOpenP
   );
 }
 
-/** The umpires, and in small print the other officials. */
-export function Officials({ rows }) {
+/** The umpires, and in small print the other officials. One from Kenya opens their own page. */
+export function Officials({ rows, onOpenUmpire }) {
   if (!rows?.length) return null;
+  const page = (o) => (o.country === KENYA && o.id && onOpenUmpire ? () => onOpenUmpire(o.id) : null);
   const main = rows.filter((o) => /umpire/i.test(o.role) && !/reserve/i.test(o.role)), rest = rows.filter((o) => !main.includes(o));
   return (
     <section className="mr-lg st-card" aria-label="Umpires">
       <div className="mr-lgh st-head"><b>Umpires</b></div>
       <ul className="st-list">
-        {main.map((o) => (
-          <li key={o.name}><div className="st-row"><Flag name={o.country} /><span className="st-who"><b>{o.name}</b><small>{[o.country, /video/i.test(o.role) && "video umpire"].filter(Boolean).join(", ")}</small></span></div></li>
-        ))}
+        {main.map((o) => {
+          const inner = <><Flag name={o.country} /><span className="st-who"><b>{o.name}</b><small>{[o.country, /video/i.test(o.role) && "video umpire"].filter(Boolean).join(", ")}</small></span></>;
+          return <li key={o.name}>{page(o) ? <button type="button" className="st-row" onClick={page(o)}>{inner}</button> : <div className="st-row">{inner}</div>}</li>;
+        })}
       </ul>
-      {rest.length > 0 && <p className="ke-note">{rest.map((o) => `${lower(o.role)}: ${o.name}${o.country ? ` (${o.country})` : ""}`).join(". ")}.</p>}
+      {rest.length > 0 && <p className="ke-note">{rest.map((o, i) => <span key={i}>{i > 0 && " "}{lower(o.role)}: {page(o) ? <button type="button" className="gd-link" onClick={page(o)}>{o.name}</button> : o.name}{o.country && ` (${o.country})`}.</span>)}</p>}
     </section>
   );
 }

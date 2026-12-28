@@ -174,6 +174,7 @@ function App() {
     else if (x.kind === "season") goTab(() => openSeason(x.id));
     else if (x.id === "stats" || x.id === "moves") table(x.id);
     else if (x.id === "champions") goTab(() => { setTab("tournaments"); setCups({ mode: "seasons", tid: null, cat: null, view: null }); });
+    else if (x.id === "umpires" || x.id === "africa") goTab(() => { setTab("tournaments"); setCups({ mode: "kenya", tid: null, cat: null, view: x.id === "africa" ? "clubs" : x.id }); });
     else if (["news", "following", "bracket", "shop"].includes(x.id)) setOverlay({ type: x.id, from });
     else goTab(() => setTab(x.id));
     window.scrollTo(0, 0);
@@ -513,7 +514,7 @@ function App() {
           <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} isFavorite={isFavorite} />
         )}
 
-        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} onOpenSeason={openSeason} onOpenPlayer={openPlayer} /></Suspense>}
+        {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} onOpenSeason={openSeason} onOpenPlayer={openPlayer} onOpenTeam={openTeam} /></Suspense>}
 
         {!overlay && tab === "results" && (
           <ResultsView results={results} leagues={leagues} loading={loadingResults} onOpenMatch={openMatch} isFavorite={isFavorite} />

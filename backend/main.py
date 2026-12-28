@@ -60,8 +60,10 @@ import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
 import fan_votes
+import africa_clubs
 import kenya as _kenya
 import sheet_feed
+import officials
 import rankings
 import tms_feed
 import tms_games
@@ -5013,6 +5015,24 @@ def kenya_teams():
     return _kenya.front(_kenya_events(), _seo_today().isoformat())
 
 
+@app.get("/api/kenya/umpires")
+def kenya_umpires():
+    """Kenya's umpires and officials at international tournaments: internationals, and every tournament they worked at."""
+    return officials.page(db)
+
+
+@app.get("/api/kenya/clubs")
+def kenya_clubs():
+    """Kenyan clubs at Africa's club cup: medals by club, and every edition."""
+    return africa_clubs.page(_seo_today().isoformat(), _club_link)
+
+
+def _club_link(club: str, side: str) -> dict:
+    """{url, badge, league} for opening a club's page here; {} for a club that has none."""
+    url, short = _pdata.page(club), "PLW" if side == "women" else "PLM"
+    return {"url": url, "badge": _badge_of(club, short), "league": short} if url else {}
+
+
 @app.get("/api/kenya/{team}")
 def kenya_team(team: str):
     """One national team: next game, world ranking, the road to the next big tournaments, every tournament with its games and
@@ -5045,7 +5065,7 @@ def tms_feed_status(x_admin_token: str = Header(default="")):
 
 
 def _tms_status() -> dict:
-    return {**tms_feed.STATUS, "past_games": {**tms_games.STATUS, "all": len(_kenya.past_games())}, "new": tms_new.STATUS}
+    return {**tms_feed.STATUS, "past_games": {**tms_games.STATUS, "all": len(_kenya.past_games())}, "new": tms_new.STATUS, "officials": officials.STATUS}
 
 
 @app.get("/api/admin/rankings/status")
@@ -5745,7 +5765,7 @@ def team_history(request: Request, name: str = "", league: str = ""):
 
 
 def _club_records(name: str, gender: str, seasons: list) -> dict:
-    """{titles, best_finish, records} of a club (club_records.py). seasons: those of team_history."""
+    """{titles, best_finish, records} of a club (club_records.py), and its medals in Africa. seasons: those of team_history."""
     mine = lambda club, of: (not gender or not of or gender == of) and (club.strip().lower() == name.lower() or _th_same_team(name, club))
     places, listed = [], collections.Counter()  # its row in every table we have, and how many games those say it played
     for season, short, league, tier, of, rows, final in _saved_tables():
@@ -5756,7 +5776,7 @@ def _club_records(name: str, gender: str, seasons: list) -> dict:
                     places.append((season, league, tier, i))
     held = {s["season"]: s["played"] for s in seasons}
     games = [{**g, "season": s["season"], "opponent_logo_url": _badge_of(g["opponent"], g["league_short"])} for s in seasons for g in s["matches"]]
-    return {"titles": _crec.titles([*_titles_now(), *_all_seasons()], mine), "best_finish": _crec.best_finish(places),
+    return {"titles": _crec.titles([*_titles_now(), *_all_seasons()], mine), "best_finish": _crec.best_finish(places), "africa": africa_clubs.of_club(mine),
             "records": _crec.records(games, {s for s, n in listed.items() if n and held.get(s, 0) >= n},
                                      {g["season"] for g in games if g["season"] == _year_of(g["league_short"])})}
 
@@ -6009,7 +6029,7 @@ _kenya_before = {}  # Kenya's games as they were a minute ago
 def _kenya_job():
     """Every minute: Kenya's tournaments from FIH's match system, then the alerts for those who follow Kenya: starting soon,
     live, goals and full time. With no game of Kenya around, the second part costs nothing. Last, one page of the daily look for new
-    tournaments, and the page of one past game, until all of them have been read once."""
+    tournaments, the page of one past game, until all of them have been read once, and every three hours that of an umpire."""
     try:
         tms_feed.run_once(db)
         now = _kenya.alert_data(_kenya_events())
@@ -6018,6 +6038,7 @@ def _kenya_job():
         matchday_push.send_events(found, lambda m: [_kenya.KENYA])
         tms_new.look(db)
         tms_games.fill(db, _kenya.past_games())
+        officials.look(db, tms_games.KENYANS)
     except Exception as e:  # noqa: BLE001: a failed look or alert must never stop the scheduler
         logger.error(f"Kenya's games skipped ({type(e).__name__}: {str(e)[:120]})")
 
@@ -6580,6 +6601,16 @@ def seo_kenya_index():
     return _seo_html(_seo.page(**_seok.index_page([_kenya.team_page(t, every, today.isoformat(), _player_page, rankings.current(db)) for t in _kenya.TEAMS], today)))
 
 
+@app.get("/api/seo/kenya/umpires")
+def seo_kenya_umpires():
+    return _seo_html(_seo.page(**_seok.umpires_page(officials.page(db))))
+
+
+@app.get("/api/seo/kenya/clubs")
+def seo_kenya_clubs():
+    return _seo_html(_seo.page(**_seok.clubs_page(africa_clubs.page(_seo_today().isoformat()), {t["name"]: s for s, t in _seo_teams().items()})))
+
+
 @app.get("/api/seo/kenya/{team}")
 def seo_kenya_team(team: str):
     if team not in _kenya.TEAMS:
@@ -6696,7 +6727,7 @@ def _seo_sitemap_urls() -> list:
     kenya_days = {}  # the last day each of Kenya's teams played
     for ev in _kenya_events():
         kenya_days.setdefault(ev["team"], newest(*(g["date"] for g in ev["games"] if g.get("for") is not None and g["date"] <= today)))
-    kenya_urls = [(f"/kenya/{t}", "weekly", "0.8", kenya_days.get(t)) for t in _kenya.TEAMS]
+    kenya_urls = [(f"/kenya/{t}", "weekly", "0.8", kenya_days.get(t)) for t in _kenya.TEAMS] + [("/kenya/umpires", "monthly", "0.6", None), ("/kenya/clubs", "monthly", "0.6", None)]
 
     any_result = newest(*(d for _, d in played))
     urls = [("/", "hourly", "1.0", any_result),

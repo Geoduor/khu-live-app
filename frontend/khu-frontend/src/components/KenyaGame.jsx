@@ -19,7 +19,7 @@ function Moved({ points, before, after }) {
 }
 
 /** One game of Kenya's national teams in full (backend: kenya.game_page): the score, goals and cards, the shoot-out, who played, the umpires. */
-export default function KenyaGame({ number, onBack, onOpenPlayer }) {
+export default function KenyaGame({ number, onBack, onOpenPlayer, onOpenUmpire }) {
   const [g, setG] = useState(() => peekKenyaGame(number));
   const [failed, setFailed] = useState(false);
   const over = Boolean(g?.score), live = Boolean(g?.live);
@@ -64,7 +64,7 @@ export default function KenyaGame({ number, onBack, onOpenPlayer }) {
               <GameEvents events={s.events} onOpenPlayer={onOpenPlayer} />
               <Shootout kicks={s.kicks} onOpenPlayer={onOpenPlayer} />
               <Lineups key={number} lineups={s.lineups} home={g.home} away={g.away} events={s.events} over={over} onOpenPlayer={onOpenPlayer} />
-              <Officials rows={s.officials} />
+              <Officials rows={s.officials} onOpenUmpire={onOpenUmpire} />
             </>
           )}
           <p className="tn-key ke-source">From <a href={g.source} target="_blank" rel="noopener noreferrer">the page of this game at FIH</a>, the world hockey federation.</p>

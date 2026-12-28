@@ -1,0 +1,628 @@
+{
+ "source": "https://tms.fih.ch",
+ "read": "2026-12-28",
+ "panel": {
+  "on": "2026-12-24",
+  "source": "https://tms.fih.ch/officials/reports/active?role_id=3",
+  "people": {"11400": "Centre Panel", "23070": "International Panel", "25143": "International Panel", "31976": "International Panel", "31977": "International Panel"}
+ },
+ "not_kenyan": [22402],
+ "competitions": {
+  "144": {"name": "Champions Trophy 2011", "start": "2011-06-25", "end": "2011-07-03", "place": "Amstelveen, Netherlands", "side": "women"},
+  "259": {"name": "Junior World Cup 2013", "start": "2013-12-06", "end": "2013-12-15", "place": "New Delhi, India", "side": "men"},
+  "289": {"name": "Africa Youth Olympic Qualifier 2014", "start": "2014-03-10", "end": "2014-03-15", "place": "Lusaka, Zambia", "side": "men"},
+  "290": {"name": "Africa Youth Olympic Qualifier 2014", "start": "2014-03-10", "end": "2014-03-15", "place": "Lusaka, Zambia", "side": "women"},
+  "332": {"name": "World League Round 1, 2014", "start": "2014-09-05", "end": "2014-09-07", "place": "Nairobi, Kenya", "side": "men"},
+  "334": {"name": "World League Round 1, 2014", "start": "2014-09-05", "end": "2014-09-07", "place": "Nairobi, Kenya", "side": "women"},
+  "417": {"name": "World League Round 2, 2015", "start": "2015-03-07", "end": "2015-03-15", "place": "Cape Town, South Africa", "side": "men"},
+  "418": {"name": "World League Round 2, 2015", "start": "2015-02-14", "end": "2015-02-22", "place": "Montevideo, Uruguay", "side": "women"},
+  "558": {"name": "African Championships 2015", "start": "2015-10-23", "end": "2015-11-01", "place": "Randburg, South Africa", "side": "men"},
+  "559": {"name": "African Championships 2015", "start": "2015-10-23", "end": "2015-11-01", "place": "Randburg, South Africa", "side": "women"},
+  "594": {"name": "World League Round 1, 2016", "start": "2016-09-09", "end": "2016-09-11", "place": "Accra, Ghana", "side": "men"},
+  "595": {"name": "World League Round 1, 2016", "start": "2016-09-09", "end": "2016-09-11", "place": "Accra, Ghana", "side": "women"},
+  "606": {"name": "Junior Africa Cup 2016", "start": "2016-03-18", "end": "2016-03-28", "place": "Windhoek, Namibia", "side": "men"},
+  "607": {"name": "Junior Africa Cup 2016", "start": "2016-03-18", "end": "2016-03-28", "place": "Windhoek, Namibia", "side": "women"},
+  "776": {"name": "AfHF President's Cup 2017", "start": "2017-02-22", "end": "2017-02-26", "place": "Arusha, Tanzania", "side": "men"},
+  "778": {"name": "AfHF President's Cup 2017", "start": "2017-02-22", "end": "2017-02-26", "place": "Arusha, Tanzania", "side": "women"},
+  "795": {"name": "Youth Olympic Games 2018", "start": "2018-10-07", "end": "2018-10-14", "place": "Buenos Aires, Argentina", "side": "men"},
+  "796": {"name": "Youth Olympic Games 2018", "start": "2018-10-07", "end": "2018-10-14", "place": "Buenos Aires, Argentina", "side": "women"},
+  "801": {"name": "Africa Cup of Nations 2017", "start": "2017-10-22", "end": "2017-10-29", "place": "Ismailia, Egypt", "side": "men"},
+  "802": {"name": "Africa Cup of Nations 2017", "start": "2017-10-22", "end": "2017-10-29", "place": "Ismailia, Egypt", "side": "women"},
+  "979": {"name": "African Youth Games 2018", "start": "2018-07-19", "end": "2018-07-26", "place": "Algiers, Algeria", "side": "men"},
+  "980": {"name": "African Youth Games 2018", "start": "2018-07-19", "end": "2018-07-26", "place": "Algiers, Algeria", "side": "women"},
+  "1000": {"name": "Sultan of Johor Cup 2011", "start": "2011-11-05", "end": "2011-11-12", "place": "Johor Bahru, Malaysia", "side": "men"},
+  "1049": {"name": "FIH Series Finals 2019", "start": "2019-04-26", "end": "2019-05-04", "place": "Kuala Lumpur, Malaysia", "side": "men"},
+  "1056": {"name": "Africa Cup of Nations 2013", "start": "2013-11-18", "end": "2013-11-23", "place": "Nairobi, Kenya", "side": "women"},
+  "1057": {"name": "Africa Cup of Nations 2013", "start": "2013-11-18", "end": "2013-11-23", "place": "Nairobi, Kenya", "side": "men"},
+  "1081": {"name": "East Africa Hockey5s Test Matches 2019", "start": "2019-02-16", "end": "2019-02-17", "place": "Nairobi, Kenya", "side": "men"},
+  "1082": {"name": "East Africa Hockey5s Test Matches 2019", "start": "2019-02-16", "end": "2019-02-17", "place": "Nairobi, Kenya", "side": "women"},
+  "1118": {"name": "African Olympic Qualifier 2019", "start": "2019-08-12", "end": "2019-08-18", "place": "Stellenbosch, South Africa", "side": "men"},
+  "1119": {"name": "African Olympic Qualifier 2019", "start": "2019-08-12", "end": "2019-08-18", "place": "Stellenbosch, South Africa", "side": "women"},
+  "1145": {"name": "Sultan of Johor Cup 2019", "start": "2019-10-12", "end": "2019-10-19", "place": "Johor Bahru, Malaysia", "side": "men"},
+  "1273": {"name": "Kenya v Uganda Test Matches 2021", "start": "2021-03-18", "end": "2021-03-21", "place": "Nairobi, Kenya", "side": "men"},
+  "1274": {"name": "Kenya v Uganda Test Matches 2021", "start": "2021-03-18", "end": "2021-03-21", "place": "Nairobi, Kenya", "side": "women"},
+  "1301": {"name": "Junior World Cup 2021", "start": "2022-04-01", "end": "2022-04-12", "place": "Potchefstroom, South Africa", "side": "women"},
+  "1303": {"name": "Junior World Cup 2021", "start": "2021-11-24", "end": "2021-12-05", "place": "Bhubaneswar, India", "side": "men"},
+  "1384": {"name": "Africa Cup of Nations 2022", "start": "2022-01-17", "end": "2022-01-23", "place": "Accra, Ghana", "side": "men"},
+  "1385": {"name": "Africa Cup of Nations 2022", "start": "2022-01-17", "end": "2022-01-23", "place": "Accra, Ghana", "side": "women"},
+  "1386": {"name": "Commonwealth Games 2022", "start": "2022-07-29", "end": "2022-08-08", "place": "Birmingham, England", "side": "men"},
+  "1387": {"name": "Commonwealth Games 2022", "start": "2022-07-29", "end": "2022-08-08", "place": "Birmingham, England", "side": "women"},
+  "1448": {"name": "African Games Qualifier 2022", "start": "2022-08-31", "end": "2022-09-04", "place": "Harare, Zimbabwe", "side": "women"},
+  "1449": {"name": "African Games Qualifier 2022", "start": "2022-08-31", "end": "2022-09-04", "place": "Harare, Zimbabwe", "side": "men"},
+  "1485": {"name": "Africa Hockey5s World Cup Qualifier 2022", "start": "2022-12-10", "end": "2022-12-15", "place": "Ismailia, Egypt", "side": "men"},
+  "1486": {"name": "Africa Hockey5s World Cup Qualifier 2022", "start": "2022-12-10", "end": "2022-12-15", "place": "Ismailia, Egypt", "side": "women"},
+  "1497": {"name": "Junior Africa Cup 2023", "start": "2023-03-12", "end": "2023-03-16", "place": "Ismailia, Egypt", "side": "men"},
+  "1498": {"name": "Junior Africa Cup 2023", "start": "2023-03-12", "end": "2023-03-16", "place": "Ismailia, Egypt", "side": "women"},
+  "1558": {"name": "Hockey5s World Cup 2024", "start": "2024-01-28", "end": "2024-01-31", "place": "Muscat, Oman", "side": "men"},
+  "1559": {"name": "Hockey5s World Cup 2024", "start": "2024-01-24", "end": "2024-01-27", "place": "Muscat, Oman", "side": "women"},
+  "1611": {"name": "Nations Cup 2024", "start": "2024-05-31", "end": "2024-06-09", "place": "Gniezno, Poland", "side": "men"},
+  "1619": {"name": "African Olympic Qualifier 2023", "start": "2023-10-29", "end": "2023-11-05", "place": "Pretoria, South Africa", "side": "men"},
+  "1620": {"name": "African Olympic Qualifier 2023", "start": "2023-10-29", "end": "2023-11-05", "place": "Pretoria, South Africa", "side": "women"},
+  "1706": {"name": "Nations Cup 2, 2025", "start": "2025-02-17", "end": "2025-02-23", "place": "Muscat, Oman", "side": "men"},
+  "1708": {"name": "Nations Cup 2, 2025", "start": "2025-06-16", "end": "2025-06-22", "place": "Walcz, Poland", "side": "women"},
+  "1767": {"name": "Nations Cup 2025", "start": "2025-06-15", "end": "2025-06-21", "place": "Kuala Lumpur, Malaysia", "side": "men"},
+  "1771": {"name": "Junior Africa Cup 2024", "start": "2025-04-18", "end": "2025-04-25", "place": "Windhoek, Namibia", "side": "women"},
+  "1772": {"name": "Junior Africa Cup 2024", "start": "2025-04-18", "end": "2025-04-25", "place": "Windhoek, Namibia", "side": "men"},
+  "1814": {"name": "Africa Cup of Nations 2025", "start": "2025-10-11", "end": "2025-10-18", "place": "Ismailia, Egypt", "side": "women"},
+  "1815": {"name": "Africa Cup of Nations 2025", "start": "2025-10-11", "end": "2025-10-18", "place": "Ismailia, Egypt", "side": "men"},
+  "1869": {"name": "Nations Cup 2026", "start": "2026-06-11", "end": "2026-06-20", "place": "Cape Town, South Africa", "side": "men"},
+  "1936": {"name": "Youth Africa Cup 2026", "start": "2026-08-06", "end": "2026-08-08", "place": "Nairobi, Kenya", "side": "men"},
+  "1937": {"name": "Youth Africa Cup 2026", "start": "2026-08-06", "end": "2026-08-08", "place": "Nairobi, Kenya", "side": "women"},
+  "1942": {"name": "Asian Champions Trophy 2026", "start": "2026-10-27", "end": "2026-11-05", "place": "Jalandhar and Mohali, India", "side": "men"},
+  "1957": {"name": "Youth Hockey5s World Cup 2026", "start": "2026-12-09", "end": "2026-12-12", "place": "Cairo, Egypt", "side": "women"},
+  "1958": {"name": "Youth Hockey5s World Cup 2026", "start": "2026-12-09", "end": "2026-12-12", "place": "Cairo, Egypt", "side": "men"}
+ },
+ "people": [
+  {
+   "id": 2311,
+   "name": "Shiraz Yakub",
+   "jobs": [
+    [1000, "Umpires Manager", 0, 0, 0, 0],
+    [1056, "Umpires Manager", 0, 0, 0, 0],
+    [259, "Umpires Manager", 0, 0, 0, 0],
+    [334, "Umpires Manager", 0, 0, 0, 0],
+    [332, "Umpires Manager", 0, 0, 0, 0],
+    [801, "Umpires Manager", 0, 0, 0, 0],
+    [1049, "Umpires Manager", 0, 0, 0, 0],
+    [1119, "Umpires Manager", 0, 0, 0, 0],
+    [1118, "Umpires Manager", 0, 0, 0, 0],
+    [1385, "Umpires Manager", 0, 0, 0, 0],
+    [1384, "Umpires Manager", 0, 0, 0, 0],
+    [1449, "Umpires Manager", 0, 0, 0, 0],
+    [1448, "Umpires Manager", 0, 0, 0, 0],
+    [1619, "Umpires Manager", 0, 0, 0, 0],
+    [1620, "Umpires Manager", 0, 0, 0, 0],
+    [1815, "Umpires Manager", 0, 0, 0, 0],
+    [1814, "Umpires Manager", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpires Manager", 64, "2014-09-05", "2025-10-18"],
+    ["Senior", "Outdoor", "men", "Umpires Manager", 93, "2014-09-05", "2025-10-18"],
+    ["Under 21", "Outdoor", "men", "Umpires Manager", 44, "2013-12-06", "2013-12-15"]
+   ]
+  },
+  {
+   "id": 4573,
+   "name": "Nashon Randiek",
+   "jobs": [
+    [289, "Umpires Manager", 0, 0, 0, 0],
+    [290, "Umpires Manager", 0, 0, 0, 0],
+    [417, "Umpires Manager", 0, 0, 0, 0],
+    [559, "Umpires Manager", 0, 0, 0, 0],
+    [558, "Umpires Manager", 0, 0, 0, 0],
+    [607, "Umpires Manager", 0, 0, 0, 0],
+    [606, "Umpires Manager", 0, 0, 0, 0],
+    [594, "Umpires Manager", 0, 0, 0, 0],
+    [595, "Umpires Manager", 0, 0, 0, 0],
+    [979, "Umpires Manager", 0, 0, 0, 0],
+    [1082, "Umpires Manager", 0, 0, 0, 0],
+    [1081, "Umpires Manager", 0, 0, 0, 0],
+    [1274, "Umpires Manager", 0, 0, 0, 0],
+    [1273, "Umpires Manager", 0, 0, 0, 0],
+    [1486, "Umpires Manager", 0, 0, 0, 0],
+    [1485, "Umpires Manager", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpires Manager", 24, "2015-10-23", "2016-09-11"],
+    ["Senior", "Outdoor", "men", "Umpires Manager", 55, "2015-03-07", "2021-03-21"],
+    ["Senior", "Hockey5s", "women", "Umpires Manager", 11, "2019-02-16", "2022-12-15"],
+    ["Senior", "Hockey5s", "men", "Umpires Manager", 13, "2019-02-16", "2022-12-15"],
+    ["Under 21", "Outdoor", "women", "Umpires Manager", 10, "2016-03-18", "2016-03-28"],
+    ["Under 21", "Outdoor", "men", "Umpires Manager", 15, "2016-03-18", "2016-03-28"],
+    ["Under 18", "Hockey5s", "women", "Umpires Manager", 12, "2014-03-10", "2014-03-15"],
+    ["Under 18", "Hockey5s", "men", "Umpires Manager", 30, "2014-03-10", "2018-07-26"]
+   ]
+  },
+  {
+   "id": 4585,
+   "name": "David Omwaka",
+   "jobs": [
+    [289, "National Umpire", 3, 0, 0, 0]
+   ],
+   "totals": [
+    ["Under 18", "Hockey5s", "men", "Umpire", 3, "2014-03-10", "2014-03-14"]
+   ]
+  },
+  {
+   "id": 4589,
+   "name": "Deborah Agunda",
+   "jobs": [
+    [290, "National Umpire", 4, 0, 0, 0],
+    [334, "Umpire", 1, 0, 0, 0],
+    [559, "National Umpire", 5, 0, 0, 0],
+    [802, "National Umpire", 4, 0, 0, 0],
+    [1119, "Umpire", 2, 0, 0, 0],
+    [1274, "Assistant Umpires Manager", 0, 0, 0, 0],
+    [1273, "Assistant Umpires Manager", 0, 0, 0, 0],
+    [1384, "Assistant Umpires Manager", 0, 0, 0, 0],
+    [1385, "Assistant Umpires Manager", 0, 0, 0, 0],
+    [1936, "Umpires Manager", 0, 0, 0, 0],
+    [1937, "Umpires Manager", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpire", 12, "2014-09-05", "2019-08-17"],
+    ["Under 18", "Hockey5s", "women", "Umpire", 4, "2014-03-10", "2014-03-14"],
+    ["Senior", "Outdoor", "women", "Umpires Manager", 20, "2022-01-17", "2022-01-23"],
+    ["Senior", "Outdoor", "men", "Umpires Manager", 3, "2021-03-18", "2021-03-21"],
+    ["Under 18", "Hockey5s", "women", "Umpires Manager", 12, "2026-08-06", "2026-08-08"],
+    ["Under 18", "Hockey5s", "men", "Umpires Manager", 8, "2026-08-06", "2026-08-08"]
+   ]
+  },
+  {
+   "id": 6876,
+   "name": "Pushpinder Mann",
+   "jobs": [
+    [332, "Technical Officer", 0, 0, 1, 2],
+    [334, "Judge", 0, 0, 2, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 2, "2014-09-06", "2014-09-07"],
+    ["Senior", "Outdoor", "men", "Judge", 1, "2014-09-07", "2014-09-07"],
+    ["Senior", "Outdoor", "men", "Technical Officer", 2, "2014-09-05", "2014-09-06"]
+   ]
+  },
+  {
+   "id": 6880,
+   "name": "Tony Fernandes",
+   "jobs": [
+    [1057, "Umpire", 3, 0, 0, 0],
+    [332, "Umpire", 3, 0, 0, 0],
+    [558, "National Umpire", 3, 0, 0, 0],
+    [594, "National Umpire", 3, 0, 0, 0],
+    [776, "Neutral Umpire", 4, 0, 0, 0],
+    [778, "Neutral Umpire", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "men", "Umpire", 19, "2014-09-05", "2017-02-26"]
+   ]
+  },
+  {
+   "id": 6883,
+   "name": "Dorothy Muga",
+   "jobs": [
+    [144, "Judge", 0, 0, 8, 2],
+    [1056, "Technical Official", 0, 0, 2, 6],
+    [334, "Technical Officer", 0, 0, 0, 1],
+    [332, "Judge", 0, 0, 3, 1],
+    [802, "Technical Official", 0, 0, 0, 5],
+    [801, "Technical Official", 0, 0, 0, 1],
+    [980, "Technical Delegate", 0, 0, 0, 0],
+    [1448, "Technical Delegate", 0, 0, 0, 0],
+    [1449, "Tournament Director", 0, 0, 0, 0],
+    [1448, "Tournament Director", 0, 0, 0, 0],
+    [1449, "Technical Delegate", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 8, "2011-06-25", "2011-07-03"],
+    ["Senior", "Outdoor", "men", "Judge", 3, "2014-09-05", "2014-09-06"],
+    ["Senior", "Outdoor", "women", "Technical Delegate", 4, "2022-08-31", "2022-09-04"],
+    ["Senior", "Outdoor", "men", "Technical Delegate", 4, "2022-08-31", "2022-09-04"],
+    ["Under 18", "Hockey5s", "women", "Technical Delegate", 20, "2018-07-19", "2018-07-26"],
+    ["Senior", "Outdoor", "women", "Technical Officer", 8, "2011-06-26", "2017-10-29"],
+    ["Senior", "Outdoor", "men", "Technical Officer", 2, "2014-09-07", "2017-10-26"]
+   ]
+  },
+  {
+   "id": 6886,
+   "name": "Caren Ouma",
+   "jobs": [
+    [1056, "Umpire", 2, 0, 0, 0],
+    [334, "Umpire", 1, 0, 0, 0],
+    [418, "National Umpire", 4, 0, 0, 0],
+    [559, "National Umpire", 6, 0, 0, 0],
+    [595, "National Umpire", 1, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpire", 23, "2014-09-05", "2016-09-09"]
+   ]
+  },
+  {
+   "id": 6971,
+   "name": "Constant Wakhura",
+   "jobs": [
+    [1081, "Umpire", 2, 0, 0, 0],
+    [1082, "Umpire", 0, 0, 0, 0]
+   ],
+   "totals": []
+  },
+  {
+   "id": 7107,
+   "name": "Predeep Giddie",
+   "jobs": [
+    [332, "Judge", 0, 0, 4, 0],
+    [334, "Judge", 0, 0, 1, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 1, "2014-09-05", "2014-09-05"],
+    ["Senior", "Outdoor", "men", "Judge", 4, "2014-09-05", "2014-09-07"]
+   ]
+  },
+  {
+   "id": 8467,
+   "name": "Rhoda Kuira",
+   "jobs": [
+    [1081, "Umpire", 0, 0, 0, 0],
+    [1082, "Umpire", 1, 0, 0, 0]
+   ],
+   "totals": []
+  },
+  {
+   "id": 8978,
+   "name": "Ester Adolwa",
+   "jobs": [
+    [1056, "Technical Official", 0, 0, 7, 1],
+    [559, "Judge", 0, 0, 5, 0],
+    [558, "Judge", 0, 0, 4, 0],
+    [595, "Judge", 0, 0, 3, 0],
+    [594, "Judge", 0, 0, 6, 0],
+    [801, "Judge", 0, 0, 0, 0],
+    [802, "Judge", 0, 0, 7, 1],
+    [1082, "Technical Delegate", 0, 0, 0, 0],
+    [1081, "Technical Delegate", 0, 0, 0, 0],
+    [1118, "Technical Official", 0, 0, 4, 0],
+    [1119, "Technical Official", 0, 0, 1, 4],
+    [1273, "Technical Delegate", 0, 0, 0, 0],
+    [1274, "Technical Delegate", 0, 0, 0, 0],
+    [1385, "Tournament Director", 0, 0, 0, 0],
+    [1301, "Technical Official", 0, 0, 18, 8],
+    [1387, "Technical Official", 0, 0, 5, 4],
+    [1386, "Technical Official", 0, 0, 6, 0],
+    [1559, "Technical Official", 0, 0, 12, 7],
+    [1558, "Technical Official", 0, 0, 13, 5],
+    [1708, "Technical Official", 0, 0, 9, 4],
+    [1869, "Technical Official", 0, 0, 8, 5]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 30, "2015-10-23", "2025-06-22"],
+    ["Senior", "Outdoor", "men", "Judge", 28, "2015-10-26", "2026-06-20"],
+    ["Senior", "Hockey5s", "women", "Judge", 12, "2024-01-24", "2024-01-27"],
+    ["Senior", "Hockey5s", "men", "Judge", 13, "2024-01-28", "2024-01-31"],
+    ["Under 22", "Outdoor", "women", "Judge", 18, "2022-04-01", "2022-04-12"],
+    ["Senior", "Outdoor", "women", "Technical Delegate", 20, "2022-01-17", "2022-01-23"],
+    ["Senior", "Outdoor", "men", "Technical Delegate", 3, "2021-03-18", "2021-03-21"],
+    ["Senior", "Hockey5s", "women", "Technical Delegate", 2, "2019-02-16", "2019-02-17"],
+    ["Senior", "Hockey5s", "men", "Technical Delegate", 2, "2019-02-16", "2019-02-17"],
+    ["Senior", "Outdoor", "women", "Technical Officer", 13, "2017-10-26", "2025-06-22"],
+    ["Senior", "Outdoor", "men", "Technical Officer", 5, "2026-06-11", "2026-06-20"],
+    ["Senior", "Hockey5s", "women", "Technical Officer", 7, "2024-01-24", "2024-01-27"],
+    ["Senior", "Hockey5s", "men", "Technical Officer", 5, "2024-01-28", "2024-01-31"],
+    ["Under 22", "Outdoor", "women", "Technical Officer", 8, "2022-04-01", "2022-04-12"]
+   ]
+  },
+  {
+   "id": 11400,
+   "name": "Peter Kabaso",
+   "jobs": [
+    [558, "National Umpire", 3, 0, 0, 0],
+    [776, "Neutral Umpire", 2, 0, 0, 0],
+    [778, "Neutral Umpire", 2, 0, 0, 0],
+    [801, "National Umpire", 4, 0, 0, 0],
+    [979, "National Umpire", 4, 0, 0, 0],
+    [795, "Umpire", 11, 0, 0, 0],
+    [796, "Umpire", 0, 0, 0, 0],
+    [1118, "Umpire", 3, 0, 0, 0],
+    [1145, "Neutral Umpire", 5, 0, 0, 0],
+    [1273, "Umpire", 1, 0, 0, 0],
+    [1274, "Umpire", 0, 0, 0, 0],
+    [1303, "Umpire", 6, 0, 0, 0],
+    [1384, "Umpire", 3, 0, 0, 0],
+    [1386, "Umpire", 5, 1, 0, 0],
+    [1619, "Umpire", 4, 1, 0, 0],
+    [1620, "Umpire", 0, 0, 0, 0],
+    [1767, "Umpire", 4, 3, 0, 0],
+    [1869, "Umpire", 4, 2, 0, 0],
+    [1942, "Neutral Umpire", 5, 3, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpire", 2, "2017-02-22", "2017-02-26"],
+    ["Senior", "Outdoor", "men", "Umpire", 38, "2015-10-23", "2026-11-05"],
+    ["Under 21", "Outdoor", "men", "Umpire", 11, "2019-10-12", "2021-12-04"],
+    ["Under 18", "Hockey5s", "men", "Umpire", 15, "2018-07-19", "2018-10-14"],
+    ["Senior", "Outdoor", "men", "Video Umpire", 10, "2022-07-31", "2026-11-01"]
+   ]
+  },
+  {
+   "id": 18711,
+   "name": "Feisal Hussein",
+   "jobs": [
+    [802, "Judge", 0, 0, 1, 0],
+    [801, "Judge", 0, 0, 5, 0],
+    [1274, "Technical Officer", 0, 0, 0, 0],
+    [1273, "Technical Officer", 0, 0, 2, 1],
+    [1385, "Technical Official", 0, 0, 4, 0],
+    [1384, "Technical Official", 0, 0, 3, 2]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 5, "2017-10-26", "2022-01-23"],
+    ["Senior", "Outdoor", "men", "Judge", 10, "2017-10-22", "2022-01-22"],
+    ["Senior", "Outdoor", "men", "Technical Officer", 3, "2021-03-21", "2022-01-20"]
+   ]
+  },
+  {
+   "id": 20937,
+   "name": "Peter Mwathe",
+   "jobs": [
+    [1082, "Technical Official", 0, 0, 0, 0],
+    [1081, "Technical Official", 0, 0, 1, 0],
+    [1273, "Judge", 0, 0, 1, 1],
+    [1274, "Judge", 0, 0, 1, 0],
+    [1485, "Technical Official", 0, 0, 3, 1],
+    [1486, "Technical Official", 0, 0, 3, 0],
+    [1814, "Technical Official", 0, 0, 0, 1],
+    [1815, "Technical Official", 0, 0, 4, 3],
+    [1937, "Technical Official", 0, 0, 7, 2],
+    [1936, "Technical Official", 0, 0, 3, 3]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 1, "2021-03-20", "2021-03-20"],
+    ["Senior", "Outdoor", "men", "Judge", 5, "2021-03-21", "2025-10-15"],
+    ["Senior", "Hockey5s", "women", "Judge", 3, "2022-12-13", "2022-12-15"],
+    ["Senior", "Hockey5s", "men", "Judge", 4, "2019-02-17", "2022-12-15"],
+    ["Under 18", "Hockey5s", "women", "Judge", 7, "2026-08-06", "2026-08-08"],
+    ["Under 18", "Hockey5s", "men", "Judge", 3, "2026-08-06", "2026-08-08"],
+    ["Senior", "Outdoor", "women", "Technical Officer", 1, "2025-10-11", "2025-10-11"],
+    ["Senior", "Outdoor", "men", "Technical Officer", 4, "2021-03-18", "2025-10-18"],
+    ["Senior", "Hockey5s", "men", "Technical Officer", 1, "2022-12-13", "2022-12-13"],
+    ["Under 18", "Hockey5s", "women", "Technical Officer", 2, "2026-08-07", "2026-08-08"],
+    ["Under 18", "Hockey5s", "men", "Technical Officer", 3, "2026-08-06", "2026-08-07"]
+   ]
+  },
+  {
+   "id": 20939,
+   "name": "Jackline Okumu",
+   "jobs": [
+    [1119, "Judge", 0, 0, 5, 0],
+    [1118, "Judge", 0, 0, 4, 0],
+    [1274, "Judge", 0, 0, 1, 2],
+    [1273, "Judge", 0, 0, 1, 0],
+    [1485, "Technical Official", 0, 0, 5, 0],
+    [1486, "Technical Official", 0, 0, 1, 1]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 6, "2019-08-13", "2021-03-18"],
+    ["Senior", "Outdoor", "men", "Judge", 5, "2019-08-12", "2021-03-21"],
+    ["Senior", "Hockey5s", "women", "Judge", 1, "2022-12-13", "2022-12-13"],
+    ["Senior", "Hockey5s", "men", "Judge", 5, "2022-12-12", "2022-12-15"],
+    ["Senior", "Outdoor", "women", "Technical Officer", 2, "2021-03-20", "2021-03-21"],
+    ["Senior", "Hockey5s", "women", "Technical Officer", 1, "2022-12-15", "2022-12-15"]
+   ]
+  },
+  {
+   "id": 20942,
+   "name": "Linda Kapkea",
+   "jobs": [
+    [1081, "Umpire", 0, 0, 0, 0],
+    [1082, "Umpire", 1, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Hockey5s", "women", "Umpire", 1, "2019-02-16", "2019-02-16"]
+   ]
+  },
+  {
+   "id": 22403,
+   "name": "Muhammad Khan",
+   "jobs": [
+    [1056, "Technical Official", 0, 0, 4, 1],
+    [1057, "Technical Official", 0, 0, 6, 0],
+    [1274, "Technical Official", 0, 0, 1, 1],
+    [1273, "Technical Official", 0, 0, 0, 1]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 1, "2021-03-21", "2021-03-21"],
+    ["Senior", "Outdoor", "women", "Technical Officer", 1, "2021-03-18", "2021-03-18"],
+    ["Senior", "Outdoor", "men", "Technical Officer", 1, "2021-03-20", "2021-03-20"]
+   ]
+  },
+  {
+   "id": 22424,
+   "name": "Davinder Bhalaji",
+   "jobs": [
+    [1057, "Technical Official", 0, 0, 2, 1]
+   ],
+   "totals": []
+  },
+  {
+   "id": 23051,
+   "name": "Sarah Situma",
+   "jobs": [
+    [1081, "Technical Official", 0, 0, 1, 0],
+    [1082, "Technical Official", 0, 0, 1, 0]
+   ],
+   "totals": [
+    ["Senior", "Hockey5s", "women", "Judge", 1, "2019-02-17", "2019-02-17"],
+    ["Senior", "Hockey5s", "men", "Judge", 1, "2019-02-16", "2019-02-16"]
+   ]
+  },
+  {
+   "id": 23054,
+   "name": "Francis Munyao",
+   "jobs": [
+    [1081, "Technical Official", 0, 0, 0, 2],
+    [1082, "Technical Official", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Hockey5s", "men", "Technical Officer", 2, "2019-02-16", "2019-02-17"]
+   ]
+  },
+  {
+   "id": 23069,
+   "name": "Mercy Nanjala",
+   "jobs": [
+    [1081, "Technical Official", 0, 0, 0, 0],
+    [1082, "Technical Official", 0, 0, 1, 1]
+   ],
+   "totals": [
+    ["Senior", "Hockey5s", "women", "Judge", 1, "2019-02-17", "2019-02-17"],
+    ["Senior", "Hockey5s", "women", "Technical Officer", 1, "2019-02-16", "2019-02-16"]
+   ]
+  },
+  {
+   "id": 23070,
+   "name": "Titus Mulwa",
+   "jobs": [
+    [1082, "Umpire", 0, 0, 0, 0],
+    [1081, "Umpire", 0, 0, 0, 0],
+    [1273, "Umpire", 2, 0, 0, 0],
+    [1274, "Umpire", 1, 0, 0, 0],
+    [1485, "Umpire", 3, 0, 0, 0],
+    [1486, "Umpire", 0, 0, 0, 0],
+    [1497, "National Umpire", 3, 0, 0, 0],
+    [1498, "National Umpire", 0, 0, 0, 0],
+    [1611, "Umpire", 4, 0, 0, 0],
+    [1706, "Umpire", 4, 0, 0, 0],
+    [1815, "National Umpire", 4, 0, 0, 0],
+    [1814, "National Umpire", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpire", 1, "2021-03-21", "2021-03-21"],
+    ["Senior", "Outdoor", "men", "Umpire", 14, "2021-03-18", "2025-10-17"],
+    ["Senior", "Hockey5s", "men", "Umpire", 3, "2022-12-12", "2022-12-15"],
+    ["Under 21", "Outdoor", "men", "Umpire", 3, "2023-03-13", "2023-03-16"]
+   ]
+  },
+  {
+   "id": 25143,
+   "name": "Charity Majimbo",
+   "jobs": [
+    [1273, "Umpire", 0, 0, 0, 0],
+    [1274, "Umpire", 3, 0, 0, 0],
+    [1385, "Umpire", 3, 0, 0, 0],
+    [1486, "National Umpire", 3, 0, 0, 0],
+    [1485, "National Umpire", 0, 0, 0, 0],
+    [1498, "National Umpire", 3, 0, 0, 0],
+    [1619, "Umpire", 0, 0, 0, 0],
+    [1620, "Umpire", 4, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpire", 10, "2021-03-18", "2023-11-04"],
+    ["Senior", "Hockey5s", "women", "Umpire", 3, "2022-12-13", "2022-12-15"],
+    ["Under 21", "Outdoor", "women", "Umpire", 3, "2023-03-12", "2023-03-16"]
+   ]
+  },
+  {
+   "id": 26776,
+   "name": "Carren Koloni",
+   "jobs": [
+    [1384, "Technical Official", 0, 0, 1, 0],
+    [1385, "Technical Official", 0, 0, 5, 1],
+    [1497, "Technical Official", 0, 0, 4, 2],
+    [1498, "Technical Official", 0, 0, 5, 2],
+    [1620, "Technical Official", 0, 0, 3, 1],
+    [1619, "Technical Official", 0, 0, 6, 0],
+    [1814, "Technical Official", 0, 0, 1, 4],
+    [1815, "Technical Official", 0, 0, 4, 0],
+    [1958, "Technical Official", 0, 0, 6, 2],
+    [1957, "Technical Official", 0, 0, 5, 2]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Judge", 9, "2022-01-20", "2025-10-12"],
+    ["Senior", "Outdoor", "men", "Judge", 11, "2022-01-18", "2025-10-17"],
+    ["Under 21", "Outdoor", "women", "Judge", 5, "2023-03-12", "2023-03-16"],
+    ["Under 21", "Outdoor", "men", "Judge", 4, "2023-03-12", "2023-03-15"],
+    ["Under 18", "Hockey5s", "women", "Judge", 5, "2026-12-10", "2026-12-12"],
+    ["Under 18", "Hockey5s", "men", "Judge", 6, "2026-12-10", "2026-12-12"],
+    ["Senior", "Outdoor", "women", "Technical Officer", 6, "2022-01-20", "2025-10-18"],
+    ["Under 21", "Outdoor", "women", "Technical Officer", 2, "2023-03-13", "2023-03-15"],
+    ["Under 21", "Outdoor", "men", "Technical Officer", 2, "2023-03-13", "2023-03-16"],
+    ["Under 18", "Hockey5s", "women", "Technical Officer", 2, "2026-12-11", "2026-12-12"],
+    ["Under 18", "Hockey5s", "men", "Technical Officer", 2, "2026-12-10", "2026-12-11"]
+   ]
+  },
+  {
+   "id": 31976,
+   "name": "Linah Barasa",
+   "jobs": [
+    [1772, "National Umpire", 0, 0, 0, 0],
+    [1771, "National Umpire", 4, 0, 0, 0],
+    [1815, "National Umpire", 0, 0, 0, 0],
+    [1814, "National Umpire", 3, 0, 0, 0]
+   ],
+   "totals": [
+    ["Senior", "Outdoor", "women", "Umpire", 3, "2025-10-12", "2025-10-15"],
+    ["Under 22", "Outdoor", "women", "Umpire", 4, "2025-04-19", "2025-04-24"]
+   ]
+  },
+  {
+   "id": 31977,
+   "name": "Evason Liyayi",
+   "jobs": [
+    [1771, "National Umpire", 0, 0, 0, 0],
+    [1772, "National Umpire", 4, 0, 0, 0]
+   ],
+   "totals": [
+    ["Under 22", "Outdoor", "men", "Umpire", 4, "2025-04-19", "2025-04-24"]
+   ]
+  },
+  {
+   "id": 34138,
+   "name": "Nancy Isegere",
+   "jobs": [
+    [1771, "Technical Official", 0, 0, 5, 5],
+    [1772, "Technical Official", 0, 0, 7, 1]
+   ],
+   "totals": [
+    ["Under 22", "Outdoor", "women", "Judge", 5, "2025-04-19", "2025-04-24"],
+    ["Under 22", "Outdoor", "men", "Judge", 7, "2025-04-18", "2025-04-25"],
+    ["Under 22", "Outdoor", "women", "Technical Officer", 5, "2025-04-18", "2025-04-25"],
+    ["Under 22", "Outdoor", "men", "Technical Officer", 1, "2025-04-21", "2025-04-21"]
+   ]
+  },
+  {
+   "id": 38136,
+   "name": "Austin Mutua",
+   "jobs": [
+    [1936, "National Umpire", 4, 0, 0, 0],
+    [1937, "National Umpire", 0, 0, 0, 0],
+    [1958, "National Umpire", 0, 0, 0, 0],
+    [1957, "National Umpire", 3, 0, 0, 0]
+   ],
+   "totals": [
+    ["Under 18", "Hockey5s", "women", "Umpire", 3, "2026-12-09", "2026-12-12"],
+    ["Under 18", "Hockey5s", "men", "Umpire", 4, "2026-08-06", "2026-08-08"]
+   ]
+  },
+  {
+   "id": 38140,
+   "name": "Elizabeth Okama",
+   "jobs": [
+    [1937, "National Umpire", 4, 0, 0, 0],
+    [1936, "National Umpire", 0, 0, 0, 0]
+   ],
+   "totals": [
+    ["Under 18", "Hockey5s", "women", "Umpire", 4, "2026-08-06", "2026-08-08"]
+   ]
+  },
+  {
+   "id": 38747,
+   "name": "Jan Jelimo",
+   "jobs": [
+    [1958, "National Umpire", 2, 0, 0, 0],
+    [1957, "National Umpire", 2, 0, 0, 0]
+   ],
+   "totals": [
+    ["Under 18", "Hockey5s", "women", "Umpire", 2, "2026-12-11", "2026-12-12"],
+    ["Under 18", "Hockey5s", "men", "Umpire", 2, "2026-12-09", "2026-12-10"]
+   ]
+  }
+ ]
+}

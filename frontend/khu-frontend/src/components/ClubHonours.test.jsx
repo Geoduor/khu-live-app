@@ -14,6 +14,12 @@ describe("a club's honours and records", () => {
     expect([text("Premier League Women"), text("National League Women")]).toEqual(["Premier League Women2026, 20242×", "National League Women2015 as Telkom Orange1×"]);
     expect(screen.queryByText("Best finish")).toBeNull(); // the titles say it
   });
+  it("starts with what it won in Africa", () => {
+    show({ titles: [], best_finish: null, records: NONE, africa: { cup: "Africa Cup for Club Champions", titles: ["December 2018", "1998"], as: ["Telkom", "Post & Telecomm"], second: ["November 2023", "2008"], third: [] } });
+    expect(text("Champions of Africa")).toBe("Champions of AfricaAfrica Cup for Club Champions: December 2018, 1998. As Post & Telecomm and Telkom2×");
+    expect(text("2nd in Africa")).toBe("2nd in Africa2×November 2023, 2008");
+    expect(screen.queryByText("3rd in Africa")).toBeNull();
+  });
   it("says how high it finished when its titles are of a lower league", () => {
     show({ titles: [{ league: "Super League Women", short: "SLW", tier: 2, club: "Blazers", years: ["2025"] }], best_finish: { position: 7, league: "Premier League Women", tier: 1, years: ["2023"] }, records: NONE });
     expect(text("Best finish")).toBe("Best finish7thPremier League Women, 2023");

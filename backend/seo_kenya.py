@@ -3,6 +3,8 @@ seo_kenya.py: web pages about Kenya's national teams, for search engines and for
 
     https://khulive.co.ke/kenya/           the six teams, what comes next, the best finishes
     https://khulive.co.ke/kenya/<team>     next game, last tournament, finishes, squad, scorers, every game on record
+    https://khulive.co.ke/kenya/umpires    Kenya's umpires and officials abroad (officials.py)
+    https://khulive.co.ke/kenya/clubs      Kenyan clubs at Africa's club cup (africa_clubs.py)
 
 Under-18 players are named in the app, as on FIH's own pages, but not here: search engines keep a child's name for years.
 
@@ -221,6 +223,7 @@ def index_page(pages: list, today: date) -> dict:
         small = "; ".join(x for x in (f"{sp.ordinal(p['ranking'][0]['rank'])} in the world" if p["ranking"] else "", f"{last['name']}: {_finished(last) or _wdl(last)}" if last else "") if x)
         cards.append(f'<li><a href="/kenya/{p["team"]}"><span>{e(p["short"])}</span>Kenya {e(TITLE[p["team"]])}<small>{e(small)}</small></a></li>')
     body.append(f'<h2>The teams</h2><ul class="rl">{"".join(cards)}</ul>')
+    body.append('<h2>More from Kenyan hockey</h2><ul class="links"><li><a href="/kenya/umpires">Kenyan umpires abroad</a></li><li><a href="/kenya/clubs">Kenyan clubs in Africa</a></li></ul>')
     for p in pages:
         if p["finishes"]:
             body.append(f'<h2>{e(p["short"])}: finishes</h2>{finishes_html(p["finishes"])}')
@@ -235,3 +238,96 @@ def index_page(pages: list, today: date) -> dict:
                 app_link="/#/tournaments/kenya", kicker="National teams", faq=faq, source=SOURCES,
                 lead="Men, women, under-21 and under-18: what comes next, and every game on record since Melbourne 1956.",
                 chips=[(total, "games on record"), (sum(len([ev for ev in p["events"] if played(ev["games"])]) for p in pages), "tournaments")])
+
+
+# ── umpires and clubs ────────────────────────────────────────────────────────
+def _table(heads: list, rows: list) -> str:
+    """rows: lists of cells, already escaped; the first column is text, the others are numbers or short words."""
+    return ("<table><thead><tr>" + "".join(f'<th{" class=t" if i == 0 else ""}>{e(h)}</th>' for i, h in enumerate(heads)) + "</tr></thead><tbody>"
+            + "".join("<tr>" + "".join(f'<td{" class=t" if i == 0 else ""}>{c}</td>' for i, c in enumerate(r)) + "</tr>" for r in rows) + "</tbody></table>")
+
+
+def umpires_page(p: dict) -> dict:
+    """p: officials.page()."""
+    people = p["people"]
+    listed, others, officials = [x for x in people if x.get("panel")], [x for x in people if x["umpire"] and not x.get("panel")], [x for x in people if not x["umpire"]]
+    times = lambda n: f"{n} international{'' if n == 1 else 's'}"
+    on = _day(p["panel"])
+    names = st._join([f"{x['name']} ({times(x['caps']) if x['caps'] else 'no senior international yet'})" for x in listed])
+    number = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+    answer = f"{number[len(listed)] if len(listed) < 11 else len(listed)} Kenyan{' is' if len(listed) == 1 else 's are'} on FIH's list of active umpires of {on}: {names}."
+    body = [st._qa("Who are Kenya's international hockey umpires?", answer, _table(["Umpire", "Panel", "Internationals", "Since"], [[e(x["name"]), e(x["panel"]), x["caps"], x["since"]] for x in listed]))]
+    for x in listed:
+        jobs = "".join(f"<li><b>{e(ev['name'])}</b>, {e(ev['place'])}: {e(_small(ev['did']))}</li>" for ev in x["events"])
+        body.append(f"<h2>{e(x['name'])}</h2><p>{e(_umpire_line(x))}</p><ul>{jobs}</ul>")
+    if others:
+        body.append("<h2>Other Kenyan umpires</h2>" + _table(["Umpire", "Internationals", "Games in all", "Last"], [[e(x["name"]), x["caps"], x["umpired"], x["last"][:4]] for x in others]))
+    if officials:
+        many = lambda n: "One tournament, the" if n == 1 else f"{n} tournaments, last the"
+        rows = "".join(f"<li><b>{e(x['name'])}</b>: {many(len(x['events']))} {e(x['events'][0]['name'])} ({e(_small(x['events'][0]['did']))})</li>" for x in officials)
+        body.append(f"<h2>Judges, technical officers and umpires managers</h2><ul>{rows}</ul>")
+    body.append('<p>An international is a game between two senior eleven-a-side teams, as FIH counts them.</p><ul class="links"><li><a href="/kenya/">Kenya\'s national teams</a></li></ul>')
+    top = listed[0] if listed else people[0]
+    faq = [(f"How many international hockey matches has {top['name']} umpired?", _umpire_line(top))]
+    return dict(path="/kenya/umpires", title="Kenya's international hockey umpires & officials | KHU Live",
+                description=f"Kenya's hockey umpires abroad: {', '.join(x['name'] for x in listed[:3])} and others, with their internationals and every tournament they worked at.",
+                h1="Kenyan hockey umpires abroad", crumbs=[("KHU Live", "/"), ("Kenya teams", "/kenya/"), ("Umpires", "/kenya/umpires")], body="".join(body), jsonld=[],
+                app_link="/#/tournaments/kenya/umpires", kicker="Umpires and officials", faq=faq, source="From the match system of FIH, the world hockey federation (tms.fih.ch).",
+                lead="Who umpires for Kenya at international tournaments, and where they have been.",
+                chips=[(len(listed), "on FIH's list"), (len(people), "umpires and officials"), (len({ev["name"] for x in people for ev in x["events"]}), "tournaments")])
+
+
+def _day(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d:%B %Y}"
+
+
+def _small(s: str) -> str:
+    return s[:1].lower() + s[1:]
+
+
+def _umpire_line(x: dict) -> str:
+    """"40 games between senior teams, 10 as the video umpire and 26 of younger teams or in Hockey5s, since 2015."""
+    younger = x["umpired"] - x["caps"]
+    parts = [(x["caps"], "between senior teams"), (x["video"], "as the video umpire"), (younger, "of younger teams or in Hockey5s")]
+    told = [f"{n} {w}" for n, w in parts if n]
+    if not told:
+        return f"At {len(x['events'])} tournament{'' if len(x['events']) == 1 else 's'} since {x['since']}."
+    first, _, rest = told[0].partition(" ")
+    return f"{st._join([f'{first} game' + ('' if first == '1' else 's') + f' {rest}', *told[1:]])}, since {x['since']}."
+
+
+def clubs_page(p: dict, slugs: dict) -> dict:
+    """p: africa_clubs.page(). slugs: {club: the address of its page here}."""
+    name = lambda club: f'<a href="/teams/{slugs[club]}">{e(club)}</a>' if club in slugs else e(club)
+    sides, count = p["sides"], {2: "twice", 10: "ten times"}
+    often = lambda n: count.get(n, f"{n} times")
+
+    def won(c: dict) -> str:
+        before = f", as {st._join(c['before'][::-1])}," if c["before"] else ""
+        return f"{c['club']}{before} " + (often(c["gold"]) if c["gold"] > 1 else f"in {c['titles'][0]}")
+
+    def line(c: dict) -> str:
+        then = f" (then {e(c['as'])})" if c.get("as") else ""
+        note = f", {e(_small(c['note']))}" if c.get("note") else ""
+        return f"{name(c['club'])}{then} {'champions' if c['pos'] == 1 else sp.ordinal(c['pos'])}{note}"
+
+    champions = {s: [c for c in sides[s]["medals"] if c["gold"]] for s in ("women", "men")}
+    answer = " ".join(f"{s.capitalize()}: {st._join([won(c) for c in champions[s]])}." for s in ("women", "men") if champions[s])
+    body = [st._qa(f"Which Kenyan hockey clubs have won the {p['name']}?", answer)]
+    for s in ("women", "men"):
+        body.append(f"<h2>{s.capitalize()}: medals</h2>" + _table(["Club", "Gold", "Silver", "Bronze"], [[name(c["club"]), c["gold"], c["silver"], c["bronze"]] for c in sides[s]["medals"]]))
+        rows = "".join(f"<li><b>{e(ed['when'])}</b>{', ' + e(ed['place']) if ed['place'] else ''}: {'; '.join(line(c) for c in ed['clubs'])}</li>" for ed in sides[s]["editions"])
+        body.append(f"<h3>{s.capitalize()}: every edition with a Kenyan club among the first</h3><ul>{rows}</ul>")
+    body.append(f"<p>{e(' '.join(x for x in (p['next'], p['unknown']) if x))}</p><h2>Sources</h2><ul class=\"links\">" + "".join(f'<li><a href="{e(x["url"])}" rel="nofollow noopener">{e(x["name"])}</a></li>' for x in p["sources"]) + "</ul>")
+    best = sides["women"]["medals"][0]
+    faq = [(f"How many times has Telkom won the {p['name']}?", f"{often(best['gold']).capitalize()}: {st._join(best['titles'][::-1])}. The club is called {best['club']} now.")]
+    if champions["men"]:
+        faq.append(("Has a Kenyan men's hockey club ever been champion of Africa?", f"Yes: {st._join([won(c) for c in champions['men']])}. {p['unknown']}".strip()))
+    total = lambda k: sum(c[k] for s in ("women", "men") for c in sides[s]["medals"])
+    return dict(path="/kenya/clubs", title="Kenyan clubs at Africa's hockey club cup: medals and results | KHU Live",
+                description="Kenyan clubs' medals at the Africa Cup for Club Champions since 1990: Telkom's ten titles, Lakers' win of 2026, Sliders, Kenya Armed Forces and more.",
+                h1="Kenyan hockey clubs in Africa", crumbs=[("KHU Live", "/"), ("Kenya teams", "/kenya/"), ("Clubs in Africa", "/kenya/clubs")], body="".join(body), jsonld=[],
+                app_link="/#/tournaments/kenya/clubs", kicker=p["name"], faq=faq, source="From the African Hockey Federation, FIH and Kenyan newspapers. The sources are listed above.",
+                lead="The medals Kenyan clubs have won at Africa's club cup since 1990, women and men.",
+                chips=[(total("gold"), "gold"), (total("silver"), "silver"), (total("bronze"), "bronze")])

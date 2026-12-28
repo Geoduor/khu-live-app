@@ -2214,7 +2214,7 @@ span.mh-team{ cursor:default; }
 .tn-dir:hover{ background:rgba(255,255,255,.08); }
 .tn-dir:focus-visible{ outline:2px solid #fff; outline-offset:2px; }
 .tn-facts{ display:flex; gap:24px; margin:16px 0 0; padding-top:12px; border-top:1px solid rgba(255,255,255,.14); }
-.tn-facts > div{ display:flex; flex-direction:column-reverse; }
+.tn-facts > div{ display:flex; flex-direction:column-reverse; justify-content:flex-end; }
 .tn-facts dt{ font-size:var(--fs-xs); font-weight:600; color:rgba(255,255,255,.65); }
 .tn-facts dd{ margin:0; font-family:'Barlow Condensed',sans-serif; font-weight:800; font-size:var(--fs-lg); line-height:1.1; font-variant-numeric:tabular-nums; }
 .tn-champs{ display:grid; gap:8px; margin-top:16px; }
@@ -2324,6 +2324,23 @@ span.mh-team{ cursor:default; }
 .gd-did{ flex:none; display:inline-flex; gap:4px; }
 .gd-on{ flex:none; min-width:32px; text-align:right; font-size:var(--fs-xs); font-weight:700; font-variant-numeric:tabular-nums; color:var(--muted); }
 .ms-more{ padding:4px 16px 0; }
+.gd-link{ padding:0; border:0; background:none; font:inherit; color:var(--red); text-decoration:underline; cursor:pointer; }
+:root[data-theme="dark"] .gd-link{ color:#ff7a7a; }
+/* Kenyan umpires abroad, Kenyan clubs in Africa (KenyaUmpires.jsx, KenyaClubs.jsx) */
+.ke-more .st-who b{ color:var(--red); }
+:root[data-theme="dark"] .ke-more .st-who b{ color:#ff7a7a; }
+.ku-facts{ flex-wrap:wrap; gap:12px; }
+.ku-facts dt{ white-space:nowrap; }
+.kc-sides{ margin-top:12px; }
+.kc-medal{ display:inline-block; width:10px; height:10px; border-radius:50%; }
+.st-value > .kc-medal{ margin-right:4px; }
+.kc-gold{ background:#D9A514; } .kc-silver{ background:#98A2AB; } .kc-bronze{ background:#B06F38; }
+.kc-count{ display:inline-flex; gap:12px; font-size:var(--fs-sm); font-weight:800; font-variant-numeric:tabular-nums; color:var(--white); }
+.kc-count > span{ display:inline-flex; align-items:center; gap:4px; }
+.kc-none{ opacity:.35; }
+.kc-from{ margin:8px 0 0; padding:0 16px; list-style:none; font-size:var(--fs-sm); }
+.kc-from a{ display:block; padding:8px 0; color:var(--red); }
+:root[data-theme="dark"] .kc-from a{ color:#ff7a7a; }
 @media (max-width:359px){ .gd-line{ grid-template-columns:1fr 40px 1fr; gap:4px; } .gd-who{ gap:4px; } }
 .ke-hint{ margin:-4px 0 8px; font-size:var(--fs-xs); line-height:1.4; color:var(--muted); }
 /* the world ranking (KenyaRanking.jsx) */

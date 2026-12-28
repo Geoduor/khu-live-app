@@ -57,6 +57,13 @@ describe("tabHash", () => {
     expect(parseHash("#/tournaments/kenya/men/1815/21793")).toEqual(game); expect(buildHash(game)).toBe("#/tournaments/kenya/men/1815/21793");
     for (const junk of ["x", "123456789", "1<b>", "-1"]) expect(parseHash(`#/tournaments/kenya/men/1815/${junk}`)).toEqual(K("men", "1815"));
   });
+  it("remembers Kenya's umpires and clubs", () => {
+    const W = (view, tid, cat) => P("tournaments", { cups: { mode: "kenya", tid, cat, view } });
+    for (const [h, p] of [["#/tournaments/kenya/umpires", W("umpires", null, null)], ["#/tournaments/kenya/umpires/11400", W("umpires", "11400", null)],
+      ["#/tournaments/kenya/clubs", W("clubs", null, null)], ["#/tournaments/kenya/clubs/men", W("clubs", null, "men")]]) { expect(parseHash(h)).toEqual(p); expect(buildHash(p)).toBe(h); }
+    expect(parseHash("#/tournaments/kenya/umpires/<img>")).toEqual(W("umpires", null, null));
+    expect(parseHash("#/tournaments/kenya/clubs/boys")).toEqual(W("clubs", null, null));
+  });
   it("remembers an open team / match / player / shop page on top of a tab", () => {
     const t = parseHash("#/fixtures?o=team&u=https%3A%2F%2Fkenyahockeyunion.org%2Fteam%2Fbutali&n=Butali%20Warriors&l=premier_league_men");
     expect(t.tab).toBe("fixtures");
@@ -134,6 +141,22 @@ describe("tabHash", () => {
     writeHash(P("home"), win);
     expect(i).toBe(0);
     expect(win.location.hash).toBe("");
+    // Kenya's pages: each step deeper is a screen; Back takes them away one by one, on the phone and in the app
+    const K = (cups) => P("tournaments", { cups: { mode: "kenya", tid: null, cat: "men", view: null, ...cups } });
+    const game = K({ tid: "1815", game: "21793" }), umpire = K({ cat: null, view: "umpires", tid: "11400" });
+    writeHash(K({}), win);
+    for (const deeper of [K({ view: "ranking" }), game, umpire]) writeHash(deeper, win);
+    expect(log.slice(-4)).toEqual(["push", "push", "push", "push"]);
+    writeHash(game, win);
+    win.history.back();
+    writeHash(K({}), win);
+    expect([i, log.slice(-3)]).toEqual([1, ["back", "back", "back"]]);
+    writeHash(K({ view: "records" }), win);             // one of the team's tabs is no screen of its own
+    writeHash(K({ view: "clubs" }), win);
+    writeHash(K({ view: "clubs", cat: "women" }), win);
+    expect(log.slice(-3)).toEqual(["replace", "push", "replace"]);
+    writeHash(K({ view: "records" }), win);
+    expect([i, log.slice(-1)]).toEqual([1, ["back"]]);
   });
   it("writeHash replaces (no history spam), keeps path and query, and skips no-op writes", () => {
     const calls = [];

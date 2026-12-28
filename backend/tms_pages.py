@@ -329,6 +329,27 @@ def match(soup) -> dict:
             "officials": _officials(soup)}
 
 
+# ── people ───────────────────────────────────────────────────────────────────
+def official(soup) -> dict:
+    """The page of an umpire or official: {name, jobs: [{number, name, start, end, place, type, role, games: [umpire, video umpire, judge,
+    technical officer]}], totals: [[age, kind of hockey, men or women, role, games, first day, last day]]}; {} when it is no such page.
+    A person who works at a tournament twice over, as a national and a neutral umpire, stands there twice."""
+    rows, col = _table(soup, "competition", "dates", "role", "ump", "vu", "ju", "to")
+    count = lambda s: int(s) if s.isdigit() and len(s) < 5 else 0
+    jobs = {}
+    for tr in rows:
+        found, c = competitions(tr), [text(x) for x in tr.find_all("td")]
+        if found and len(c) >= len(col):
+            start, end = days(c[col["dates"]])
+            jobs[(found[0][0], c[col["role"]])] = {"number": found[0][0], "name": found[0][1], "start": start, "end": end, "place": c[col["location"]][:80], "type": c[col["type"]][:40],
+                                                   "role": c[col["role"]][:40], "games": [count(c[col[k]]) for k in ("ump", "vu", "ju", "to")]}
+    rows, col = _table(soup, "age", "discipline", "gender", "role", "matches", "first match", "last match")
+    totals = [[c[col["age"]][:20], c[col["discipline"]][:20], "women" if c[col["gender"]].lower().startswith("w") else "men", c[col["role"]][:40], count(c[col["matches"]]), c[col["first match"]][:10], c[col["last match"]][:10]]
+              for c in _cells(rows, col) if c[col["role"]]]
+    name = person(text(soup.find("h1"), 80))
+    return {"name": name, "jobs": list(jobs.values()), "totals": totals} if name and jobs else {}
+
+
 def turned(sheet: dict) -> dict:
     """The same game with the other team named first."""
     other = {"home": "away", "away": "home"}

@@ -112,7 +112,7 @@ def _same(t: dict, c: dict, k: dict, name: str) -> bool:
     return apart <= 5 and len(ours & theirs) * 2 >= max(1, min(len(ours), len(theirs)))
 
 
-def _place(s: str) -> str:
+def place_name(s: str) -> str:
     """"Randburg (RSA)" -> "Randburg, South Africa", "PRETORIA" -> "Pretoria"."""
     s = re.sub(r"\s*\(([A-Z]{3})\)", lambda m: f", {tms_pages.country(m[1])}", s)
     s = re.sub(r"\s*,\s*", ", ", s).strip(" ,")
@@ -136,7 +136,7 @@ def take(db, c: dict, k: dict, teams: list) -> str:
         tid = f"{tid}-{number}"
     _decide(db, number, tid)
     tms_feed.forget(db, tid)
-    db.save_tournament({"id": tid, "name": name, "start_date": c["start"], "end_date": c["end"] or c["start"], "venue": _place(c["place"]), "status": "upcoming",
+    db.save_tournament({"id": tid, "name": name, "start_date": c["start"], "end_date": c["end"] or c["start"], "venue": place_name(c["place"]), "status": "upcoming",
                         "description": f"Fixtures, scores and line-ups come from FIH, the world hockey federation.\n{line}"})
     tms_feed.link(db, tid, side, number)
     STATUS["added"] = [*STATUS["added"], {"id": tid, "name": name, "number": number, "at": datetime.now().isoformat(timespec="seconds")}][-10:]

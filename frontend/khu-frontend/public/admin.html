@@ -1502,10 +1502,11 @@
       return rowOf(h('div', {}, h('strong', {}, t.name), lines.filter(Boolean).map((x) => h('div', { class: 'result-meta' }, x))));
     }));
     if (!$('tfList').children.length) setKids($('tfList'), note(d.last_error || 'Nothing to look for now: no tournament of the national teams is near.'));
-    const n = d.new || {}, p = d.past_games || {}, at = (s) => s.replace('T', ' ').slice(0, 16);
+    const n = d.new || {}, p = d.past_games || {}, u = d.officials || {}, at = (s) => s.replace('T', ' ').slice(0, 16);
     [n.last_look ? `New tournaments: last looked for ${at(n.last_look)}, ${n.looked_at} opened${n.last_error ? `. Problem: ${n.last_error}` : ''}` : 'New tournaments: the first look since the server started is still to come or going on',
       ...(n.added || []).map((x) => `Added by itself on ${at(x.at)}: ${x.name} (${x.number})`),
-      p.all && p.kept != null && `Pages of Kenya's past games: ${Math.min(p.kept, p.all)} of ${p.all} read${p.last_error && p.kept < p.all ? `. Last problem: ${p.last_error}` : ''}`]
+      p.all && p.kept != null && `Pages of Kenya's past games: ${Math.min(p.kept, p.all)} of ${p.all} read${p.last_error && p.kept < p.all ? `. Last problem: ${p.last_error}` : ''}`,
+      u.people && `Kenya's umpires and officials: ${u.people} people, one page read every three hours${u.last_ok ? `, last ${at(u.last_ok)}` : ''}${u.last_error ? `. Last problem: ${u.last_error}` : ''}`]
       .filter(Boolean).forEach((x) => $('tfList').append(h('div', { class: 'result-meta', style: 'margin-top: 8px;' }, x)));
   }
   async function tfLoad() { try { tfShow(await tfAsk('status')); } catch (e) { setKids($('tfList'), note(e.message)); } }

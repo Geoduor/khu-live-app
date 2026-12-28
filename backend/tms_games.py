@@ -26,6 +26,7 @@ IN_MEMORY = 120
 AGAIN = 10 * 60  # seconds until a page that failed is tried again
 
 STATUS = {"kept": None, "last_ok": None, "last_error": ""}
+KENYANS = set()  # the numbers at FIH of Kenyans among the officials of the games read since the server started, for officials.py
 _kept = {}    # {number: what is kept of the game, {} for nothing}
 _later = {}   # {number: when to try a page again that failed}
 _known = None  # the numbers in the table
@@ -70,6 +71,7 @@ def load(db, number) -> dict:
 
 def keep(db, number, sheet: dict):
     number = int(number)
+    KENYANS.update(o["id"] for o in (sheet or {}).get("officials") or [] if o.get("country") == KENYA and o.get("id"))
     if not sheet or load(db, number) == sheet:
         return
     conn = db.get_connection()
