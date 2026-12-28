@@ -2289,8 +2289,8 @@ span.mh-team{ cursor:default; }
 .ke-goals{ white-space:nowrap; }
 .ke-against th:last-child, .ke-goals{ padding-right:12px; }
 .ke-note{ margin:0; padding:12px; border-top:1px solid var(--border); font-size:var(--fs-xs); line-height:1.5; color:var(--muted); }
-.ke-source a{ color:var(--red); }
-:root[data-theme="dark"] .ke-source a{ color:#ff7a7a; }
+.ke-note a, .ke-source a{ color:var(--red); }
+:root[data-theme="dark"] .ke-note a, :root[data-theme="dark"] .ke-source a{ color:#ff7a7a; }
 /* the world ranking (KenyaRanking.jsx) */
 .kr-open{ display:block; width:100%; margin:0; padding:0; border:0; background:none; font:inherit; color:inherit; text-align:left; cursor:pointer; }
 .kr-open:focus-visible{ outline:2px solid var(--red); outline-offset:-2px; border-radius:var(--r-md); }
