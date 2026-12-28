@@ -6,7 +6,8 @@ import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCar
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import LeaguePills from "./LeaguePills";
-import LeagueTable, { ColumnPicker } from "./LeagueTable";
+import ChampionStrip from "./ChampionStrip";
+import LeagueTable, { ColumnPicker, ZoneKey } from "./LeagueTable";
 import LoadingState from "./LoadingState";
 import ShareButton from "./ShareButton";
 import StatsView from "./StatsView";
@@ -81,13 +82,15 @@ export default function TableView({ leagues, selectedLeague, setSelectedLeague, 
             <ErrorState title="Could not load the table" message="Check your internet connection and try again." />
           ) : standings?.standings?.length > 0 ? (
             <>
+              {standings.champion && <section className="sn-honours" aria-label="Champions"><ChampionStrip won={standings.champion} leagueName={standings.league} year={standings.season} /></section>}
               <div className="lt-bar">
                 <span className="lt-sub">{standings.season ? `${standings.season} season` : standings.league} · {standings.total_teams} teams</span>
                 <ColumnPicker value={cols} onChange={setCols} options={["short", "full", "form"]} />
               </div>
               <div className="lt-card">
-                <LeagueTable data={standings.standings} view={cols} leagueShort={current?.short || ""} onOpenTeam={onOpenTeam} isFavorite={isFavorite} />
+                <LeagueTable data={standings.standings} view={cols} leagueShort={current?.short || ""} onOpenTeam={onOpenTeam} isFavorite={isFavorite} zones={standings.zones} />
               </div>
+              <ZoneKey zones={standings.zones} />
               <p className="sn-note">Tap a team for its players, results and past seasons.</p>
               <div className="lt-foot">
                 <span>Source: kenyahockeyunion.org · Updated {standings.scraped_at ? new Date(standings.scraped_at).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "recently"}</span>

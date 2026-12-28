@@ -233,7 +233,8 @@ def season_page(snap: dict) -> dict:
 def index(snapshots: list, counts: dict) -> list:
     """Every season the app knows something about, newest first, for the season picker and the champions list.
     snapshots: database.load_season_snapshots(); counts: database.archive_counts().
-    [{label, title, note, leagues: [{short, name, gender, tier, table, results, won: {club, points, badge, by, url} or None}]}]."""
+    [{label, title, note, leagues: [{short, name, gender, tier, table, results, won: {club, points, badge, by, url, now} or None}]}].
+    now: the club's name today, if it has changed it since."""
     meta, seasons = ps.league_meta(), {}
     order = {short: i for i, short in enumerate(ps.ORDER)}
 
@@ -263,6 +264,8 @@ def index(snapshots: list, counts: dict) -> list:
         lg["won"] = lg["won"] or {"club": c["club"], "points": "", "badge": badge(c["club"]), "by": c["by"], "url": c["url"]}
     for n in doc["not_played"]:
         season(n["season"])["note"] = n["note"]
+    for lg in (lg for s in seasons.values() for lg in s["leagues"] if lg["won"]):
+        lg["won"]["now"] = (clubs().get(lg["won"]["club"]) or {}).get("now", "")
     for s in seasons.values():
         s["leagues"].sort(key=lambda lg: order.get(lg["short"], 99))
     return [seasons[k] for k in sorted(seasons, reverse=True)]

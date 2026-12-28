@@ -2988,7 +2988,7 @@ def get_nlm_playoff_bracket():
 def get_all_standings():
     if not cache["standings"]:
         raise HTTPException(status_code=503, detail="Standings not yet loaded — waiting for first successful scrape from kenyahockeyunion.org.")
-    annotated = {k: annotate_staleness(dict(v)) for k, v in cache["standings"].items()}
+    annotated = {k: _with_places(annotate_staleness(dict(v))) for k, v in cache["standings"].items()}
     return {"standings": annotated, "source": "kenyahockeyunion.org"}
 
 
@@ -3044,7 +3044,7 @@ def get_standings(league_key: str):
         if not data:
             raise HTTPException(status_code=503, detail="Could not fetch standings — KHU site may be down.")
 
-    return annotate_staleness(dict(data))
+    return _with_places(annotate_staleness(dict(data)))
 
 
 @app.post("/api/refresh")
@@ -5243,6 +5243,7 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
 
 
 # ── Team history (every season) and head-to-head (team_history.py) ───────────
+import club_records as _crec
 import match_sheets as _sheets
 import past_data as _pdata
 import player_lists as _plists
@@ -5270,6 +5271,36 @@ def _th_live_rows() -> list:
         if r:
             out.append(r)
     return out
+
+
+def _title_won(short: str) -> dict:
+    """{club, points, badge} of the club that has won the season a league is playing, once nobody can catch it; else None."""
+    table = next((b.get("standings") for b in cache["standings"].values() if b.get("short") == short), None) or []
+    fr, listed = cache.get("fixtures_results") or {}, collections.Counter()
+    for m in (m for bucket in ("fixtures", "results", "live") for m in fr.get(bucket) or []):
+        if m.get("league_short") == short and m.get("source") not in ("pdf", "manual"):
+            listed.update((m.get("home_team"), m.get("away_team")))
+    won = _crec.champion([r for r in table if not r.get("is_placeholder")], max(listed.values(), default=0))
+    return {"club": won["team"], "points": won["points"], "badge": won.get("team_logo_url") or _pdata.badge(won["team"])} if won else None
+
+
+def _with_places(block: dict) -> dict:
+    """A league's table with what its places lead to (`zones`; not before the first game: all on 0 means nothing yet) and
+    its champion once the title is decided."""
+    short, rows = block.get("short") or "", block.get("standings") or []
+    return {**block, "zones": _crec.zones(short, len(rows)) if _started(rows) else [], "champion": _title_won(short)}
+
+
+def _titles_now() -> list:
+    """The titles already won in the season being played, in the form of past_data.index()."""
+    now = {}
+    for lg in LEAGUES.values():
+        won = _title_won(lg["short"])
+        if won:
+            s = now.setdefault(lg["year"], {"label": lg["year"], "title": f"{lg['year']} season", "note": "", "leagues": []})
+            s["leagues"].append({"short": lg["short"], "name": lg["name"], "gender": lg["gender"], "tier": lg.get("tier", 1),
+                                 "table": False, "results": 0, "won": {**won, "by": "", "url": "", "now": ""}})
+    return [now[y] for y in sorted(now, reverse=True)]
 
 
 def _th_gender(league: str) -> str:
@@ -5496,8 +5527,60 @@ def team_history(request: Request, name: str = "", league: str = ""):
     name = re.sub(r"[\x00-\x1f]", "", name or "").strip()[:80]
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="Give a team name.")
-    return _th.team_history(db.load_played_archive, name, _th_gender(league[:20]), _th_same_team, extra=_th_live_rows(),
-                            aliases=_th_aliases(name))
+    gender = _th_gender(league[:20])
+    out = _th.team_history(db.load_played_archive, name, gender, _th_same_team, extra=_th_live_rows(), aliases=_th_aliases(name))
+    return {**out, **_club_records(name, gender, out["seasons"])}
+
+
+def _club_records(name: str, gender: str, seasons: list) -> dict:
+    """{titles, best_finish, records} of a club (club_records.py). seasons: those of team_history."""
+    mine = lambda club, of: (not gender or not of or gender == of) and (club.strip().lower() == name.lower() or _th_same_team(name, club))
+    places, listed = [], collections.Counter()  # its row in every table we have, and how many games those say it played
+    for season, short, league, tier, of, rows, final in _saved_tables():
+        for i, r in enumerate(rows, 1):
+            if mine(r.get("team", ""), of):
+                listed[season] += int(r.get("played") or 0)
+                if final:
+                    places.append((season, league, tier, i))
+    held = {s["season"]: s["played"] for s in seasons}
+    games = [{**g, "season": s["season"], "opponent_logo_url": _badge_of(g["opponent"], g["league_short"])} for s in seasons for g in s["matches"]]
+    return {"titles": _crec.titles([*_titles_now(), *_all_seasons()], mine), "best_finish": _crec.best_finish(places),
+            "records": _crec.records(games, {s for s, n in listed.items() if n and held.get(s, 0) >= n},
+                                     {g["season"] for g in games if g["season"] == _year_of(g["league_short"])})}
+
+
+def _saved_tables() -> list:
+    """[(season, league code, name, tier, gender, rows, final)] of every league table we have, this season's too. A table
+    of groups is left out of the places (final False): a place in a group is no place in the league."""
+    _all_seasons()  # brings _season_index up to date
+    out = []
+    for snap in _season_index["saved"]:
+        for lg in (snap.get("data") or {}).get("leagues") or []:
+            if _is_over(lg.get("short"), snap["label"]):
+                m, found = _past.league_meta().get(lg.get("short"), {}), _pdata.tables(lg)
+                out += [(snap["label"], lg.get("short"), lg.get("league") or m.get("name", ""), lg.get("tier") or m.get("tier", 1), lg.get("gender") or m.get("gender", ""),
+                         rows, lg.get("final", True) and len(found) == 1) for _, rows in found]
+    for key, block in cache["standings"].items():
+        lg = LEAGUES.get(key)
+        if lg:
+            out.append((lg["year"], lg["short"], lg["name"], lg.get("tier", 1), lg["gender"], block.get("standings") or [], False))
+    return out
+
+
+@app.get("/api/on-this-day")
+def on_this_day(day: str = ""):
+    """Games played on this day of the year (Kenya time) in earlier years, the biggest first: the highest league, then the
+    widest result. day: "MM-DD" for another day."""
+    today = datetime.now(_seo.EAT).date()
+    if day and not re.fullmatch(r"(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", day):
+        raise HTTPException(status_code=422, detail="day must be MM-DD, e.g. 05-23.")
+    tier = lambda g: (_past.league_meta().get(g["league_short"]) or {}).get("tier", 9)
+    games = sorted(_th.on_day(db.load_played_archive, day or f"{today:%m-%d}", str(today.year)),
+                   key=lambda g: (tier(g), -abs(g["home_score"] - g["away_score"]), -g["home_score"] - g["away_score"], g["date"]))
+    return {"day": day or f"{today:%m-%d}", "total": len(games), "games": [{
+        **{k: g[k] for k in ("season", "league_short", "date", "home_team", "away_team", "home_score", "away_score", "match_url")},
+        "league": g["league"] or (_past.league_meta().get(g["league_short"]) or {}).get("name", ""), "score_note": g["note"],
+        "home_logo_url": _badge_of(g["home_team"], g["league_short"]), "away_logo_url": _badge_of(g["away_team"], g["league_short"])} for g in games[:12]]}
 
 
 @app.get("/api/matches/h2h")
@@ -5541,7 +5624,7 @@ def league_stats(request: Request, league: str = "", season: str = ""):
         "team_logo_url": next((r.get("team_logo_url") for r in table if r.get("team") == name), "") or _badge_of(name, short),
         "team_url": next((r.get("team_url") for r in table if r.get("team") == name), "") or _pdata.page(name)})
     teams = _sstats.team_figures(games, table, whole)
-    for key in ("attack", "defence", "clean_sheets", "unbeaten"):
+    for key in ("attack", "defence", "clean_sheets", "unbeaten", "home", "away"):
         teams[key] = [{**r, **club(r["team"])} for r in teams[key]]
     figures = _sstats.game_figures(games)
     for key in ("biggest_wins", "most_goals"):
@@ -5808,7 +5891,7 @@ def admin_export_seasons(x_admin_token: str = Header(default="")):
     return {"seasons": db.load_season_snapshots()}
 
 
-_season_index = {"at": 0.0, "seasons": []}
+_season_index = {"at": 0.0, "seasons": [], "saved": []}  # saved: the season tables themselves
 
 
 def _awards() -> list:
@@ -5842,14 +5925,15 @@ def _all_seasons() -> list:
                 lg["moves"] = moved[(s["label"], lg["short"])]
                 # the National League's awards are for all its zones together
                 lg["awards"] = [a for a in awards if a["season"] == s["label"] and a["short"] in (lg["short"], lg["short"].split("-")[0])]
-        _season_index.update(seasons=seasons, at=time.time())
+        _season_index.update(seasons=seasons, saved=saved, at=time.time())
     return _season_index["seasons"]
 
 
 @app.get("/api/seasons")
 def list_seasons():
-    """Past seasons, newest first, with their leagues and champions (past_data.index), and `current`: this season's year."""
-    return {"seasons": _all_seasons(), "current": _seo.current_year(LEAGUES)}
+    """Past seasons, newest first, with their leagues and champions (past_data.index); `current`: this season's year;
+    `decided`: the titles of the season being played that are already won."""
+    return {"seasons": _all_seasons(), "current": _seo.current_year(LEAGUES), "decided": _titles_now()}
 
 
 @app.get("/api/seasons/{label}")
@@ -6140,9 +6224,10 @@ def seo_team(team_slug: str):
 
 @app.get("/api/seo/seasons")
 def seo_seasons_index():
-    """Champions year by year, back to the first season we know, with a link to each season that has tables."""
+    """Champions year by year, back to the first season we know, with a link to each season that has tables. The season
+    being played is there as soon as a Premier League title is won."""
     rows, years = [], []
-    for s in _all_seasons():
+    for s in [*(x for x in _titles_now() if any(lg["tier"] == 1 for lg in x["leagues"])), *_all_seasons()]:
         won = [next((lg["won"] for lg in s["leagues"] if lg["gender"] == g and lg["tier"] == 1 and lg["won"]), None) for g in ("men", "women")]
         year = _seo.e(s["label"])
         if any(lg["table"] for lg in s["leagues"]):

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 
+const day = vi.hoisted(() => ({ now: null }));
 vi.mock("../api", () => ({
   getAllStandings: () => Promise.resolve({ standings: { premier_league_men: { standings: [{ team: "Western Jaguars", points: "38", team_logo_url: "" }] } } }),
   getLatestRoundup: () => Promise.resolve({ title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 1–6 Ulinzi Patriots", url: "/news/kenya-hockey-round-up-2026-12-13" }),
@@ -8,6 +9,8 @@ vi.mock("../api", () => ({
   getHighlights: () => Promise.resolve({ videos: [] }),
   getKhuNews: () => Promise.resolve({ items: [] }),
   peekKhuNews: () => null,
+  getOnThisDay: () => Promise.resolve(day.now),
+  peekOnThisDay: () => null,
   peekLeaders: () => ({}),
   leadersOf: (d) => Object.fromEntries(Object.entries(d?.standings || {}).map(([k, v]) => [k, v.standings[0]])),
   peekLatestRoundup: () => null,
@@ -20,6 +23,7 @@ vi.mock("../utils/track", () => ({ trackSponsor: () => {} }));
 
 import HomeView, { parseKhuDate, spanLabel, dayLabel } from "./HomeView";
 import { shortHeadline } from "./RoundupLink";
+import { OpenVersusContext } from "../utils/navContext";
 
 const leagues = [
   { key: "premier_league_men", name: "Premier League Men", short: "PLM" },
@@ -135,6 +139,23 @@ describe("HomeView", () => {
     rerender(<HomeView {...base} results={{ results: [] }} fixtures={{ fixtures: [] }} />);
     expect(screen.getByText("No results yet")).toBeInTheDocument();
     expect(screen.getByText("Fixtures not out yet")).toBeInTheDocument();
+  });
+  it("on this day: games of earlier years, on their own day only", async () => {
+    const now = new Date(), key = `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const old = { league_short: "PLM", date: `2018-${key}`, home_team: "Sailors", away_team: "Mvita XI", home_score: 3, away_score: 1, match_url: "" };
+    const versus = vi.fn();
+    const page = <OpenVersusContext.Provider value={versus}><HomeView {...base} /></OpenVersusContext.Provider>;
+    day.now = { day: key, games: [old] };
+    const { unmount } = render(page);
+    expect(await screen.findByText("On this day")).toBeInTheDocument();
+    expect(screen.getByText("Sailors").closest(".hm-mini")).toHaveTextContent(/PLM2018.*Sailors3.*Mvita XI1/);
+    fireEvent.click(screen.getByText("Sailors")); // an old game without a page of its own opens every meeting of the two
+    expect(versus).toHaveBeenCalledWith(expect.objectContaining({ a: "Sailors", b: "Mvita XI", league: "PLM" }));
+    unmount();
+    day.now = { day: "02-30", games: [old] }; // yesterday's copy
+    render(page);
+    await Promise.resolve();
+    expect(screen.queryByText("On this day")).toBeNull();
   });
   it("lists the top of the tables with the leader, all leagues a tap away", async () => {
     render(<HomeView {...base} />);

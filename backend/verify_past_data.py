@@ -159,7 +159,7 @@ check("leagues in order, saying what each one has", [(x["short"], x["table"], x[
       == [("PLM", True, 203), ("PLW", True, 105), ("NLM-PO", False, 4), ("NLM-A", True, 69), ("NLM-B", True, 66)],
       [(x["short"], x["table"], x["results"]) for x in by["2017"]["leagues"]])
 check("champions of tables, with their points", lgs("2017")["PLM"]["won"]["club"] == "Kenya Police" and lgs("2017")["PLW"]["won"]["points"] == 60
-      and lgs("2018")["PLM"]["won"]["points"] == 60 and lgs("2022")["PLM"]["won"] == {"club": "Butali Warriors", "points": 43, "badge": f"{K}/x/1.png", "by": "", "url": ""})
+      and lgs("2018")["PLM"]["won"]["points"] == 60 and lgs("2022")["PLM"]["won"] == {"club": "Butali Warriors", "points": 43, "badge": f"{K}/x/1.png", "by": "", "url": "", "now": ""})
 check("a table with games missing never gives a champion's points", lgs("2018")["SLM"]["won"]["club"] == "Sailors" and lgs("2018")["SLM"]["won"]["points"] == "")
 check("a table that stops half way does not crown its leader", lgs("2009")["PLM"]["won"]["club"] == "Strathmore University" and lgs("2009")["NLM"]["won"] is None)
 check("seasons with no table: champions from newspapers, with the link", lgs("2013")["PLM"]["won"]["club"] == "Kenya Police"

@@ -125,6 +125,11 @@ def game(load_rows, match_url: str):
     return next((r for r in games(load_rows) if r["match_url"] == match_url), None) if match_url else None
 
 
+def on_day(load_rows, day: str, before: str) -> list:
+    """The games played on one day of the year ("01-07") in the years before `before` ("2027")."""
+    return [r for r in games(load_rows) if len(r["date"]) == 10 and r["date"][5:] == day and r["date"] < before]
+
+
 def drop(keys):
     """Forget games just deleted from the archive, so nothing has to be read again."""
     with _lock:

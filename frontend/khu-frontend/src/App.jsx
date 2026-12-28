@@ -106,7 +106,7 @@ function App() {
     window.scrollTo(0, 0);
   }, []);
   // A year on the champions list opens that season on the Table page.
-  const openSeason = useCallback((season) => { setPast({ season, short: "" }); setTableView("table"); setTab("table"); window.scrollTo(0, 0); }, []);
+  const openSeason = useCallback((season) => { setPast(season ? { season, short: "" } : null); setTableView("table"); setTab("table"); window.scrollTo(0, 0); }, []);
   // The Shop button only appears once at least one store has been set up.
   const [shopOpen, setShopOpen] = useState(false);
   useEffect(() => {

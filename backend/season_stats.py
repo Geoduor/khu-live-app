@@ -3,10 +3,11 @@ season_stats.py: what the results of one league in one season add up to: goals, 
 biggest wins, and the players with the most goals and cards.
 
 The clubs' goals are those of the league table. Clean sheets and unbeaten runs are counted from the games we hold, so
-they are only given when we hold nearly all of them (2019 has 27 of 90); `complete` says whether we do.
+they are only given when we hold nearly all of them (2019 has 27 of 90); `complete` says whether we do. A club that
+lacks a game has no unbeaten run (it may have lost it), and then there is no home or away table either: a point short.
 """
 
-ENOUGH = 0.9  # share of a season's games we must hold before counting clean sheets and unbeaten runs from them
+ENOUGH = 0.9  # share of a season's games we must hold before counting anything from them
 
 
 def _order(g: dict) -> tuple:
@@ -43,8 +44,22 @@ def _ranked(rows: list, best=max) -> list:
     return sorted(rows, key=lambda r: (-r["value"] if best is max else r["value"], r["team"].lower()))
 
 
+def _ground(games: list, side: str) -> list:
+    """The table of the home or the away games alone: [{team, value: points, games, won, drawn, lost, goal_diff}]."""
+    other, out = "away" if side == "home" else "home", {}
+    for g in games:
+        r = out.setdefault(g[f"{side}_team"], {"team": g[f"{side}_team"], "value": 0, "games": 0, "won": 0, "drawn": 0, "lost": 0, "goal_diff": 0})
+        by = g[f"{side}_score"] - g[f"{other}_score"]
+        r["games"] += 1
+        r["goal_diff"] += by
+        r["won" if by > 0 else "lost" if by < 0 else "drawn"] += 1
+        r["value"] = 3 * r["won"] + r["drawn"]
+    return sorted(out.values(), key=lambda r: (-r["value"], -r["goal_diff"], r["team"].lower()))
+
+
 def team_figures(games: list, table: list, season: int = 0) -> dict:
-    """{complete, attack, defence, clean_sheets, unbeaten}: lists of {team, value, games} (unbeaten also first, last, on).
+    """{complete, attack, defence, clean_sheets, unbeaten, home, away}: lists of {team, value, games} (unbeaten also first,
+    last, on; home and away: see _ground).
     season: how many games the whole season had, where the table does not say. With neither, nothing says it is all."""
     num = lambda r, k: int(r.get(k) or 0)
     held, played = _teams(games), max(season, sum(num(r, "played") for r in table) / 2)
@@ -55,11 +70,14 @@ def team_figures(games: list, table: list, season: int = 0) -> dict:
     attack = [{"team": t, "value": gf, "games": n} for t, gf, _, n in goals]
     defence = [{"team": t, "value": ga, "games": n} for t, _, ga, n in goals]
     dated = complete and all(len(g["date"]) == 10 for g in games)
+    each = 2 * season / len(table) if table else 0  # how many games a club has in a whole season
+    lacks = {r["team"] for r in table if len(held.get(r["team"], ())) < max(each, num(r, "played"))}
     clean = [{"team": t, "value": sum(ga == 0 for _, ga, _ in rs), "games": len(rs)} for t, rs in held.items()] if complete else []
-    runs = [{"team": t, "games": len(rs), **(longest_run(rs, lambda gf, ga: gf >= ga) or {"value": 0})} for t, rs in held.items()] if dated else []
+    runs = [{"team": t, "games": len(rs), **(longest_run(rs, lambda gf, ga: gf >= ga) or {"value": 0})} for t, rs in held.items() if t not in lacks] if dated else []
     return {"complete": complete, "attack": _ranked(attack), "defence": _ranked(defence, min),
             "clean_sheets": _ranked([r for r in clean if r["value"]]),
-            "unbeaten": _ranked([r for r in runs if r["value"] > 1])}
+            "unbeaten": _ranked([r for r in runs if r["value"] > 1]),
+            **{side: _ground(games, side) if complete and not lacks and len(games) >= season else [] for side in ("home", "away")}}
 
 
 def game_figures(games: list) -> dict:

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { TrophyIcon } from "./Icons";
 import TeamLogo from "./TeamLogo";
 import SponsorSlot from "./SponsorSlot";
@@ -7,8 +7,9 @@ import { HomeNews } from "./KhuNews";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { parseKhuDate } from "../utils/khuDate";
+import { OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
-import { getAllStandings, getLatestRoundup, getHighlights, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights } from "../api";
+import { getAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights, peekOnThisDay } from "../api";
 
 /*
  * Home screen: calm, few words, nothing in long lists.
@@ -20,7 +21,7 @@ import { getAllStandings, getLatestRoundup, getHighlights, peekLeaders, leadersO
  *   3. Results and fixtures as small side-scrolling cards, so a busy weekend
  *      never makes the page longer.
  *   4. The top of the main tables, with all eight a tap away.
- *   5. The two newest posts of KHU's own website (KhuNews.jsx).
+ *   5. Games of earlier seasons played on this day, and the two newest posts of KHU's own website (KhuNews.jsx).
  * Everything that opens a page is a real link (AppLink): this screen is also drawn on the server, so it can be
  * read and used before the app has loaded (docs/HOME_PAGE.md).
  * Sharing, favourite stars and full match details stay on the match page and
@@ -74,6 +75,9 @@ function matchday(list, newestFirst) {
   });
 }
 
+/** Today as the server names it: "01-07". Yesterday's saved copy is not shown while the new one is on its way. */
+const todayKey = () => { const d = new Date(); return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
 const LEAGUE_SHORTLIST = 4;
 /** The address that opens a match in the app ("/#/?o=match&…"); nothing for a game without a match page. */
 const matchLink = (url) => (url ? buildHash({ tab: "home", overlay: { type: "match", url } }) || "/results/" : undefined);
@@ -93,12 +97,15 @@ function Crests({ list }) {
   );
 }
 
+/** One game on a small card. mode: "live", "results", "fixtures" or "year" (a game of an earlier season). */
 function MiniCard({ m, d, mode, mine, onOpenMatch }) {
+  const openVersus = useContext(OpenVersusContext);
+  const versus = openVersus && mode === "year" && !m.match_url && { type: "versus", a: m.home_team, b: m.away_team, league: m.league_short }; // no page of its own: every meeting
   const info = m.status_info;
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null && !(info && info.status !== "awarded");
   const hw = scored && m.home_score > m.away_score;
   const aw = scored && m.away_score > m.home_score;
-  const when = mode === "live" ? "LIVE"
+  const when = mode === "live" ? "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
     : info && info.status !== "awarded" ? info.status.toUpperCase()
       : mode === "fixtures" ? `${d ? DAYS[d.getDay()] : ""}${d && hasTime(d) ? ` ${hhmm(d)}` : ""}`
         : `${d ? DAYS[d.getDay()] : ""} · FT`;
@@ -111,8 +118,8 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   );
   return (
     <AppLink className={`hm-mini ${mine ? "hm-mini-mine" : ""} ${mode === "live" ? "hm-mini-live" : ""}`}
-      href={matchLink(m.match_url)} onOpen={() => onOpenMatch && onOpenMatch(m.match_url)}
-      aria-label={m.match_url ? `${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}` : undefined}>
+      href={versus ? buildHash({ tab: "home", overlay: versus }) : matchLink(m.match_url)} onOpen={() => (versus ? openVersus(versus) : onOpenMatch && onOpenMatch(m.match_url))}
+      aria-label={m.match_url || versus ? `${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}` : undefined}>
       <span className="hm-mtop">
         <span className="hm-badge">{m.league_short}</span>
         <span className={`hm-mwhen ${mode === "fixtures" ? "hm-mwhen-fix" : ""} ${mode === "live" ? "hm-mwhen-live" : ""}`}>{when}</span>
@@ -211,6 +218,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
   const [leaders, setLeaders] = useState(() => peekLeaders());
   const [roundup, setRoundup] = useState(() => roundupOk(peekLatestRoundup()));
   const [videos, setVideos] = useState(() => videosOf(peekHighlights()));
+  const [thisDay, setThisDay] = useState(() => peekOnThisDay());
   useEffect(() => {
     let alive = true;
     getAllStandings()
@@ -221,6 +229,9 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
       .catch(() => {});
     getHighlights()
       .then((d) => { if (alive) setVideos(videosOf(d)); })
+      .catch(() => {});
+    getOnThisDay()
+      .then((d) => { if (alive) setThisDay(d); })
       .catch(() => {});
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -362,6 +373,11 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
           </div>
         )}
       </section>
+
+      {thisDay?.day === todayKey() && (
+        <Rail title="On this day" sub={`${Number(thisDay.day.slice(3))} ${MONTHS[Number(thisDay.day.slice(0, 2)) - 1]} in earlier years`} mode="year" isMine={isMine} onOpenMatch={onOpenMatch}
+          items={(thisDay.games || []).slice(0, 8).map((m) => ({ m, d: parseKhuDate(m.date) }))} />
+      )}
 
       <HomeNews onOpenNews={onOpenNews} />
 

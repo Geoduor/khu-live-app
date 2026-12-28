@@ -141,6 +141,10 @@ code: leagues go on to KHU's next season one by one (`league_seasons.py`),
 and a season can end in the next year. Use `_year_of`, `_season_of` and
 `_is_over` in `main.py` (ARCHITECTURE.md 3b).
 
+Count nothing from results with gaps. Goals of a club come from its table;
+runs, home and away points and records come from our games, and only where
+none is missing (`season_stats.team_figures`, `club_records.records`).
+
 KHU's news (`khu_news.py`) is KHU's text: show the title, the first lines
 and a link, never the whole article, and only as plain text.
 

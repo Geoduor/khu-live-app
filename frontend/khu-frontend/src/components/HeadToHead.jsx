@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getHeadToHead, peekHeadToHead, peekAllStandings, getAllStandings } from "../api";
+import MatchPreview from "./MatchPreview";
 import TeamLogo from "./TeamLogo";
 import { shortDate } from "../utils/khuDate";
 
@@ -117,6 +118,7 @@ export function VersusView({ a, b, league, onBack }) {
     <div className="section">
       <button className="back-btn" onClick={onBack}>← Back</button>
       <h2 className="vs-head">{a} <span>v</span> {b}</h2>
+      <MatchPreview a={a} b={b} league={league} />
       <HeadToHead a={a} b={b} league={league} aLogo={crestFor(a, tables)} bLogo={crestFor(b, tables)} />
     </div>
   );

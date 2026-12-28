@@ -195,6 +195,8 @@ export const getLatestRoundup = () => kept("/api/roundups/latest");
 export const peekLatestRoundup = () => peek("/api/roundups/latest");
 export const getKhuNews = () => kept("/api/news");
 export const peekKhuNews = () => peek("/api/news");
+export const getOnThisDay = () => kept("/api/on-this-day");
+export const peekOnThisDay = () => peek("/api/on-this-day");
 export const getHighlights = () => kept("/api/highlights/latest");
 export const peekHighlights = () => peek("/api/highlights/latest");
 /** A video thumbnail served by our backend (".../api/yt-thumb/<id>.jpg"), so YouTube is only contacted on play. */

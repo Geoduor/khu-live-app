@@ -9,9 +9,8 @@ import LeagueTable, { ColumnPicker } from "./LeagueTable";
 import LoadingState from "./LoadingState";
 import ShareButton from "./ShareButton";
 import StatsView from "./StatsView";
-import TeamLogo from "./TeamLogo";
 import Transfers from "./Transfers";
-import { TrophyIcon } from "./Icons";
+import ChampionStrip from "./ChampionStrip";
 
 /** Who won the league and the players honoured, over its table. The National League's awards are for all its zones. */
 function Honours({ league, onOpenPlayer }) {
@@ -19,14 +18,7 @@ function Honours({ league, onOpenPlayer }) {
   if (!won && !awards.length) return null;
   return (
     <section className="sn-honours" aria-label="Honours">
-      {won && (
-        <div className="sn-champ">
-          <TrophyIcon size={20} className="sn-cup" />
-          <TeamLogo src={won.badge} name={won.club} className="sn-badge" />
-          <div className="sn-who"><span>{/Zone|Pool/.test(league.name) ? "Winners" : "Champions"}</span><b>{won.club}</b></div>
-          {won.points !== "" && <span className="sn-pts"><b>{won.points}</b> points</span>}
-        </div>
-      )}
+      {won && <ChampionStrip won={won} leagueName={league.name} />}
       {awards.length > 0 && (
         <ul className="sn-awards">
           {awards.map((a) => {

@@ -22,13 +22,23 @@ export function ColumnPicker({ value, onChange, options }) {
   );
 }
 
+/** What the coloured places of a table lead to. zones: [{from, to, kind: "up" | "down", label}] (backend: club_records.py). */
+export function ZoneKey({ zones }) {
+  if (!zones?.length) return null;
+  return (
+    <ul className="lt-key">
+      {zones.map((z) => <li key={z.label}><i className={`lt-z-${z.kind}`} aria-hidden="true" />{z.from === z.to ? z.from : `${z.from}–${z.to}`} {z.label}</li>)}
+    </ul>
+  );
+}
+
 /**
  * The league table. One line per team (no wrapping names): Short shows P, GD
  * and points; Full adds W, D, L; Form shows the last five results. The leader's
  * position is red, followed teams are tinted with a star, a team that moved
- * shows an arrow and fresh points flash. Tap a team for its page.
+ * shows an arrow and fresh points flash. Tap a team for its page. zones: see ZoneKey.
  */
-export default function LeagueTable({ data, view = "short", leagueShort = "", onOpenTeam, isFavorite }) {
+export default function LeagueTable({ data, view = "short", leagueShort = "", onOpenTeam, isFavorite, zones = [] }) {
   const rows = useDiffedStandings(data);
   const cols = VIEWS[view] || VIEWS.short;
 
@@ -56,10 +66,11 @@ export default function LeagueTable({ data, view = "short", leagueShort = "", on
           const clickable = Boolean(t.team_url && onOpenTeam);
           const open = () => clickable && onOpenTeam(t.team_url, t.team, leagueShort);
           const lead = String(t.position) === "1" && !t.is_placeholder;
+          const zone = zones.find((z) => t.position >= z.from && t.position <= z.to);
           return (
             <tr
               key={`${t.team}|${i}`}
-              className={[t._flash ? "row-flash" : "", t.is_placeholder ? "lt-placeholder" : "", followed ? "lt-followed" : "", lead ? "lt-lead" : ""].filter(Boolean).join(" ")}
+              className={[t._flash ? "row-flash" : "", t.is_placeholder ? "lt-placeholder" : "", followed ? "lt-followed" : "", lead ? "lt-lead" : "", zone ? `lt-z-${zone.kind}` : ""].filter(Boolean).join(" ")}
               onClick={clickable ? open : undefined}
             >
               <td className="lt-pos">

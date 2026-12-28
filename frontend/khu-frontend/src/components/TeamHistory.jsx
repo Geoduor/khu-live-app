@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getTeamHistory, peekTeamHistory } from "../api";
+import ClubHonours from "./ClubHonours";
 import LoadingState from "./LoadingState";
 import { shortDate } from "../utils/khuDate";
 
@@ -46,6 +47,7 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
           <div><dd>{t.goals_against}</dd><dt>GA</dt></div>
         </dl>
       </div>
+      <ClubHonours teamName={teamName} data={data} league={league} onOpenVersus={onOpenVersus} />
       {seasons.map((s) => {
         const isOpen = current === s.season;
         return (
