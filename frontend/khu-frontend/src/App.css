@@ -2388,3 +2388,34 @@ span.mh-team{ cursor:default; }
 .ke-day small{ font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
 
 .ms-so{ margin:0; padding:0 16px 8px; text-align:center; font-size:var(--fs-sm); font-weight:700; }
+
+/* ══════════════════════════════════════════════════════════════
+   SEASON IN NUMBERS (SeasonReview.jsx, HomeSeason.jsx, ReviewLink.jsx):
+   the pictures side by side, the next one looking round the corner.
+   ══════════════════════════════════════════════════════════════ */
+.rv-open{ display:flex; align-items:center; gap:12px; width:100%; min-height:48px; margin:12px 0; padding:8px 16px; border:0; border-radius:var(--r-md); background:#2E0F13; color:#fff;
+  font:inherit; font-size:var(--fs-sm); font-weight:700; text-align:left; cursor:pointer; }
+.rv-open .ic{ flex:none; color:#f2b84b; }
+.rv-open span:first-of-type{ flex:1; min-width:0; }
+.rv-chev{ font-size:var(--fs-lg); opacity:.7; }
+.rv-open:focus-visible,.rv-tile:focus-visible,.rv-clubs button:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+.rv-who{ margin:-4px 0 12px; font-size:var(--fs-sm); color:var(--muted); }
+.rv-rail{ display:flex; gap:12px; margin:0 -16px; padding:0 16px; overflow-x:auto; list-style:none; scroll-snap-type:x mandatory; scroll-padding:0 16px; scrollbar-width:none; }
+.rv-rail::-webkit-scrollbar{ display:none; }
+.rv-rail li{ flex:none; height:clamp(280px, 46vh, 560px); aspect-ratio:9/16; border-radius:var(--r-md); overflow:hidden; background:#2E0F13; scroll-snap-align:start; }
+.rv-rail img{ display:block; width:100%; height:100%; }
+.rv-wait{ display:block; width:100%; height:100%; background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.08) 50%,transparent 70%) 0 0/220% 100%; animation:rvWait 1.4s linear infinite; }
+@keyframes rvWait{ from{ background-position:180% 0; } to{ background-position:-40% 0; } }
+@media (prefers-reduced-motion: reduce){ .rv-wait{ animation:none; } }
+.rv-at{ margin:8px 0 12px; font-size:var(--fs-xs); font-weight:600; text-align:center; color:var(--muted); }
+.rv-one{ width:100%; margin-top:8px; }
+.rv-note{ margin-top:12px; font-size:var(--fs-sm); text-align:center; color:var(--muted); }
+.rv-more{ margin:28px 0 12px; font-size:var(--fs-md); font-weight:800; }
+.rv-clubs{ display:flex; flex-wrap:wrap; gap:8px; }
+.rv-clubs button{ display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:4px 12px; border:1px solid var(--border); border-radius:var(--r-sm); background:none; color:var(--white);
+  font:inherit; font-size:var(--fs-sm); font-weight:600; cursor:pointer; }
+.rv-tile{ flex:none; display:flex; flex-direction:column; align-items:center; gap:8px; width:96px; padding:12px 8px; border-radius:var(--r-md); background:var(--card); border:1px solid var(--border);
+  font-size:var(--fs-xs); font-weight:600; line-height:1.25; text-align:center; color:var(--white); text-decoration:none; }
+.rv-tile-crest,.rv-tile-ic{ width:48px; height:48px; object-fit:contain; }
+.rv-tile-ic{ display:flex; align-items:center; justify-content:center; border-radius:var(--r-sm); background:#2E0F13; color:#f2b84b; }
+.rv-tile-crest.team-logo-fallback{ border-radius:50%; font-size:var(--fs-sm); }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getShopStores, getShopStore, shopImageUrl, shopLogoUrl, createShopOrder, getShopOrder } from "../api";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
@@ -206,7 +206,8 @@ export default function ShopView({ onBack }) {
   const watched = useRef(""); // the order whose page is open
   const cameFrom = useRef("stores"); // where Back goes from an order: the list of orders, or the shop after paying
 
-  useEffect(() => { save(CART_KEY, cart); }, [cart]);
+  // Saved together with the screen, not a moment later: after Pay, the M-Pesa request can cover this page at once.
+  useLayoutEffect(() => { save(CART_KEY, cart); }, [cart]);
   // Keep the delivery details as they are typed, so closing the page mid-checkout doesn't lose them.
   useEffect(() => { save(ME_KEY, me); }, [me]);
 

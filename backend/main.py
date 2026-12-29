@@ -2683,12 +2683,17 @@ def _remember_logo_failure(url: str):
     _LOGO_FAILED[url] = time.time()
 
 
+_LOGO_SIZE = re.compile(r"-\d+x\d+(?=\.\w+$)")  # "butali-150x150.jpg": WordPress keeps the picture as it was uploaded as "butali.jpg"
+
+
 def _is_our_logo(url: str) -> bool:
-    """Whether a picture's address is in the tables, the match lists or our record of clubs."""
+    """Whether a picture's address is in the tables, the match lists or our record of clubs, as it is there or in full
+    size (the pictures fans share are drawn with that one)."""
+    ours = lambda known: bool(known) and url in (known, _LOGO_SIZE.sub("", known))
     fr = cache.get("fixtures_results") or {}
-    return (any(r.get("team_logo_url") == url for t in list(cache["standings"].values()) for r in t.get("standings") or [])
-            or any(url in (m.get("home_logo_url"), m.get("away_logo_url")) for key in ("results", "fixtures", "live") for m in fr.get(key) or [])
-            or any(_pdata.badge(club) == url for club in _pdata.clubs()))
+    return (any(ours(r.get("team_logo_url")) for t in list(cache["standings"].values()) for r in t.get("standings") or [])
+            or any(ours(m.get("home_logo_url")) or ours(m.get("away_logo_url")) for key in ("results", "fixtures", "live") for m in fr.get(key) or [])
+            or any(ours(_pdata.badge(club)) for club in _pdata.clubs()))
 
 
 def _fetch_logo(url: str):

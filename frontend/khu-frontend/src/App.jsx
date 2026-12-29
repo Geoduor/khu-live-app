@@ -27,7 +27,7 @@ import InstallBanner from "./components/InstallBanner";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
 import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
-import { FollowContext, OpenVersusContext } from "./utils/navContext";
+import { FollowContext, OpenPageContext, OpenVersusContext } from "./utils/navContext";
 import { lazyPage, preloadWhenIdle } from "./utils/lazyPage";
 
 // Pages that are not needed at the start load on their own, fetched quietly once the app is open.
@@ -35,6 +35,7 @@ const CupsTab = lazyPage(() => import("./components/CupsTab"));
 const ShopView = lazyPage(() => import("./components/ShopView"));
 const SearchView = lazyPage(() => import("./components/SearchView"));
 const FollowingView = lazyPage(() => import("./components/FollowingView"));
+const SeasonReview = lazyPage(() => import("./components/SeasonReview"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
 import HomeView from "./components/HomeView";
@@ -103,6 +104,8 @@ function App() {
     setOverlay((prev) => ({ type: "versus", a, b, league, from: prev && prev.type !== "versus" ? prev : null }));
     window.scrollTo(0, 0);
   }, []);
+  // Any other page on top; Back returns to what was open before it. A page of the same kind takes its place.
+  const openPage = useCallback((page) => { setOverlay((prev) => ({ ...page, from: prev?.type === page.type ? prev.from : prev })); window.scrollTo(0, 0); }, []);
   // Score ticker taps: open a league match, or jump to a tournament's page (Men/Women kept).
   const tickerOpenMatch = useCallback((url) => setOverlay({ type: "match", url }), []);
   const tickerOpenTournament = useCallback((tid, cat) => {
@@ -142,7 +145,7 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
@@ -176,6 +179,7 @@ function App() {
     else if (x.id === "champions") goTab(() => { setTab("tournaments"); setCups({ mode: "seasons", tid: null, cat: null, view: null }); });
     else if (x.id === "umpires" || x.id === "africa") goTab(() => { setTab("tournaments"); setCups({ mode: "kenya", tid: null, cat: null, view: x.id === "africa" ? "clubs" : x.id }); });
     else if (["news", "following", "bracket", "shop"].includes(x.id)) setOverlay({ type: x.id, from });
+    else if (x.id === "review") setOverlay({ type: "review", club: "", league: "PLM", season: "", from });
     else goTab(() => setTab(x.id));
     window.scrollTo(0, 0);
   };
@@ -373,6 +377,7 @@ function App() {
   return (
     <FollowContext.Provider value={follow}>
     <OpenVersusContext.Provider value={openVersus}>
+    <OpenPageContext.Provider value={openPage}>
     <div className="App">
       {pickingTeams && <OnboardingPicker onComplete={handleTeamsPicked} />}
 
@@ -454,6 +459,11 @@ function App() {
         {overlay?.type === "news" && <NewsView onBack={() => setOverlay(overlay.from || null)} />}
         {overlay?.type === "bracket" && (
           <PlayoffBracket onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} />
+        )}
+        {overlay?.type === "review" && (
+          <Suspense fallback={<LoadingState message="Adding up the season..." />}>
+            <SeasonReview club={overlay.club} league={overlay.league} season={overlay.season} onOpen={(r) => openPage({ type: "review", ...r })} onBack={() => setOverlay(overlay.from || null)} />
+          </Suspense>
         )}
         {overlay?.type === "search" && (
           <Suspense fallback={<LoadingState message="Opening the search..." />}>
@@ -540,6 +550,7 @@ function App() {
         })}
       </nav>
     </div>
+    </OpenPageContext.Provider>
     </OpenVersusContext.Provider>
     </FollowContext.Provider>
   );

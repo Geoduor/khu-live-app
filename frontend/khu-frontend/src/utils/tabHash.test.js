@@ -177,4 +177,12 @@ describe("tabHash", () => {
     expect(parseHash("#/?o=vs&a=X&b=Kenya%20Police").overlay).toBeNull();
     expect(parseHash("#/?o=vs&a=%3Cscript%3EAa&b=Bb&l=%3Cx%3E").overlay).toEqual({ type: "versus", a: "scriptAa", b: "Bb", league: "" });
   });
+  it("remembers a season in numbers: a club's, the league's, and an old season's", () => {
+    for (const overlay of [{ type: "review", club: "Butali Warriors", league: "PLM", season: "" }, { type: "review", club: "", league: "NLM-EZ", season: "2025" }]) {
+      expect(parseHash(buildHash({ tab: "home", overlay })).overlay).toEqual(overlay);
+    }
+    expect(buildHash({ tab: "home", overlay: { type: "review", club: "", league: "PLM", season: "" } })).toBe("#/?o=review&l=PLM");
+    expect(parseHash("#/?o=review&n=Butali").overlay).toBeNull(); // no league
+    expect(parseHash("#/?o=review&l=PLM&s=19x").overlay).toBeNull();
+  });
 });
