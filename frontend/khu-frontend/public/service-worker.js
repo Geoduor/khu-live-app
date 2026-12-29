@@ -39,13 +39,15 @@
  * (v14) The app first asks for data at this website's own /api/, later at the Worker's address (src/api.js). What it
  * gets is saved under one name, or offline it would find the older of two copies.
  *
+ * (v15) Any page of this website opens without a connection: if it was never saved here, the app opens instead of it.
+ *
  * We also bump CACHE_VERSION on every meaningful change to this file,
  * which forces old cache buckets to be deleted on activate — the
  * previous version never actually changed, so old caches never got
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v14"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v15"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count
@@ -99,8 +101,12 @@ self.addEventListener("activate", (event) => {
 // they're private, one-off, or kept by the browser itself for a week.
 const NEVER_CACHE = ["/api/admin/", "/api/agent/", "/api/push/", "/api/refresh", "/api/logo", "/api/yt-thumb/", "/api/news/pic/", "/api/live", "/api/shop/orders"];
 
+// Without a connection: the copy of the last time. For a page that was never opened on this phone, the app itself with the
+// last scores: in the app from Google Play the browser's own "no connection" page counts as a crash.
 function offlineFallback(request) {
-  return caches.match(request).then((hit) => hit || Response.error());
+  return caches.match(request)
+    .then((hit) => hit || (request.mode === "navigate" ? caches.match("/index.html").then((app) => app || caches.match("/")) : undefined))
+    .then((hit) => hit || Response.error());
 }
 
 // Keep the asset cache from growing forever: drop the oldest entries past the cap.
