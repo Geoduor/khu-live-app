@@ -10,7 +10,7 @@ import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
 import { parseKhuDate } from "../utils/khuDate";
-import { FollowContext, OpenVersusContext } from "../utils/navContext";
+import { OpenPageContext, FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
 import { getAllStandings, peekAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights, peekOnThisDay } from "../api";
 
@@ -104,8 +104,9 @@ function Crests({ list }) {
 
 /** One game on a small card. mode: "live", "results", "fixtures" or "year" (a game of an earlier season). */
 function MiniCard({ m, d, mode, mine, onOpenMatch }) {
-  const openVersus = useContext(OpenVersusContext);
+  const openVersus = useContext(OpenVersusContext), openPage = useContext(OpenPageContext);
   const versus = openVersus && mode === "year" && !m.match_url && { type: "versus", a: m.home_team, b: m.away_team, league: m.league_short }; // no page of its own: every meeting
+  const other = versus || (m.playoff && openPage && { type: "bracket" });
   const info = m.status_info;
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null && !(info && info.status !== "awarded");
   const hw = scored && m.home_score > m.away_score;
@@ -123,8 +124,8 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   );
   return (
     <AppLink className={`hm-mini ${mine ? "hm-mini-mine" : ""} ${mode === "live" ? "hm-mini-live" : ""}`}
-      href={versus ? buildHash({ tab: "home", overlay: versus }) : matchLink(m.match_url)} onOpen={() => (versus ? openVersus(versus) : onOpenMatch && onOpenMatch(m.match_url))}
-      aria-label={m.match_url || versus ? `${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}` : undefined}>
+      href={other ? buildHash({ tab: "home", overlay: other }) : matchLink(m.match_url)} onOpen={() => (versus ? openVersus(versus) : other ? openPage(other) : onOpenMatch && onOpenMatch(m.match_url))}
+      aria-label={m.match_url || other ? `${m.home_team} ${scored ? `${m.home_score}, ${m.away_team} ${m.away_score}` : `versus ${m.away_team}`}` : undefined}>
       <span className="hm-mtop">
         <span className="hm-mleague">{cardLabel(m.league, m.league_short)}</span>
         {mode !== "fixtures" && <span className={`hm-mwhen ${mode === "live" ? "hm-mwhen-live" : ""}`}>{when}</span>}
@@ -152,13 +153,14 @@ function Rail({ title, sub, more, moreHref, onMore, items, mode, isMine, onOpenM
 }
 
 function Featured({ m, mode, onOpenMatch }) {
+  const openPage = useContext(OpenPageContext), bracket = m.playoff && openPage && { type: "bracket" };
   const d = parseKhuDate(m.date);
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null;
   const label = mode === "live" ? "Live now" : mode === "results" ? "Result of the weekend" : "Next up";
   const when = mode === "live" ? "" : [dayLabel(d), mode === "fixtures" && d && hasTime(d) ? hhmm(d) : ""].filter(Boolean).join(" · ");
   return (
     <AppLink className={`hm-hero ${mode === "live" ? "hm-hero-live" : ""}`}
-      href={matchLink(m.match_url)} onOpen={() => onOpenMatch && onOpenMatch(m.match_url)}>
+      href={bracket ? buildHash({ tab: "home", overlay: bracket }) : matchLink(m.match_url)} onOpen={() => (bracket ? openPage(bracket) : onOpenMatch && onOpenMatch(m.match_url))}>
       <span className="hm-hero-top">
         <span className="hm-hero-k">{mode === "live" && <span className="pulse-dot" />}{label}</span>
         <span className="hm-hero-when">{mode === "results" ? `Full time${when ? ` · ${when}` : ""}` : when}</span>

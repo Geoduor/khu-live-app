@@ -48,6 +48,7 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Live standings** for all 8 KHU leagues — Premier League Men/Women, Super League Men/Women, and National League Men across all four zones (EZ, CZ, WZ, SZ)
 - **Real match state machine** — Not Started / Live / Full Time, derived directly from JoomSport's own internal match-status logic (not guessed from score text)
 - **Fixtures & results**, scraped per-league via JoomSport's calendar view (`?action=calendar`), not homepage guessing
+- **KHU's season calendar** (a PDF, `pdf_fixtures_seed.json`) for what the site does not have: grounds, and games it lists late. Clubs are written as in KHU's tables (`CALENDAR_NAMES` in `pdf_fixtures.py`). *No score yet* on the Fixtures page lists the games that were due and have no result: not the days a game was moved from, nor a game played under another spelling
 - **Team profile pages** — league position, last-5 form, every result this season with a season record (W/D/L, goals), upcoming fixtures
 - **Results grouped by date** — newest day first
 - **Match detail pages** — date, venue, logos, live/final score, a minute-by-minute events list (goals and cards, read from KHU's match sheets or entered by hand) and a Share button. Games of past seasons open too
@@ -262,6 +263,7 @@ python verify_match_centre.py      # match centre parsing (Kenya 3-4 Austria, mi
 python verify_highlights.py        # highlight links: YouTube only, admin only, backups
 python verify_auto_highlights.py   # automatic highlights matched from video titles
 python verify_add_fixture.py       # admin "Add a fixture" form
+python verify_calendar.py          # KHU's season calendar, the play-offs' games, games without a score
 python verify_past_seasons.py      # past seasons from KHU's site: checks, crawling, never overwriting
 python verify_past_data.py         # older seasons in backend/past_data/: files add up, reach the database once, shown right
 python verify_player_lists.py      # players of each club and changes of club, from KHU's lists

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 
 vi.mock("../api", () => ({ teamLogoUrl: (u) => u }));
 import MatchRows, { groupMatches } from "./MatchRows";
-import { OpenVersusContext } from "../utils/navContext";
+import { OpenPageContext, OpenVersusContext } from "../utils/navContext";
 
 const fx = (o) => ({ home_team: "Butali Warriors", away_team: "Kenya Police", league_short: "PLM", league: "Premier League Men", date: "19-12-2026 13:00", ...o });
 const res = [
@@ -122,5 +122,17 @@ describe("MatchRows", () => {
     const { container } = render(<MatchRows matches={res.slice(0, 1)} oneLeague withYear />);
     expect(container.querySelector(".mr-lgh")).toBeNull();
     expect(screen.getByRole("heading", { name: "Sunday 13 Dec 2026" })).toBeTruthy();
+  });
+
+  it("a play-off game names places, not clubs: it opens the play-offs, never a head-to-head", () => {
+    const page = vi.fn(), versus = vi.fn();
+    render(<OpenPageContext.Provider value={page}><OpenVersusContext.Provider value={versus}>
+      <MatchRows matches={[fx({ home_team: "1st, Eastern Zone", away_team: "2nd, Central Zone", league_short: "NLM-PO", league: "National League Men — Play-offs", date: "2027-01-29 15:00", venue: "Impala Club", matchday: "Quarter-final", playoff: "QF1" })]} />
+    </OpenVersusContext.Provider></OpenPageContext.Provider>);
+    const row = screen.getByRole("button", { name: "1st, Eastern Zone against 2nd, Central Zone, 15:00. Open the play-offs" });
+    expect(within(row).getByText("Quarter-final")).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(page).toHaveBeenCalledWith({ type: "bracket" });
+    expect(versus).not.toHaveBeenCalled();
   });
 });

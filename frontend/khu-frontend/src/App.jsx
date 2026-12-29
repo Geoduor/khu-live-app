@@ -582,7 +582,7 @@ function FixturesView({ fixtures, leagues, loading, onOpenMatch, isFavorite }) {
   const [league, setLeague] = useState("");
   const [mode, setMode] = useState("upcoming"); // "upcoming" | "unplayed"
   const all = fixtures?.fixtures || [];
-  const shown = league ? all.filter((m) => m.league_short === league) : all;
+  const shown = league ? all.filter((m) => m.league_short === league || (m.playoff && league.startsWith("NLM"))) : all; // the play-offs belong to all four zones
   const name = league && leagues.find((l) => l.short === league)?.name;
 
   return (

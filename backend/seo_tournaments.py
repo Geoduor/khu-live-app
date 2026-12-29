@@ -601,7 +601,7 @@ def fixtures_page(fixtures: list, parse, leagues: dict, team_slugs: dict, tourna
 
     def league(m):
         short = (m.get("league_short") or "").upper()
-        return leagues.get(short, (99, short or "Kenya hockey", ""))
+        return leagues.get(short, (99, m.get("league") or short or "Kenya hockey", ""))
 
     def row(d, m, note=""):
         side = lambda n: f"/teams/{team_slugs[n]}" if n in team_slugs else ""
@@ -676,4 +676,4 @@ def fixtures_page(fixtures: list, parse, leagues: dict, team_slugs: dict, tourna
                 app_link="/#/fixtures", kicker="Every league",
                 lead="Upcoming Kenya Hockey Union league games by day and ground, with start times.",
                 chips=[(len(ahead), "games coming up" if len(ahead) != 1 else "game coming up")] if ahead else [],
-                jsonld=[sp.event_ld({**m, "venue": _ground(m)}, parse, league(m)[1]) for _, m in listed[:20]], faq=faq)
+                jsonld=[sp.event_ld({**m, "venue": _ground(m)}, parse, league(m)[1]) for _, m in listed[:20] if not m.get("playoff")], faq=faq)
