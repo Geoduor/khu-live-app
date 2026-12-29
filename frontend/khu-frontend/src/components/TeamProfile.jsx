@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useContext, useEffect } from "react";
 import { friendlyDate, kickoff } from "../utils/khuDate";
 import { ordinal } from "../utils/ordinal";
-import { getTeamProfile, peekTeamProfile } from "../api";
+import { clubPhotoUrl, getTeamProfile, peekTeamProfile, pictureAgain } from "../api";
 import { useCrests } from "../hooks/useCrests";
 import { teamKey } from "../hooks/useFavorites";
+import { myClubs } from "../utils/clubDesk";
+import { OpenPageContext } from "../utils/navContext";
+import ClubInfo from "./ClubInfo";
 import { pillLabel } from "./LeaguePills";
 import MatchRows from "./MatchRows";
 import FollowStar from "./FollowStar";
@@ -20,6 +23,15 @@ import TeamPlayers from "./TeamPlayers";
 /** "Sun 20 Dec" and "13:00" from KHU's "20-12-2026 13:00". */
 function splitDateTime(s) {
   return { day: friendlyDate(s).split(" · ")[0], time: kickoff(s) };
+}
+
+/** For whoever runs the club: the way to their own page (ClubDesk.jsx), or how to ask for it. */
+function ClubKeeper({ name, url, taken }) {
+  const openPage = useContext(OpenPageContext), mine = myClubs().find((c) => (url && c.url === url) || c.name === name);
+  if (mine) return openPage ? <button type="button" className="btn-quiet tp-edit" onClick={() => openPage({ type: "club", token: mine.key })}>Edit your club&apos;s page</button> : null;
+  if (taken) return null;
+  const mail = `mailto:geofryoduor108@gmail.com?subject=${encodeURIComponent(`The page of ${name} on KHU Live`)}&body=${encodeURIComponent(`Hello,\n\nI would like to keep the page of ${name} up to date.\n\nMy name:\nWhat I do in the club:\nMy WhatsApp number:\n`)}`;
+  return <p className="tp-note">Do you run {name}? <a href={mail}>Ask for the key to this page</a> and add a photo, training days, contacts, shirt numbers and positions yourself.</p>;
 }
 
 // Everything below renders API text as React text nodes only (never HTML).
@@ -71,6 +83,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
       ) : (
         <>
           <header className="tp-hero">
+            {data.club?.photo && <img className="tp-cover" src={clubPhotoUrl(data.club.photo)} alt={`${data.team_name}, team photo`} width="1200" height="675" onError={(e) => { if (!pictureAgain(e.target)) e.target.hidden = true; }} />}
             <div className="tp-hero-top">
               <TeamLogo src={data.logo_url} name={data.team_name} className="team-profile-badge-img tp-badge" />
               <div className="tp-hero-text">
@@ -109,6 +122,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
           {data.live?.length > 0 && <MatchRows matches={data.live} onOpenMatch={onOpenMatch} />}
 
           {!old && summary?.matches_listed >= 5 && <ReviewLink club={data.team_name} league={meLeague}>This season in numbers</ReviewLink>}
+          {data.club && <ClubInfo club={data.club} name={data.team_name} />}
 
           <div className="tp-tabs" role="tablist">
             {!old && (
@@ -249,6 +263,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
               <TeamPlayers now={squad} before={data.squad_before} onOpenPlayer={onOpenPlayer} />
             </div>
           )}
+          {!old && data.team_name && <ClubKeeper name={data.team_name} url={teamUrl} taken={data.club_has_key} />}
         </>
       )}
     </div>

@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 import database as db
 
 EAT = timezone(timedelta(hours=3))
-VIEWS = {"home", "table", "fixtures", "results", "cups", "team", "match", "playoffs", "history", "seasons", "news", "search", "following", "player", "kenya", "review", "poster", "eleven", "ground", "predict", "whatif"}
+VIEWS = {"home", "table", "fixtures", "results", "cups", "team", "match", "playoffs", "history", "seasons", "news", "search", "following", "player", "kenya", "review", "poster", "eleven", "ground", "predict", "whatif", "club"}
 LOGO_MAX_BYTES = 400_000
 _ready = False
 _lock = threading.Lock()

@@ -90,6 +90,7 @@ console.log("Big uploads");
   const send = (path, kb, headers = {}) => call(mkEnv(), path, { method: "POST", body: "x".repeat(kb * 1024), headers });
   check("a stranger cannot send more than 128 KB", (await send("/api/push/subscribe", 127)).status === 200 && (await send("/api/push/subscribe", 129)).status === 413);
   check("...nor 1 MB to a staff address without an admin login", (await send("/api/admin/results/add", 1000)).status === 200 && (await send("/api/admin/restore", 1025)).status === 413);
+  check("a club with its key can send a photo, somebody without one cannot", (await send("/api/club/photo", 1000, { "x-club-key": "k" })).status === 200 && (await send("/api/club/photo", 129)).status === 413 && (await send("/api/club/photo", 1025, { "x-club-key": "k" })).status === 413);
   check("an admin can still send a backup", (await send("/api/admin/restore", 20 * 1024, { "x-admin-token": "t" })).status === 200);
   check("...of 25 MB at most", (await send("/api/admin/restore", 25 * 1024 + 1, { "x-admin-token": "t" })).status === 413);
   let read = 0;
@@ -149,7 +150,7 @@ console.log("Short-lived cache for public pages");
 const store = new Map();
 globalThis.caches = { default: {
   async match(req) { const k = typeof req === "string" ? req : req.url; const v = store.get(k); return v ? v.clone() : undefined; },
-  async put(req, res) { const k = typeof req === "string" ? req : req.url; store.set(k, res.clone()); },
+  async put(req, res) { const k = typeof req === "string" ? req : req.url; store.set(k, res.clone()); }, async delete(req) { return store.delete(req.url); },
 } };
 let clock = 1_800_000_000_000; const realNow = Date.now; Date.now = () => clock;
 let hits = {}, version = 1, apiDown = false, nextStatus = 200, nextHeaders = {};
@@ -254,6 +255,7 @@ for (const [path, headers, why] of [
   ["/api/standings/all", { "x-admin-token": "t" }, "a request carrying a login token"],
   ["/api/standings/all", { Authorization: "Bearer x" }, "a request carrying an Authorization header"],
   ["/api/ground", { "x-score-key": "k" }, "a game whose score is entered at the ground"], ["/api/live", { "x-score-key": "k" }, "a request carrying the key of such a game"],
+  ["/api/club", { "x-club-key": "k" }, "the page a club keeps itself"], ["/api/team", { "x-club-key": "k" }, "a request carrying a club's key"], ["/api/club/waiting", {}, "a photo that waits for the admin"],
   ["/api/predict", { "x-player": "p" }, "somebody's predictions"], ["/api/predict/groups/K7M2QX", {}, "a group of friends"], ["/api/predict/games", { "x-player": "p" }, "a request carrying a player's number"],
 ]) {
   const b = hits[path] || 0; const r = await get(path, headers); const r2 = await get(path, headers);
@@ -349,14 +351,14 @@ console.log("Pages, pictures and the shared-address allowance");
   const bodies = { "/api/seo/teams/butali": ["<!doctype html><h1>Butali</h1>", "text/html; charset=utf-8"],
     "/api/seo/sitemap.xml": ["<?xml version='1.0'?><urlset/>", "application/xml"],
     "/api/seo/llms.txt": ["# KHU Live\n", "text/plain; charset=utf-8"], "/api/seo/teams/plain": ["not html", "text/plain"],
-    "/api/logo": ["PNGDATA", "image/png"], "/api/news/pic/4746-0a1b2c3d-small.webp": ["WEBPDATA", "image/webp"], "/api/yt-thumb/abcdefghijk.jpg": ["JPEGDATA", "image/jpeg"],
+    "/api/logo": ["PNGDATA", "image/png"], "/api/news/pic/4746-0a1b2c3d-small.webp": ["WEBPDATA", "image/webp"], "/api/yt-thumb/abcdefghijk.jpg": ["JPEGDATA", "image/jpeg"], "/api/clubs/0a1b2c3d4e5f/photo": ["WEBPDATA", "image/webp"],
     "/api/yt-thumb/svgsvgsvgsv.jpg": ["<svg onload=alert(1)>", "image/svg+xml"], "/api/team": ["<script>alert(1)</script>", "text/html"] };
   const realFetch = globalThis.fetch; const seen = {};
   globalThis.fetch = async (input, init) => {
     const req = input instanceof Request ? input : new Request(input, init);
     const u = new URL(req.url); seen[u.pathname] = (seen[u.pathname] || 0) + 1;
     const b = bodies[u.pathname];
-    if (b) return new Response(b[0], { status: 200, headers: { "Content-Type": b[1], "Cache-Control": "public, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+    if (b) return new Response(b[0], { status: b[2] || 200, headers: { "Content-Type": b[1], "Cache-Control": "public, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox" } });
     return realFetch(input, init);
   };
   await get("/api/seo/llms.txt"); const llms2 = await get("/api/seo/llms.txt");
@@ -376,6 +378,11 @@ console.log("Pages, pictures and the shared-address allowance");
   check("a picture of KHU's news is kept for weeks", state(n2) === "HIT" && n2.headers.get("content-type") === "image/webp" && seen["/api/news/pic/4746-0a1b2c3d-small.webp"] === 1);
   await get("/api/yt-thumb/abcdefghijk.jpg"); const y2 = await get("/api/yt-thumb/abcdefghijk.jpg");
   check("video thumbnails are kept at the edge", state(y2) === "HIT" && seen["/api/yt-thumb/abcdefghijk.jpg"] === 1);
+  await get("/site/api/clubs/0a1b2c3d4e5f/photo?v=1"); const c2 = await get("/site/api/clubs/0a1b2c3d4e5f/photo?v=1"); await get("/site/api/clubs/0a1b2c3d4e5f/photo?v=2");
+  check("a club's photo is kept at the edge, a new one has its own copy", state(c2) === "HIT" && seen["/api/clubs/0a1b2c3d4e5f/photo"] === 2);
+  bodies["/api/clubs/0a1b2c3d4e5f/photo"] = ['{"detail":"No photo."}', "application/json", 404]; await Promise.all(pending.splice(0)); clock += 61 * 60_000;
+  await get("/site/api/clubs/0a1b2c3d4e5f/photo?v=2"); await Promise.all(pending.splice(0));
+  check("a photo that the club took off is out of the copies after an hour", (await get("/site/api/clubs/0a1b2c3d4e5f/photo?v=2")).status === 404); clock -= 61 * 60_000;
   await get("/api/yt-thumb/svgsvgsvgsv.jpg"); await get("/api/yt-thumb/svgsvgsvgsv.jpg");
   check("an SVG (which can carry script) is never kept", seen["/api/yt-thumb/svgsvgsvgsv.jpg"] === 2);
   const page = await get("/site/api/team?name=page"), svg = await get("/site/api/yt-thumb/svgsvgsvgsv.jpg");

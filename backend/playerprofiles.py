@@ -18,6 +18,7 @@ import database as db
 
 POSITIONS = ("Goalkeeper", "Defender", "Midfielder", "Forward")
 PHOTO_MAX_BYTES = 300_000
+CLUB, ADDED = "club", "club-added"  # updated_by of what a club sent itself: about somebody KHU lists, and a player it added
 _ready = False
 _lock = threading.Lock()
 
@@ -136,6 +137,49 @@ def save_profile(league_short, team_name, player_name, jersey, position, nationa
         _changed()
 
 
+def save_details(rows: list, here: set):
+    """What a club sent about its players (club_pages.py), all at once, so that two of them can swap their numbers. A row:
+    {player_id, league_short, team_name, player_name, added?: the club put this player on its list itself} and what is new of
+    jersey, position, captain, photo (WebP, base64).
+    here: this season's players. Whoever is not among them has left, and their number is free. ValueError, and nothing is
+    changed, when a number belongs to somebody else who is here."""
+    now, conn = datetime.now().isoformat(), db.get_connection()
+    try:
+        _ensure(conn)
+        for r in rows:
+            conn.execute("""INSERT INTO player_profiles (player_id, league_short, team_name, player_name, jersey, position, nationality, captain, bio, photo_mime, photo_b64, updated_at, updated_by)
+                            VALUES (?,?,?,?,NULL,'','',0,'','','',?,?) ON CONFLICT(player_id) DO NOTHING""", (r["player_id"], r["league_short"], r["team_name"], r["player_name"], now, CLUB))
+            if "jersey" in r:
+                conn.execute("UPDATE player_profiles SET jersey = NULL WHERE player_id = ?", (r["player_id"],))
+        for r in rows:
+            while owner := _jersey_owner(conn, r["league_short"], r["team_name"], r.get("jersey"), exclude=(r["player_id"],)):
+                if owner["player_id"] in here:
+                    raise ValueError(f"Shirt number {r['jersey']} already belongs to {owner['player_name']}.")
+                conn.execute("UPDATE player_profiles SET jersey = NULL WHERE player_id = ?", (owner["player_id"],))
+            if r.get("captain"):
+                conn.execute("UPDATE player_profiles SET captain = 0 WHERE league_short = ? AND team_name = ?", (r["league_short"], r["team_name"]))
+            new = {k: r[k] for k in ("jersey", "position") if k in r}
+            new.update({"captain": 1} if r.get("captain") else {}, **({"photo_mime": "image/webp", "photo_b64": r["photo"]} if "photo" in r else {}))
+            conn.execute(f"UPDATE player_profiles SET {', '.join(f'{k} = ?' for k in new)}, updated_at = ?, "
+                         f"updated_by = {'?' if r.get('added') else 'CASE WHEN updated_by IN (?, ?, ?) THEN ? ELSE updated_by END'} WHERE player_id = ?",
+                         (*new.values(), now, *((ADDED,) if r.get("added") else ("khu-website", "restore", "", CLUB)), r["player_id"]))
+        conn.commit()
+    finally:
+        conn.close()
+        _changed()
+
+
+def take_photo_off(pid: str):
+    conn = db.get_connection()
+    try:
+        _ensure(conn)
+        conn.execute("UPDATE player_profiles SET photo_mime = '', photo_b64 = '', updated_at = ? WHERE player_id = ?", (datetime.now().isoformat(), pid))
+        conn.commit()
+    finally:
+        conn.close()
+        _changed()
+
+
 def delete_profile(pid: str) -> bool:
     conn = db.get_connection()
     try:
@@ -160,7 +204,7 @@ def _row_public(r) -> dict:
             "has_photo": bool(r["has_photo"])}
 
 
-_loaded = {"at": 0.0, "profiles": {}, "by_hand": frozenset()}
+_loaded = {"at": 0.0, "profiles": {}, "by_hand": frozenset(), "by_club": frozenset(), "club_added": frozenset()}
 
 
 def _load():
@@ -175,7 +219,8 @@ def _load():
         finally:
             conn.close()
         _loaded.update(at=time.time(), profiles={r["player_id"]: _row_public(r) for r in rows},
-                       by_hand=frozenset(r["player_id"] for r in rows if _by_hand(r)))
+                       by_hand=frozenset(r["player_id"] for r in rows if _by_hand(r)), 
+                       by_club=frozenset(r["player_id"] for r in rows if r["updated_by"] == CLUB), club_added=frozenset(r["player_id"] for r in rows if r["updated_by"] == ADDED))
     return _loaded
 
 
@@ -193,6 +238,16 @@ def load_profiles() -> dict:
 def added_by_hand() -> frozenset:
     """Profiles an admin or a club's agent added or edited, as opposed to those only read off KHU's site."""
     return _load()["by_hand"]
+
+
+def added_by_club() -> frozenset:
+    """Players a club put on its list itself, who it can also take out again."""
+    return _load()["club_added"]
+
+
+def completed_by_club() -> frozenset:
+    """Players KHU lists, whose number, position or photo came from the club itself. When KHU lists them no more, they are gone."""
+    return _load()["by_club"]
 
 
 def _changed():

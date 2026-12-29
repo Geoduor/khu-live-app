@@ -104,6 +104,14 @@ describe("tabHash", () => {
     win.location.hash = "#/?o=predict&v=groups"; writeHash(P("home", { overlay: { type: "predict", code: "K7M2QX" } }), win); // a group is a page of its own for the phone's Back button
     expect(calls).toEqual([["replace", "/#/?o=predict"], ["push", "/#/?o=predict&g=K7M2QX"]]);
   });
+  it("a club's own page: the key leaves the address at once, and nothing else gets in", () => {
+    const key = "AbCdEfGhIjKlMnOpQrStUv_-";
+    expect(parseHash(`#/?o=club&k=${key}`).overlay).toEqual({ type: "club", token: key });
+    for (const bad of ["", "short", "<b>aaaaaaaaaaaaaaaa"]) expect(parseHash(`#/?o=club&k=${encodeURIComponent(bad)}`).overlay).toEqual({ type: "club", token: "" });
+    const calls = [], win = { location: { hash: `#/?o=club&k=${key}`, pathname: "/", search: "" }, history: { replaceState: (_, __, u) => calls.push(["replace", u]), pushState: (_, __, u) => calls.push(["push", u]) } };
+    writeHash(P("home", { overlay: { type: "club", token: key } }), win);
+    expect(calls).toEqual([["replace", "/#/?o=club"]]);
+  });
   it("what if: a league's page; another league is no new screen", () => {
     const W = (league) => P("table", { league: "super_league_men", overlay: { type: "whatif", league } });
     expect(parseHash("#/?o=whatif&l=super_league_men").overlay).toEqual({ type: "whatif", league: "super_league_men" });

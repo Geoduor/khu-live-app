@@ -94,6 +94,7 @@ async function turnstileOk(request, env, ip) {
 
 // The most one request may carry, as in the API itself (backend/main.py, _body_limit).
 function bodyLimit(request, url) {
+  if (url.pathname.startsWith("/api/club/") && request.headers.has("x-club-key")) return 1024 * 1024; // a club's photo; the API looks at the key first
   if (!url.pathname.startsWith("/api/admin/")) return 128 * 1024;
   return request.headers.has("x-admin-token") ? 25 * 1024 * 1024 : 1024 * 1024; // backups and PDFs; an agent's photo
 }
@@ -214,13 +215,14 @@ const CACHE_RULES = [
   [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools
   [/^\/api\/logo(-data)?$/, 86400],                          // team crests (fetched from KHU by the API); as text for the pictures fans share
   [/^\/api\/news\/pic\/\d{1,9}-[0-9a-f]{8}-(small|cover)\.webp$/, 2592000],   // the pictures of KHU's posts: a new picture has a new address
+  [/^\/api\/clubs\/[0-9a-f]{12}\/photo$/, 3600],           // a club's own photo: a new one has a new address (?v=). One that was taken off must be gone soon
   [/^\/api\/yt-thumb\/[A-Za-z0-9_-]{11}\.jpg$/, 86400],     // video thumbnails for the home screen
 ];
 const STALE_OK_S = 1800;      // serve-and-refresh window beyond "fresh" (see the third value above)
 const ERROR_OK_S = 3600;      // serve an old copy if the API is failing
 const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 const EPOCH_KEY = "https://edge.internal/epoch";
-const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "x-score-key", "x-player", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
+const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "x-score-key", "x-player", "x-club-key", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
 
 // The same question from nobody in particular: without a login or a cookie.
 function anonymous(request) {
@@ -239,7 +241,7 @@ function freshSeconds(request, url) {
 
 // What may be kept: the API's JSON everywhere; the search-engine pages' HTML and the sitemap's XML
 // under /api/seo/ (and llms.txt's plain text); plain pictures (no SVG, which can carry script) for crests and video thumbnails.
-const IMAGE_PATH = /^\/api\/(logo$|yt-thumb\/|news\/pic\/)/;
+const IMAGE_PATH = /^\/api\/(logo$|yt-thumb\/|news\/pic\/|clubs\/)/;
 function storable(url, type) {
   const t = type.toLowerCase();
   if (t.includes("application/json")) return true;
@@ -300,6 +302,7 @@ async function fetchAndStore(request, env, url, ip, store, key, ttl = 0, shared 
   const upstream = await fetch(toBackend(request, env, url, ip, undefined, shared));
   const type = upstream.headers.get("content-type") || "";
   const cc = (upstream.headers.get("cache-control") || "").toLowerCase();
+  if (upstream.status === 404 && url.pathname.startsWith("/api/clubs/")) await store.delete(key).catch(() => {}); // the club took its photo off
   const cacheable = upstream.status === 200 && storable(url, type) && !upstream.headers.has("set-cookie")
     && !cc.includes("no-store") && !cc.includes("private");
   if (!cacheable) return { upstream, stored: null };

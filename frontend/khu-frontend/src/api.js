@@ -290,6 +290,15 @@ export const playerPhotoUrl = (id, version = "") => `${API_BASE}/api/players/${e
 export const getGround = (key) => api.get("/api/ground", { headers: { "x-score-key": key }, timeout: 20000 }).then((r) => r.data);
 export const sendGround = (key, steps) => api.post("/api/ground", { steps }, { headers: { "x-score-key": key }, timeout: 20000 }).then((r) => r.data);
 
+// ── The page a club keeps up to date itself (backend: club_pages.py). Its key goes in a header, never in an address. ──
+const asClub = (key) => ({ headers: { "x-club-key": key }, timeout: 60000 });
+export const getClubDesk = (key) => api.get("/api/club", asClub(key)).then((r) => r.data);
+/** what: "info", "numbers", "photo" or "score". */
+export const sendClub = (key, what, body) => api.post(`/api/club/${what}`, body, asClub(key)).then((r) => r.data);
+/** A photo that waits for the admin, as an address on this phone. */
+export const waitingClubPhoto = (key, part) => api.get("/api/club/waiting", { ...asClub(key), params: { part }, responseType: "blob" }).then((r) => URL.createObjectURL(r.data));
+export const clubPhotoUrl = (path) => picture(path);
+
 // ── Score predictions (backend: predictions.py). The player's number is a key, so it goes in a header, never in an address. ──
 /** The games whose score can be predicted now, the same for everybody. */
 export const getPredictGames = () => kept("/api/predict/games");
