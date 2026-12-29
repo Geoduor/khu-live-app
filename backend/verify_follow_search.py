@@ -85,7 +85,7 @@ def hears(events):
     sent.clear(); mp.send_events(events, main._followed_as); return sorted(s[0] for s in sent)
 m1 = game("butali-x", "Butali Warriors", "Kenya Police", day(0), 1, 0)
 check("a goal: those who follow the club", hears([{"kind": "goal", "match": m1, "score": (1, 0)}]) == ["club"], sent)
-bare = game("butali-y", "Butali Warriors", "Kenya Police", day(0), 1, 0, urls=False)
+bare = game("butali-y", "Butali Warriors", "Greensharks", day(0), 1, 0, urls=False)
 check("also when the game itself does not name KHU's page of the club", hears([{"kind": "goal", "match": bare, "score": (1, 0)}]) == ["club"], sent)
 m2 = game("police-queens", "Kenya Police", "Kisumu Queens", day(0), 2, 1, "PLW", urls=False)
 check("a club without a page by its name, and those who follow just this match", hears([{"kind": "goal", "match": m2, "score": (2, 1)}]) == ["byname", "match"], sent)
@@ -151,6 +151,8 @@ db.save_tournament({"id": "cup-1", "name": "A Cup", "short_name": "", "start_dat
 check("a tournament shows the way to its ground too", c.get("/api/tournaments/cup-1").json()["tournament"]["ground"]["sure"] is True)
 check("grounds Geofry told us about: Mombasa, the university's sports ground, Siaya, Kitale", [(plan.ground(v)["sure"], plan.ground(v)["place"]) for v in ("Aryans Ground", "UoN Grounds", "Prisons Ground - Siaya", "Kitale")]
       == [(True, "Aryans Ground, Mji Mpya Road, Mombasa, Kenya"), (True, "University of Nairobi Sports Ground, Nairobi, Kenya"), (True, "Siaya G.K. Prison, Siaya, Kenya"), (True, "St. Anthony's Boys High School, Kitale, Kenya")])
+check("the grounds of the Eastern Zone", [(plan.ground(v)["sure"], plan.ground(v)["place"]) for v in ("Utalii Sports Club", "Strathmore Uni Grounds", "Daystar Uni - Athi River", "St. Charles Lwanga")]
+      == [(True, "Utalii Sports Grounds, Thika Road, Nairobi, Kenya"), (True, "Strathmore University Sports Complex, Nairobi, Kenya"), (True, "Daystar University, Mombasa Road, Athi River, Kenya"), (True, "St Charles Lwanga Secondary School, Mombasa, Kenya")])
 check("another prison's ground, another ground in Kitale, or another town is still a search", [plan.ground(v)["sure"] for v in ("Prisons Ground", "Prisons Ground - Kisumu", "Kitale Club", "Kitale Showground", "Eldoret")] == [False] * 5)
 check("a ground abroad is not looked for in Kenya", plan.ground("Zamalek Sporting Club, Cairo")["place"] == "Zamalek Sporting Club, Cairo")
 check("no place for home, away or not known yet", [plan.ground(v) for v in ("", "H", "a", "TBA", None)] == [None] * 5)

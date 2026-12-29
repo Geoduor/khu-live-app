@@ -26,6 +26,10 @@ describe("The Scores tab at the edge", () => {
     expect([...el.querySelectorAll(".tk-line")].map((x) => x.textContent)).toEqual(["Butali Warriors2", "Kenya Police1"]);
     expect(el.querySelector(".tk-foot").textContent).toMatch(/^Sun 6 Dec( 2026)?$/);
   });
+  it("a game with a clock says where it stands", () => {
+    localStorage.setItem("khu_ticker", "open");
+    expect(show({ live: { live: [game({ home_score: 1, away_score: 0, clock: { phase: "E3", since: 1 } })] } }).querySelector(".tk-foot").textContent).toBe("LIVE End Q3");
+  });
   it("on Fixtures and Results it shows for a live game alone", () => {
     expect(show({ onlyLive: true })).toBeNull();
     expect(show({ onlyLive: true, live })).not.toBeNull();

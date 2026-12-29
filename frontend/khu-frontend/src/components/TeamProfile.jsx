@@ -5,6 +5,7 @@ import { getTeamProfile, peekTeamProfile } from "../api";
 import { useCrests } from "../hooks/useCrests";
 import { teamKey } from "../hooks/useFavorites";
 import { pillLabel } from "./LeaguePills";
+import MatchRows from "./MatchRows";
 import FollowStar from "./FollowStar";
 import ReviewLink, { ElevenLink } from "./ReviewLink";
 import TeamHistory from "./TeamHistory";
@@ -104,6 +105,8 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
               </div>
             )}
           </header>
+
+          {data.live?.length > 0 && <MatchRows matches={data.live} onOpenMatch={onOpenMatch} />}
 
           {!old && summary?.matches_listed >= 5 && <ReviewLink club={data.team_name} league={meLeague}>This season in numbers</ReviewLink>}
 

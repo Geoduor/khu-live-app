@@ -1,5 +1,8 @@
 """
-match_plan.py: what a fan needs to go to a game: the ground on a map and the game in the phone's calendar.
+match_plan.py: what a fan needs to go to a game: its page in the app, the ground on a map, the game in the phone's calendar.
+
+KHU makes a game's page once it has been played. Before that, and for a result entered by hand, the game's page in the app
+has an address of our own: "game:nlm-ez-2027-01-24-gorillas-v-black-tigers" (own_page). It goes on working when KHU has one.
 
 KHU's fixture lists give short names of grounds ("Thika HS"). A map needs the whole name and the town, or it sends people
 to a namesake: "Simba Club" in Kisumu is a sports club in Ogada Street and also a nightclub. PLACES has the names that
@@ -9,15 +12,20 @@ Times are Kenya's (UTC+3, no summer time). Calendars get them in UTC, so they ar
 """
 import hashlib
 import re
-from datetime import datetime, timedelta
+import unicodedata
+from datetime import date, datetime, timedelta
+from functools import lru_cache
 from urllib.parse import quote, urlencode
+
+from scraper import match_calendar_date_key
 
 SITE = "https://khulive.co.ke"
 LENGTH = timedelta(minutes=90)  # four quarters of 15 minutes with the breaks
 NOWHERE = {"", "h", "a", "tba", "tbc", "tbd", "home", "away"}
 
-# How a ground's name starts in KHU's lists -> its name on the map. Checked on Google Maps on 28 December 2026: the first
-# twelve. The others are schools, universities and clubs with one address in their town.
+# How a ground's name starts in KHU's lists -> its name on the map. Checked on Google Maps on 28 and 29 December 2026: the
+# first sixteen (Utalii is the ground beside the ABSA Sports Club, as Geofry says). The others are schools, universities and
+# clubs with one address in their town.
 PLACES = {
     "dashmesh": "Sikh Union Club, Forest Road, Nairobi",
     "sikh union": "Sikh Union Club, Forest Road, Nairobi",
@@ -31,6 +39,10 @@ PLACES = {
     "aryans": "Aryans Ground, Mji Mpya Road, Mombasa",
     "uon grounds": "University of Nairobi Sports Ground, Nairobi",
     "prisons ground siaya": "Siaya G.K. Prison, Siaya",
+    "utalii": "Utalii Sports Grounds, Thika Road, Nairobi",
+    "strathmore": "Strathmore University Sports Complex, Nairobi",
+    "daystar uni": "Daystar University, Mombasa Road, Athi River",
+    "st charles lwanga": "St Charles Lwanga Secondary School, Mombasa",
     "chuka uni": "Chuka University, Chuka",
     "egerton uni": "Egerton University, Njoro",
     "eregi": "Eregi Teachers Training College, Eregi",
@@ -50,12 +62,42 @@ PLACES = {
     "musingu": "Musingu High School, Kakamega",
     "parklands sports club": "Parklands Sports Club, Ojijo Road, Nairobi",
     "rongo uni": "Rongo University, Rongo",
-    "strathmore complex": "Strathmore University, Madaraka, Nairobi",
     "thika hs": "Thika High School, Thika",
     "usiu": "United States International University Africa, Nairobi",
 }
 # KHU gives only the town, and one ground is meant (checked on the map too). "Kitale Club" would be another place.
 ONLY_THE_TOWN = {"kitale": "St. Anthony's Boys High School, Kitale"}
+
+
+@lru_cache(maxsize=2000)
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+
+
+def own_page(m: dict) -> str:
+    """The address of a league game's page in the app when KHU has none, "" for a game without a day or without its teams.
+    A game that was moved keeps the one with its first day."""
+    day, home, away = match_calendar_date_key(m.get("original_date") or m.get("date") or ""), _plain(m.get("home_team")), _plain(m.get("away_team"))
+    return f"game:{_plain(m.get('league_short'))}-{day}-{home}-v-{away}"[:200] if re.fullmatch(r"\d{4}-\d\d-\d\d", day) and home and away else ""
+
+
+OWN_PAGE = re.compile(r"game:([a-z0-9-]*?)-(\d{4}-\d\d-\d\d)-([a-z0-9-]+)")
+
+
+def on_page(games, page: str):
+    """The game a page is about, or None. KHU moves games: when no game of that day is left, the nearest day the two meet."""
+    asked = OWN_PAGE.fullmatch(page or "")
+    if not asked:
+        return next((m for m in games if page and m.get("match_url") == page), None)
+    best, off = None, 200  # days; the same clubs a season later are another game
+    for m in games:
+        has = OWN_PAGE.fullmatch(own_page(m))
+        if has and has[1] == asked[1] and has[3] == asked[3]:
+            days = abs((date.fromisoformat(has[2]) - date.fromisoformat(asked[2])).days)
+            if days < off:
+                best, off = m, days
+    return best
 
 
 def ground(venue: str) -> dict:
@@ -84,7 +126,8 @@ def _about(m: dict, link: str) -> str:
 
 def link(m: dict) -> str:
     """The game's page in the app."""
-    return f"{SITE}/#/?o=match&u={quote(m['match_url'], safe='')}" if m.get("match_url") else SITE + "/#/fixtures"
+    page = m.get("match_url") or own_page(m)
+    return f"{SITE}/#/?o=match&u={quote(page, safe='')}" if page else SITE + "/#/fixtures"
 
 
 def google(m: dict, when: datetime, timed: bool) -> str:

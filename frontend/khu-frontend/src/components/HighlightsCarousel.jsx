@@ -6,7 +6,7 @@ const AUTO_MS = 6000;      // time on each video before moving on
 const RESUME_MS = 12000;   // after the viewer swipes or taps, wait this long before moving on again
 const MAX_DOTS = 8;        // more cards than this: a "3 / 24" counter with arrows instead of dots
 
-/** The YouTube player in a pop-up (privacy-enhanced youtube-nocookie, loads only when opened). */
+/** The YouTube player in a pop-up (privacy-enhanced youtube-nocookie, loads only when opened). video.what: "Live stream" for one that shows a game itself. */
 export function VideoModal({ video, onClose }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -16,13 +16,13 @@ export function VideoModal({ video, onClose }) {
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
   }, [onClose]);
   if (!video || !VID.test(video.youtube_id || "")) return null;
-  const id = video.youtube_id;
+  const id = video.youtube_id, what = video.what || "Highlights";
   return (
-    <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`Highlights: ${video.title}`} onClick={onClose}>
+    <div className="cx-modal" role="dialog" aria-modal="true" aria-label={`${what}: ${video.title}`} onClick={onClose}>
       <div className="cx-modal-box" onClick={(e) => e.stopPropagation()}>
         <div className="cx-modal-h">
           <div>
-            <div className="cx-modal-k">{video.subtitle || "Highlights"}</div>
+            <div className="cx-modal-k">{video.subtitle || what}</div>
             <div className="cx-modal-t">{video.title}</div>
           </div>
           <button type="button" className="cx-modal-x" onClick={onClose} aria-label="Close">✕</button>
@@ -30,14 +30,14 @@ export function VideoModal({ video, onClose }) {
         <div className="cx-video">
           <iframe
             src={`https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1&autoplay=1`}
-            title={`Highlights: ${video.title}`}
+            title={`${what}: ${video.title}`}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
           />
         </div>
         <div className="cx-modal-f">
-          <span>{video.credit ? `Video: ${video.credit} · used with permission` : "Used with permission"}</span>
+          <span>{video.what ? "The stream comes from YouTube" : video.credit ? `Video: ${video.credit} · used with permission` : "Used with permission"}</span>
           <a href={`https://www.youtube.com/watch?v=${id}`} target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
         </div>
       </div>
@@ -50,12 +50,12 @@ const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.
 /**
  * Highlight videos at the top of the home screen: one card at a time, moving on
  * every few seconds; swipe or tap a dot to choose, tap the card to play.
- * `lead` (optional) is an extra first slide, e.g. a live match.
+ * `lead` (optional) is an extra first slide, e.g. a live match. It is news: the show goes back to it and stays there.
  */
 export default function HighlightsCarousel({ videos, lead = null }) {
   const list = (videos || []).filter((v) => VID.test(v.youtube_id || ""));
   const count = list.length + (lead ? 1 : 0);
-  const track = useRef(null);
+  const track = useRef(null), led = Boolean(lead);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(null);
   const pausedUntil = useRef(0);
@@ -77,15 +77,17 @@ export default function HighlightsCarousel({ videos, lead = null }) {
   };
   const hold = () => { pausedUntil.current = Date.now() + RESUME_MS; };
 
-  // Move on by itself: not while a video plays, not in a hidden tab, not for reduced motion.
+  useEffect(() => { if (led) go(0, false); }, [led]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Move on by itself: not away from a live match, not while a video plays, not in a hidden tab, not for reduced motion.
   useEffect(() => {
-    if (count < 2 || playing || reducedMotion()) return undefined;
+    if (count < 2 || led || playing || reducedMotion()) return undefined;
     const t = setInterval(() => {
       if (document.hidden || Date.now() < pausedUntil.current) return;
       go(index + 1);
     }, AUTO_MS);
     return () => clearInterval(t);
-  }, [count, index, playing, go]);
+  }, [count, index, led, playing, go]);
 
   if (!count) return null;
   return (

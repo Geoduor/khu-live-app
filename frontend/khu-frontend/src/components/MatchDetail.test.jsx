@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 
 const DATA = {
   ft: { home_team: "Butali Warriors", away_team: "Western Jaguars", home_score: 2, away_score: 2, date: "06-12-2026 15:00", venue: "City Park",
@@ -10,10 +10,16 @@ const DATA = {
   off: { home_team: "Wazalendo", away_team: "Kenya Police", home_score: null, away_score: null, date: "10-01-2099 13:00", status_info: { status: "postponed" }, league_short: "PLM", ground: { place: "x", sure: true, url: "https://g/" } },
   sheet: { home_team: "Western Jaguars", away_team: "Kisumu Youngstars", home_score: 2, away_score: 1, date: "2025-05-24 13:00", league: "Premier League Men", league_short: "PLM", scorers_from: "khu", score_note: "Awarded",
     scorers: [{ team: "home", player_name: "Godfrey Fedha", minute: 55, player_id: "f1" }, { team: "away", player_name: "Ketane Okoth", minute: 10 }], cards: [{ team: "away", player_name: "Asher Ochieng", card_type: "yellow", minute: 40 }] },
+  ground: { home_team: "Gorillas", away_team: "Black Tigers", home_score: 2, away_score: 1, is_live: true, source: "ground", date: "2027-01-24 15:00", league: "National League Men — Eastern Zone", league_short: "NLM-EZ",
+    clock: { phase: "Q3", since: Math.floor(Date.now() / 1000) - 8 * 60 }, video: "https://www.youtube.com/watch?v=abcdefghijk",
+    scorers: [{ team: "home", player_name: "Allan Kiprono", minute: 8, how: "PC" }, { team: "away", player_name: "", minute: 36 }, { team: "home", player_name: "", minute: null }], cards: [{ team: "away", player_name: "", card_type: "green", minute: 22 }] },
+  face: { home_team: "Gorillas", away_team: "Black Tigers", home_score: 2, away_score: 1, date: "2027-01-24 15:00", league_short: "NLM-EZ", video: "https://www.facebook.com/khu/videos/1" },
+  bad: { home_team: "Gorillas", away_team: "Black Tigers", home_score: 2, away_score: 1, date: "2027-01-24 15:00", league_short: "NLM-EZ", video: "javascript:alert(1)" },
   live: { home_team: "Kabras", away_team: "Sailors", home_score: 1, away_score: 0, is_live: true, date: "16-12-2026 15:00", league: "Super League Men", league_short: "SLM" },
 };
+const asked = vi.hoisted(() => []);
 vi.mock("../api", () => ({
-  getMatchDetail: (url) => Promise.resolve(DATA[url]),
+  getMatchDetail: (url) => { asked.push(url); return Promise.resolve(DATA[url]); },
   peekMatchDetail: () => null,
   teamLogoUrl: (u) => u,
   getHeadToHead: () => Promise.resolve({ played: 0, matches: [] }),
@@ -74,6 +80,39 @@ describe("MatchDetail score card", () => {
   it("a live match says Live", async () => {
     render(<MatchDetail matchUrl="live" onBack={() => {}} onOpenTeam={() => {}} />);
     expect(await screen.findByText("Live")).toBeTruthy();
+  });
+  it("a game scored at the ground: the clock, goals before anybody knows who scored, and where it comes from", async () => {
+    render(<MatchDetail matchUrl="ground" onBack={() => {}} onOpenTeam={() => {}} />);
+    expect(await screen.findByText("Q3 39'")).toBeTruthy();
+    expect(screen.getByText("Allan Kiprono").closest(".md-ev-row").textContent).toContain("8' (PC)");
+    expect([...document.querySelectorAll(".md-ev-row")].map((r) => r.textContent.replace(/\s+/g, " ").trim())).toEqual(["Goal: Allan Kiprono 8' (PC)", "Green card 22'", "Goal 36'", "Goal"]);
+    expect(screen.queryByText(/goals (is|are) named/)).toBeNull(); // more names may come
+    expect(screen.getByText("Entered live at the ground. Official once KHU publishes it.")).toBeTruthy();
+  });
+  it("keeps itself up to date while the game is on, and not after it", async () => {
+    vi.useFakeTimers();
+    const { unmount } = render(<MatchDetail matchUrl="ground" onBack={() => {}} onOpenTeam={() => {}} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    asked.length = 0;
+    await act(async () => { await vi.advanceTimersByTimeAsync(46000); });
+    expect(asked).toEqual(["ground", "ground", "ground"]);
+    unmount(); asked.length = 0;
+    render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+    expect(asked).toEqual(["ft"]);
+    vi.useRealTimers();
+  });
+  it("the stream: nothing of YouTube before a tap, Facebook opens there, anything else is no link", async () => {
+    const { unmount } = render(<MatchDetail matchUrl="ground" onBack={() => {}} onOpenTeam={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Watch live" }));
+    expect(screen.getByRole("dialog", { name: "Live stream: Gorillas v Black Tigers" }).querySelector("iframe").src).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\/abcdefghijk\?/);
+    unmount();
+    const second = render(<MatchDetail matchUrl="face" onBack={() => {}} onOpenTeam={() => {}} />);
+    expect((await screen.findByRole("link", { name: "Watch the game on Facebook" })).getAttribute("href")).toBe("https://www.facebook.com/khu/videos/1");
+    second.unmount();
+    render(<MatchDetail matchUrl="bad" onBack={() => {}} onOpenTeam={() => {}} />);
+    await screen.findByText("Full time");
+    expect(document.body.innerHTML).not.toMatch(/javascript:|Watch/);
   });
   it("goals and cards by minute, and how many goals have no name", async () => {
     const open = vi.fn();

@@ -51,6 +51,9 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **KHU's season calendar** (a PDF, `pdf_fixtures_seed.json`) for what the site does not have: grounds, and games it lists late. Clubs are written as in KHU's tables (`CALENDAR_NAMES` in `pdf_fixtures.py`). *No score yet* on the Fixtures page lists the games that were due and have no result: not the days a game was moved from, nor a game played under another spelling
 - **Team profile pages** — league position, last-5 form, every result this season with a season record (W/D/L, goals), upcoming fixtures
 - **Results grouped by date** — newest day first
+- **Live scores from the ground** — KHU's site shows a score hours after the game, so the admin or an agent makes a link for one game (*Live from the ground* on the staff pages) and sends it by WhatsApp to somebody who is there. The link opens a page with big buttons: Goal, Card, the quarters, and who scored and how (FG, PC, PS). Fans see it within seconds on the home page, in the fixtures, on the clubs' pages and with alerts, with the quarter and the minute. The page works without a connection and sends later. At full time the score counts in the table until KHU publishes its own (`backend/ground.py`)
+- **Watch live** — a game's stream on YouTube or Facebook, on its page. Nothing of YouTube loads before a tap
+- **A page for every game** — also before KHU makes one, which it does once a game has been played: preview, vote, alerts, calendar and directions, under an address of our own that goes on working (`match_plan.own_page`)
 - **Match detail pages** — date, venue, logos, live/final score, a minute-by-minute events list (goals and cards, read from KHU's match sheets or entered by hand) and a Share button. Games of past seasons open too
 - **Stats** — Table tab → Stats, for this season and past ones: top scorers (shareable as an image), cards, the clubs' goals, clean sheets, longest unbeaten runs, the points at home and away, the biggest wins and highest-scoring games. It says how many of the goals KHU has named scorers for
 - **Places in the table** — a green or amber edge on the places that lead somewhere (Africa's club cup, promotion, play-offs, relegation) with a key under the table, and the champion above it as soon as nobody can catch the leader
@@ -264,6 +267,8 @@ python verify_highlights.py        # highlight links: YouTube only, admin only, 
 python verify_auto_highlights.py   # automatic highlights matched from video titles
 python verify_add_fixture.py       # admin "Add a fixture" form
 python verify_calendar.py          # KHU's season calendar, the play-offs' games, games without a score
+python verify_ground.py            # live scores entered at the ground: rules, link, alerts, the result
+python verify_match_pages.py       # the page every game has, also without one at KHU
 python verify_past_seasons.py      # past seasons from KHU's site: checks, crawling, never overwriting
 python verify_past_data.py         # older seasons in backend/past_data/: files add up, reach the database once, shown right
 python verify_player_lists.py      # players of each club and changes of club, from KHU's lists

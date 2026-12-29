@@ -56,6 +56,20 @@ describe("HighlightsCarousel", () => {
     expect(screen.getAllByRole("tab").length).toBe(3);
   });
 
+  it("a match that goes live comes to the front, and the show stays there", () => {
+    const { rerender } = render(<HighlightsCarousel videos={V} />);
+    act(() => { vi.advanceTimersByTime(6100); });
+    expect(scrolled).toHaveLength(1);
+    rerender(<HighlightsCarousel videos={V} lead={<div>LIVE CARD</div>} />);
+    expect(scrolled.at(-1)).toBe(0);
+    const n = scrolled.length;
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(scrolled).toHaveLength(n);
+    rerender(<HighlightsCarousel videos={V} />);
+    act(() => { vi.advanceTimersByTime(6100); });
+    expect(scrolled).toHaveLength(n + 1);
+  });
+
   it("shows nothing when there are no videos and no lead", () => {
     const { container } = render(<HighlightsCarousel videos={[]} />);
     expect(container.innerHTML).toBe("");

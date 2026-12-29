@@ -6,6 +6,7 @@
  * Render backend URL, e.g. https://khu-backend.onrender.com
  */
 import axios from "axios";
+import { inPhoneTime } from "./utils/clock";
 
 // public/edge-config.js can point the app at the Cloudflare Worker without rebuilding (see docs/EDGE_SETUP.md).
 const EDGE = (typeof window !== "undefined" && window.KHU_EDGE) || {};
@@ -151,13 +152,13 @@ export const getFixtures = () => kept("/api/fixtures");
 export const peekFixtures = () => peek("/api/fixtures");
 export const getResults = () => kept("/api/results");
 export const peekResults = () => peek("/api/results");
-export const getLiveMatches = () => api.get("/api/live").then(r => r.data);
+export const getLiveMatches = () => api.get("/api/live").then(({ data }) => ({ ...data, live: (data.live || []).map((m) => inPhoneTime(m, data.now)) }));
 export const getPlayoffBracket = () => kept("/api/playoffs/nlm");
 export const peekPlayoffBracket = () => peek("/api/playoffs/nlm");
-export const getTeamProfile = (url, name = "", league = "") => kept("/api/team", { url, name, league });
+export const getTeamProfile = (url, name = "", league = "") => kept("/api/team", { url, name, league }, (d) => !d.live?.length);
 export const peekTeamProfile = (url, name = "", league = "") => peek("/api/team", { url, name, league });
 // A finished match never changes, so it is kept; one still being played is not.
-export const getMatchDetail = (url) => kept("/api/match", { url }, (d) => !d.is_live);
+export const getMatchDetail = (url) => kept("/api/match", { url }, (d) => !d.is_live).then((d) => inPhoneTime(d, d.now));
 export const peekMatchDetail = (url) => peek("/api/match", { url });
 export const getAllTeamsFlat = () => kept("/api/teams/all");
 export const peekAllTeamsFlat = () => peek("/api/teams/all");
@@ -234,6 +235,10 @@ export const peekMoves = (season = "") => peek("/api/players/moves", { season })
 export const getPlayer = (id) => kept(`/api/players/${encodeURIComponent(id)}`);
 export const peekPlayer = (id) => peek(`/api/players/${encodeURIComponent(id)}`);
 export const playerPhotoUrl = (id, version = "") => `${API_BASE}/api/players/${encodeURIComponent(id)}/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;
+
+// ── A game whose score is entered at the ground (backend: ground.py). The key of the link goes in a header, never in an address. ──
+export const getGround = (key) => api.get("/api/ground", { headers: { "x-score-key": key }, timeout: 20000 }).then((r) => r.data);
+export const sendGround = (key, steps) => api.post("/api/ground", { steps }, { headers: { "x-score-key": key }, timeout: 20000 }).then((r) => r.data);
 
 // ── Health check ──
 // ── Shop ──
