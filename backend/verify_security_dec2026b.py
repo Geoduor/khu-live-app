@@ -100,7 +100,7 @@ check("a signed-in admin: 30 MB, for backups and PDFs", send("/api/admin/restore
 print("4. Crests from made-up addresses")
 picture = b"\x89PNG" + b"x" * (2 * 1024 * 1024 - 4)
 khu = main._KHU_SCRAPER = Site(lambda: Answer([picture]))
-ours = f"{K}/wp-content/uploads/butali.png"
+ours = f"{K}/wp-content/uploads/butali-150x150.png"
 main.cache["standings"]["premier_league_men"] = {"league": "Premier League Men", "short": "PLM", "standings": [{"position": 1, "team": "Butali Sugar Warriors", "team_logo_url": ours, "played": 9, "points": 20}]}
 def crest(url): main._rate_hits.clear(); return c.get("/api/logo", params={"url": url})
 codes = [crest(f"{K}/wp-content/uploads/big.png?x={i}").status_code for i in range(100)]
@@ -111,6 +111,8 @@ r = crest(ours)
 check("a crest of our own tables is shown all the same", r.status_code == 200 and r.content == picture)
 asked = len(khu.asked); crest(ours)
 check("...and then comes from memory", len(khu.asked) == asked)
+check("...also in full size, for the pictures fans share, but in no other size", crest(f"{K}/wp-content/uploads/butali.png").status_code == 200
+      and [crest(f"{K}/wp-content/uploads/butali-{n}x{n}.png").status_code for n in (1, 2)] == [503, 503])
 r = crest(f"{K}/wp-content/uploads/other.png")
 check("the others are told to come back in a minute", r.status_code == 503 and r.headers.get("retry-after") == "60")
 

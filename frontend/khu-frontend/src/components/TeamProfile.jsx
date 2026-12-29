@@ -6,6 +6,7 @@ import { useCrests } from "../hooks/useCrests";
 import { teamKey } from "../hooks/useFavorites";
 import { pillLabel } from "./LeaguePills";
 import FollowStar from "./FollowStar";
+import ReviewLink from "./ReviewLink";
 import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
 import EmptyState from "./EmptyState";
@@ -103,6 +104,8 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
               </div>
             )}
           </header>
+
+          {!old && summary?.matches_listed >= 5 && <ReviewLink club={data.team_name} league={meLeague}>This season in numbers</ReviewLink>}
 
           <div className="tp-tabs" role="tablist">
             {!old && (

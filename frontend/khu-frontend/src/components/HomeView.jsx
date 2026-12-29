@@ -5,13 +5,14 @@ import SponsorSlot from "./SponsorSlot";
 import { shortHeadline } from "./RoundupLink";
 import { HomeNews } from "./KhuNews";
 import HomeKenya from "./HomeKenya";
+import HomeSeason from "./HomeSeason";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
 import { parseKhuDate } from "../utils/khuDate";
 import { FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
-import { getAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights, peekOnThisDay } from "../api";
+import { getAllStandings, peekAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights, peekOnThisDay } from "../api";
 
 /*
  * Home screen: calm, few words, nothing in long lists.
@@ -21,10 +22,11 @@ import { getAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLea
  *   2. Four tiles: last matchday, next matchday, the weekend round-up and your
  *      team. Each opens the full page for it.
  *   3. Kenya's national teams, from a month before a tournament until it is over (HomeKenya.jsx).
- *   4. Results and fixtures as small side-scrolling cards, so a busy weekend
+ *   4. Between two seasons, each club's season in numbers (HomeSeason.jsx).
+ *   5. Results and fixtures as small side-scrolling cards, so a busy weekend
  *      never makes the page longer.
- *   5. The top of the main tables, with all eight a tap away.
- *   6. Games of earlier seasons played on this day, and the two newest posts of KHU's own website (KhuNews.jsx).
+ *   6. The top of the main tables, with all eight a tap away.
+ *   7. Games of earlier seasons played on this day, and the two newest posts of KHU's own website (KhuNews.jsx).
  * Everything that opens a page is a real link (AppLink): this screen is also drawn on the server, so it can be
  * read and used before the app has loaded (docs/HOME_PAGE.md).
  * Sharing, favourite stars and full match details stay on the match page and
@@ -220,13 +222,14 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
   const roundupOk = (d) => (d && /^\/news\/[a-z0-9-]{1,90}$/.test(d.url || "") ? d : null);
   const videosOf = (d) => (Array.isArray(d?.videos) ? d.videos : []);
   const [leaders, setLeaders] = useState(() => peekLeaders());
+  const [tables, setTables] = useState(() => peekAllStandings());
   const [roundup, setRoundup] = useState(() => roundupOk(peekLatestRoundup()));
   const [videos, setVideos] = useState(() => videosOf(peekHighlights()));
   const [thisDay, setThisDay] = useState(() => peekOnThisDay());
   useEffect(() => {
     let alive = true;
     getAllStandings()
-      .then((d) => { if (alive) setLeaders(leadersOf(d)); })
+      .then((d) => { if (alive) { setLeaders(leadersOf(d)); setTables(d); } })
       .catch(() => {});
     getLatestRoundup()
       .then((d) => { if (alive && roundupOk(d)) setRoundup(d); })
@@ -336,6 +339,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
 
       <Rail title="Live now" items={liveRest} mode="live" isMine={isMine} onOpenMatch={onOpenMatch} />
       <HomeKenya onOpen={onOpenKenya} />
+      <HomeSeason tables={tables} mine={(r) => favs.some((f) => involves({ home_team: r.team, home_team_url: r.team_url }, f))} />
       <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" moreHref="/results/" onMore={onGoToResults}
         items={byLeague(lastDay)} mode="results" isMine={isMine} onOpenMatch={onOpenMatch} />
       <Rail title="Coming up" sub={spanLabel(nextDay.map((x) => x.d))} more="All fixtures" moreHref="/fixtures/" onMore={onGoToFixtures}

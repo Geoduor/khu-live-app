@@ -31,6 +31,9 @@ export function teamLogoUrl(rawUrl) {
   return `${API_BASE}/api/logo?url=${encodeURIComponent(rawUrl)}`;
 }
 
+/** The crest as it was uploaded to KHU's site, for a picture to share: larger, and not cut to a square. */
+export const fullLogoUrl = (rawUrl) => teamLogoUrl(String(rawUrl || "").replace(/-\d+x\d+(?=\.\w+$)/, ""));
+
 const api = axios.create({
   baseURL: API_BASE,
   timeout: 60000, // generous, for slow mobile connections
