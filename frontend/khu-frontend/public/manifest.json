@@ -1,6 +1,6 @@
 {
   "short_name": "KHU Live",
-  "name": "KHU Live \u2014 Fan Scores & Fixtures (Unofficial)",
+  "name": "KHU Live — Fan Scores & Fixtures (Unofficial)",
   "icons": [
     {
       "src": "icon-192.png",
@@ -26,12 +26,100 @@
   "orientation": "portrait",
   "theme_color": "#FBF8F7",
   "background_color": "#FBF8F7",
-  "description": "Unofficial fan app for live standings, fixtures, and results \u2014 sourced from kenyahockeyunion.org, not affiliated with or endorsed by Kenya Hockey Union.",
+  "description": "Unofficial fan app for live standings, fixtures, and results — sourced from kenyahockeyunion.org, not affiliated with or endorsed by Kenya Hockey Union.",
   "id": "/",
   "scope": "/",
   "categories": [
     "sports",
     "news"
   ],
-  "lang": "en-KE"
+  "lang": "en-KE",
+  "screenshots": [
+    {
+      "src": "store/home.webp",
+      "type": "image/webp",
+      "sizes": "720x1280",
+      "form_factor": "narrow",
+      "label": "The home page: the last and the next matchday, highlights, your team"
+    },
+    {
+      "src": "store/match.webp",
+      "type": "image/webp",
+      "sizes": "720x1280",
+      "form_factor": "narrow",
+      "label": "A game with its goals and cards"
+    },
+    {
+      "src": "store/table.webp",
+      "type": "image/webp",
+      "sizes": "720x1280",
+      "form_factor": "narrow",
+      "label": "The table of the Premier League Men"
+    },
+    {
+      "src": "store/whatif.webp",
+      "type": "image/webp",
+      "sizes": "720x1280",
+      "form_factor": "narrow",
+      "label": "What if: pick the results that are left and see the table"
+    },
+    {
+      "src": "store/alerts.webp",
+      "type": "image/webp",
+      "sizes": "720x1280",
+      "form_factor": "narrow",
+      "label": "Alerts for the clubs, players and news you follow"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Fixtures",
+      "short_name": "Fixtures",
+      "url": "/#/fixtures",
+      "icons": [
+        {
+          "src": "store/shortcut-fixtures.png",
+          "type": "image/png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Results",
+      "short_name": "Results",
+      "url": "/#/results",
+      "icons": [
+        {
+          "src": "store/shortcut-results.png",
+          "type": "image/png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Table",
+      "short_name": "Table",
+      "url": "/#/table",
+      "icons": [
+        {
+          "src": "store/shortcut-table.png",
+          "type": "image/png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Following",
+      "short_name": "Following",
+      "url": "/#/?o=following",
+      "icons": [
+        {
+          "src": "store/shortcut-following.png",
+          "type": "image/png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "prefer_related_applications": false
 }

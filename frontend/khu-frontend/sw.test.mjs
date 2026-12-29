@@ -50,6 +50,13 @@ check("the page comes from the site", await openPage(new Response("new"), "saved
 check("if the site answers with a server error, the saved page is shown", await openPage(new Response("oops", { status: 503 }), "saved") === "200 saved");
 check("a server error with nothing saved is passed on", await openPage(new Response("oops", { status: 503 }), "") === "503 oops");
 check("with no connection, the saved page is shown", await openPage(new Error("offline"), "saved") === "200 saved");
+{
+  // Another page of the website, without a connection: its own copy, else the app; for a file there is nothing to show instead.
+  const ask = async (path, mode, saved) => { ctx.fetch = async () => { throw new Error("offline"); }; ctx.caches.match = async (r) => { const k = typeof r === "string" ? r : new URL(r.url).pathname; return saved.includes(k) ? new Response(k) : undefined; };
+    let given; listeners.fetch({ request: { url: `https://app.test${path}`, method: "GET", mode }, respondWith: (p) => { given = p; } }); const r = await given; return r.type === "error" ? "no answer" : r.text(); };
+  const got = [await ask("/privacy.html", "navigate", ["/index.html", "/privacy.html"]), await ask("/leagues/", "navigate", ["/index.html"]), await ask("/leagues/", "navigate", ["/"]), await ask("/x.png", "no-cors", ["/index.html"]), await ask("/leagues/", "navigate", [])];
+  check("with no connection, a page that was never opened here gives way to the app", got.join() === "/privacy.html,/index.html,/,no answer,no answer", got.join());
+}
 // An alert arrives, and is tapped.
 const shown = [];
 self_.registration.showNotification = async (title, options) => shown.push([title, options]);

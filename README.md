@@ -185,7 +185,7 @@ khu-app/
 ├── edge/                     Cloudflare Worker: rate limits, page cache, human check, M-Pesa callback retry (docs/EDGE_SETUP.md)
 ├── scripts/
 │   └── pr_risk_check.py        Read-only checker for a contributor's branch (docs/REVIEWING_PRS.md)
-├── docs/                     Setup guides (edge, backups, shop, monitoring) and the pull request review routine
+├── docs/                     Setup guides (edge, backups, shop, monitoring, Google Play) and the pull request review routine
 ├── .github/CODEOWNERS        Every change needs the owner's review
 └── frontend/
     └── khu-frontend/           React PWA

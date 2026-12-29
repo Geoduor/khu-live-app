@@ -42,7 +42,7 @@ export function PrivacyLinks() {
         <a href="/tournaments/">Tournaments</a>
         <a href="/teams/">Teams</a>
         <a href="/seasons/">Past seasons</a>
-        <a href="/install.html">Get the app</a>
+        <a className="only-in-browser" href="/install.html">Get the app</a>
       </nav>
       <p className="privacy-links">
         <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a>

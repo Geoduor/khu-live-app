@@ -870,12 +870,20 @@ img.md-logo{ width:64px; height:64px; object-fit:contain; border-radius:var(--r-
 .match-detail-team{ text-align:center; }
 .md-events{ margin-top:16px; border-top:1px solid var(--border); padding-top:12px; }
 .md-events-title{ font-size:var(--fs-xs); font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); text-align:center; margin-bottom:8px; }
-.md-ev-row{ display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:4px 0; font-size:var(--fs-sm); }
+.md-ev-row{ display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px 0; font-size:var(--fs-sm); }
 .md-ev-side{ min-width:0; overflow-wrap:anywhere; }
+/* The two sides mirror each other: name, ball, minute | minute, ball, name. A long name takes two lines, the minute stays beside it. */
+.md-ev-text{ display:flex; align-items:center; gap:4px; }
 .md-ev-home{ text-align:right; }
+.md-ev-home .md-ev-text{ justify-content:flex-end; }
+.md-ev-home .md-ev-icon{ order:1; }
+.md-ev-home .md-ev-min{ order:2; }
 .md-ev-away{ text-align:left; }
-.md-ev-icon{ margin:0 4px; }
-.md-ev-min{ color:var(--muted); font-size:var(--fs-xs); }
+.md-ev-away .md-ev-icon{ order:-1; }
+.md-ev-away .md-ev-min{ order:-2; }
+.md-ev-icon{ margin:0 4px; flex:none; }
+.md-ev-text .md-ev-icon{ margin:0; }
+.md-ev-min{ color:var(--muted); font-size:var(--fs-xs); flex:none; min-width:20px; }
 .md-ev-name{ padding:4px 0; border:0; background:none; font:inherit; color:inherit; text-align:inherit; cursor:pointer; }
 .md-ev-name:hover{ text-decoration:underline; text-underline-offset:2px; }
 .md-ev-name:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
@@ -1324,6 +1332,7 @@ button:focus-visible,[role="button"]:focus-visible,select:focus-visible,.bnav-bt
 .site-foot{margin:24px 0 8px;padding:0 16px;text-align:center}
 .site-foot-more{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 16px;font-size:var(--fs-sm);font-weight:600}
 .site-foot-more a{color:var(--muted);text-decoration:none}
+@media (display-mode:standalone){ .only-in-browser{ display:none; } } /* "Get the app", for somebody who is in it */
 .site-foot-more a:hover,.site-foot-more a:focus-visible{color:var(--text, inherit);text-decoration:underline}
 .privacy-links{text-align:center;font-size:var(--fs-xs);color:var(--muted);opacity:.75;margin:8px 0 0}
 .privacy-links a,.link-btn{color:var(--muted);text-decoration:none;background:none;border:none;padding:0;font:inherit;cursor:pointer}
