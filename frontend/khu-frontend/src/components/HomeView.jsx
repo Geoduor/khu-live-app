@@ -9,6 +9,7 @@ import HomeSeason from "./HomeSeason";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
+import { placesOnly, winnerOf } from "./MatchRows";
 import { clockText } from "../utils/clock";
 import { myGames } from "../utils/ground";
 import { parseKhuDate } from "../utils/khuDate";
@@ -108,11 +109,11 @@ function Crests({ list }) {
 function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   const openVersus = useContext(OpenVersusContext), openPage = useContext(OpenPageContext);
   const versus = openVersus && mode === "year" && !m.match_url && { type: "versus", a: m.home_team, b: m.away_team, league: m.league_short }; // no page of its own: every meeting
-  const other = versus || (m.playoff && openPage && { type: "bracket" });
+  const other = versus || (placesOnly(m) && openPage && { type: "bracket" });
   const info = m.status_info;
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null && !(info && info.status !== "awarded");
-  const hw = scored && m.home_score > m.away_score;
-  const aw = scored && m.away_score > m.home_score;
+  const hw = scored && winnerOf(m) === "home";
+  const aw = scored && winnerOf(m) === "away";
   const when = mode === "live" ? clockText(m.clock) || "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
     : info && info.status !== "awarded" ? info.status.toUpperCase()
       : mode === "fixtures" ? [dayLabel(d), d && hasTime(d) && hhmm(d)].filter(Boolean).join(", ")
@@ -155,7 +156,7 @@ function Rail({ title, sub, more, moreHref, onMore, items, mode, isMine, onOpenM
 }
 
 function Featured({ m, mode, onOpenMatch }) {
-  const openPage = useContext(OpenPageContext), bracket = m.playoff && openPage && { type: "bracket" };
+  const openPage = useContext(OpenPageContext), bracket = placesOnly(m) && openPage && { type: "bracket" };
   const d = parseKhuDate(m.date);
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null;
   const clock = mode === "live" && clockText(m.clock);

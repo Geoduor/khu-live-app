@@ -471,7 +471,7 @@ function App() {
         {overlay?.type === "shop" && <Suspense fallback={<LoadingState message="Opening the shop..." />}><ShopView onBack={() => setOverlay(overlay.from || null)} /></Suspense>}
         {overlay?.type === "news" && <NewsView onBack={() => setOverlay(overlay.from || null)} />}
         {overlay?.type === "bracket" && (
-          <PlayoffBracket onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} />
+          <PlayoffBracket onBack={() => setOverlay(overlay.from || null)} onOpenTeam={openTeam} onOpenMatch={openMatch} />
         )}
         {overlay?.type === "review" && (
           <Suspense fallback={<LoadingState message="Adding up the season..." />}>

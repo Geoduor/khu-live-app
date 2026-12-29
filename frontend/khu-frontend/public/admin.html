@@ -170,6 +170,7 @@
 <script src="/turnstile.js"></script>
 <script src="/scorer-entry.js"></script>
 <script src="/ground-links.js"></script>
+<script src="/playoff-form.js"></script>
 </head>
 <body>
 
@@ -209,6 +210,7 @@
     <div class="nav-group">Matches</div>
     <button class="admin-tab" data-tab="results" role="tab" onclick="showAdminTab('results')"><span class="ico">⚽</span>Results</button>
     <button class="admin-tab" data-tab="ground" role="tab" onclick="showAdminTab('ground')"><span class="ico">📡</span>Live from the ground</button>
+    <button class="admin-tab" data-tab="playoffs" role="tab" onclick="showAdminTab('playoffs')"><span class="ico">🥇</span>Play-offs</button>
     <button class="admin-tab" data-tab="matches" role="tab" onclick="showAdminTab('matches')"><span class="ico">⏸️</span>Match notices</button>
     <button class="admin-tab" data-tab="cups" role="tab" onclick="showAdminTab('cups')"><span class="ico">🏆</span>Tournaments</button>
     <button class="admin-tab" data-tab="stats" role="tab" onclick="showAdminTab('stats')"><span class="ico">📊</span>Stats &amp; fixes</button>
@@ -229,6 +231,14 @@
     <div class="section-title">Games of the next two weeks</div>
     <div class="subtitle">Make a link for a game and send it to somebody who is there. What they tap shows in the app within seconds, with alerts to the fans. At full time the score counts in the table, until KHU publishes its own.</div>
     <div id="groundLinks"></div>
+  </div>
+  </div>
+
+  <div class="admin-panel" id="apanel-playoffs">
+  <div class="card">
+    <div class="section-title">National League play-offs</div>
+    <div class="subtitle">The app puts in the clubs by itself: from a zone's table as soon as nobody can take the place any more, and the winners as soon as a score is in. Tap a game to put in another club, day or ground, or its score.</div>
+    <div id="playoffGames"></div>
   </div>
   </div>
 
@@ -1140,7 +1150,7 @@
       loadTableModes();
       loadPlayerStats();
       loadSponsors();
-      if ($('apanel-ground').classList.contains('active')) showAdminTab('ground');
+      for (const tab of ['ground', 'playoffs']) if ($('apanel-' + tab).classList.contains('active')) showAdminTab(tab);
     } else {
       $('loginScreen').style.display = 'block';
       $('mainScreen').style.display = 'none';
@@ -2393,6 +2403,7 @@
   const TAB_INFO = {
     results: ['Results', 'Add results and upcoming fixtures the scraper has not caught yet, and manage the ones you already entered.'],
     ground: ['Live from the ground', 'Live scores entered by somebody at the game, and the live video.'],
+    playoffs: ['Play-offs', 'The clubs, days, grounds and scores of the National League play-offs.'],
     matches: ['Match notices', 'Mark matches as postponed, stopped or cancelled.'],
     cups: ['Tournaments', 'Create tournaments, enter their matches and results, and set champions.'],
     stats: ['Stats & fixes', 'Fix team stats, choose how league tables are built, correct matches and manage players.'],
@@ -2419,6 +2430,7 @@
     window.scrollTo({ top: 0 });
     if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); knLoad(); rupLoad(); }
     if (name === 'ground' && token()) khuGroundLinks.show($('groundLinks'), { apiBase, headers: adminHeaders });
+    if (name === 'playoffs' && token()) khuPlayoffs.show($('playoffGames'), { apiBase, headers: adminHeaders });
     if (name === 'cups') { tfLoad(); }
     if (name === 'shop') { loadShop(); }
     if (name === 'data') { seasonsLoad(); pastLoad(); }

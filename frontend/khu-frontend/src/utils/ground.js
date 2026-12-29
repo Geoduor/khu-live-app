@@ -6,13 +6,24 @@ import { minuteOf } from "./clock";
  * connection.
  */
 
-/** What comes after each part of the game, and what the button for it says. */
-export const NEXT = {
-  "": ["Q1", "Start Q1"], Q1: ["E1", "End Q1"], E1: ["Q2", "Start Q2"], Q2: ["HT", "Half time"], HT: ["Q3", "Start Q3"], Q3: ["E3", "End Q3"], E3: ["Q4", "Start Q4"], Q4: ["FT", "Full time"],
-};
-/** What each part is called on the way back. */
-export const PART = { "": "not started", Q1: "Q1", E1: "end of Q1", Q2: "Q2", HT: "half time", Q3: "Q3", E3: "end of Q3", Q4: "Q4" };
-export const BEFORE = Object.fromEntries(Object.entries(NEXT).map(([from, [to]]) => [to, from]));
+const PARTS = [["", "Start Q1", "not started"], ["Q1", "End Q1", "Q1"], ["E1", "Start Q2", "end of Q1"], ["Q2", "Half time", "Q2"], ["HT", "Start Q3", "half time"], ["Q3", "End Q3", "Q3"],
+  ["E3", "Start Q4", "end of Q3"], ["Q4", "Full time", "Q4"], ["FT", "", ""]];
+/** What comes after this part of the game, and what the button for it says: ["E1", "End Q1"]. Null after full time, and in a
+ *  shoot-out that nobody has won yet. A play-off game (cup) that is level goes to the shoot-out. */
+export function next(g, cup) {
+  const [h, a] = scoreOf(g);
+  if (g.phase === "SO") { const [sh, sa] = scoreOf(g, "so"); return sh === sa ? null : ["FT", "Full time"]; }
+  if (g.phase === "Q4" && cup && h === a) return ["SO", "Start the shoot-out"];
+  const i = PARTS.findIndex(([p]) => p === g.phase);
+  return PARTS[i + 1] ? [PARTS[i + 1][0], PARTS[i][1]] : null;
+}
+/** The part before this one, and what it is called: ["Q1", "Q1"]. Null before the game. */
+export function before(g) {
+  if (g.phase === "SO") return ["Q4", "Q4"];
+  if (g.phase === "FT" && g.starts.SO) return ["SO", "the shoot-out"];
+  const p = PARTS[PARTS.findIndex(([x]) => x === g.phase) - 1];
+  return p ? [p[0], p[2]] : null;
+}
 
 export const newStep = (what, now = Date.now()) => ({ id: now.toString(36) + Math.random().toString(36).slice(2, 10), at: now, ...what });
 
@@ -28,11 +39,13 @@ export function apply(g, s, skew = 0) {
   if (s.do === "goal" || s.do === "card") {
     return g.events.some((e) => e.id === s.id) ? g : { ...g, events: [...g.events, { id: s.id, what: s.card || "goal", team: s.team, name: "", minute: minuteOf(g, t * 1000), how: "", phase: g.phase }] };
   }
+  if (s.do === "so") return g.phase !== "SO" || g.events.some((e) => e.id === s.id) ? g : { ...g, events: [...g.events, { id: s.id, what: "so", team: s.team, name: "", minute: null, how: "", phase: "SO" }] };
   if (s.do === "remove") return { ...g, events: g.events.filter((e) => e.id !== s.event) };
   return change((e) => ({ ...e, ...("name" in s ? { name: s.name } : {}), ...("how" in s ? { how: s.how } : {}), ...("minute" in s ? { minute: s.minute } : {}) }));
 }
 
-export const scoreOf = (g) => ["home", "away"].map((side) => g.events.filter((e) => e.what === "goal" && e.team === side).length);
+/** [home, away]: the goals, or with "so" those of the shoot-out. */
+export const scoreOf = (g, what = "goal") => ["home", "away"].map((side) => g.events.filter((e) => e.what === what && e.team === side).length);
 
 // ── The links this phone was given, and the steps still to be sent ──
 const KEY = "khu_ground";

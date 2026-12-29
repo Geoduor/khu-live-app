@@ -197,7 +197,7 @@ export const peekFixtures = () => peek("/api/fixtures");
 export const getResults = () => kept("/api/results");
 export const peekResults = () => peek("/api/results");
 export const getLiveMatches = () => read("/api/live").then((data) => ({ ...data, live: (data.live || []).map((m) => inPhoneTime(m, data.now)) }));
-export const getPlayoffBracket = () => kept("/api/playoffs/nlm");
+export const getPlayoffBracket = () => kept("/api/playoffs/nlm", undefined, (d) => !JSON.stringify(d).includes('"LIVE"'));
 export const peekPlayoffBracket = () => peek("/api/playoffs/nlm");
 export const getTeamProfile = (url, name = "", league = "") => kept("/api/team", { url, name, league }, (d) => !d.live?.length);
 export const peekTeamProfile = (url, name = "", league = "") => peek("/api/team", { url, name, league });

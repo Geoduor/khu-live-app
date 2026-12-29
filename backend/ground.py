@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 EAT = timezone(timedelta(hours=3))
 QUARTER = 15  # minutes
-PHASES = ("Q1", "E1", "Q2", "HT", "Q3", "E3", "Q4", "FT")  # E1 and E3: the short breaks
+PHASES = ("Q1", "E1", "Q2", "HT", "Q3", "E3", "Q4", "SO", "FT")  # E1 and E3: the short breaks; SO: the shoot-out of a play-off game
 CARDS = ("green", "yellow", "red")
 HOW = ("FG", "PC", "PS")  # field goal, penalty corner, penalty stroke
 QUIET = timedelta(minutes=40)  # nothing heard for that long: the game is not shown as live any more
@@ -99,7 +99,7 @@ def tidy(db, now: datetime) -> int:
 
 
 GAME = ("league", "league_short", "home_team", "away_team", "home_team_url", "away_team_url", "home_logo_url", "away_logo_url", "date", "venue",
-        "match_url", "matchday")
+        "match_url", "matchday", "playoff")
 
 
 def _blank() -> dict:
@@ -107,6 +107,7 @@ def _blank() -> dict:
 
 
 def new(key: str, game: dict, now: datetime) -> dict:
+    game = {**game, "match_url": game["match_url"] if (game.get("match_url") or "").startswith("http") else ""}  # our own page of it is no part of the record
     return {"key": key, "game": {f: game.get(f) or "" for f in GAME}, "link": "", "until": "", "by": "", "video": "", **_blank(), "changed": _iso(now)}
 
 
@@ -150,8 +151,14 @@ def minute(rec: dict, at: datetime):
     return (int(rec["phase"][1]) - 1) * QUARTER + min(max(gone, 0), QUARTER - 1) + 1
 
 
-def score(rec: dict) -> tuple:
-    return tuple(sum(1 for e in rec["events"] if e["what"] == "goal" and e["team"] == side) for side in ("home", "away"))
+def score(rec: dict, what: str = "goal") -> tuple:
+    """(home, away): the goals, or with "so" those of the shoot-out."""
+    return tuple(sum(1 for e in rec["events"] if e["what"] == what and e["team"] == side) for side in ("home", "away"))
+
+
+def shootout(rec: dict) -> dict:
+    home, away = score(rec, "so")
+    return {"home_so": home, "away_so": away} if "SO" in rec["starts"] and (rec["phase"] == "SO" or home or away) else {}
 
 
 def step(rec: dict, s: dict, now: datetime) -> dict:
@@ -167,13 +174,13 @@ def step(rec: dict, s: dict, now: datetime) -> dict:
         raise ValueError("Bad time.")
     at = now - timedelta(seconds=ago)
     rec = {**rec, "events": [dict(e) for e in rec["events"]], "done": [*rec["done"][-MOST_STEPS:], sid], "changed": _iso(now)}
-    followers_hear = do in ("phase", "goal", "remove")
+    followers_hear = do in ("phase", "goal", "remove", "so")
     if do == "phase":
         to = s.get("to")
         if to == "" and not rec["events"]:  # started by mistake
             rec.update(phase="", since="", starts={})
             return {**rec, "scored": _iso(now)}
-        if to not in PHASES:
+        if to not in PHASES or (to == "SO" and not rec["game"].get("playoff")):
             raise ValueError("Unknown part of the game.")
         since = rec["starts"].get(to) if s.get("back") else None  # "End Q1" was a slip: its clock goes on as if nothing had happened
         rec.update(phase=to, since=since or _iso(at), starts={**rec["starts"], to: since or _iso(at)})
@@ -181,6 +188,11 @@ def step(rec: dict, s: dict, now: datetime) -> dict:
         if rec["phase"].startswith("Q") and s.get("by") in (1, -1):
             rec["since"] = _iso(min(_time(rec["since"]) - timedelta(minutes=s["by"]), now))
             rec["starts"] = {**rec["starts"], rec["phase"]: rec["since"]}
+    elif do == "so":  # a goal in the shoot-out
+        if s.get("team") not in ("home", "away") or rec["phase"] != "SO":
+            raise ValueError("Which side, or no shoot-out?")
+        if len(rec["events"]) < MOST_EVENTS:
+            rec["events"].append({"id": sid, "what": "so", "team": s["team"], "name": "", "minute": None, "how": "", "phase": "SO"})
     elif do in ("goal", "card"):
         if s.get("team") not in ("home", "away") or (do == "card" and s.get("card") not in CARDS):
             raise ValueError("Which side, or which card?")
@@ -218,12 +230,12 @@ def _entries(rec: dict, named: bool) -> dict:
     """Goals and cards as the app's lists have them; named: only those with a name, which is all a result keeps."""
     got = [e for e in rec["events"] if e["name"] or not named]
     return {"scorers": [{"team": e["team"], "player_name": e["name"], "minute": e["minute"], **({"how": e["how"]} if e["how"] else {})} for e in got if e["what"] == "goal"],
-            "cards": [{"team": e["team"], "player_name": e["name"], "card_type": e["what"], "minute": e["minute"]} for e in got if e["what"] != "goal"]}
+            "cards": [{"team": e["team"], "player_name": e["name"], "card_type": e["what"], "minute": e["minute"]} for e in got if e["what"] in CARDS]}
 
 
 def as_live(rec: dict) -> dict:
     home, away = score(rec)
-    return {**rec["game"], "state": "LIVE", "home_score": home, "away_score": away, "source": "ground", "scorers_from": "", **_entries(rec, False),
+    return {**rec["game"], "state": "LIVE", "home_score": home, "away_score": away, "source": "ground", "scorers_from": "", **_entries(rec, False), **shootout(rec),
             "clock": {"phase": rec["phase"], "since": int(_time(rec["since"]).timestamp())}}
 
 
@@ -234,7 +246,7 @@ def as_result(rec: dict, date: str) -> dict:
     """The game once it is over, as a result entered by hand. date: "2027-01-16 10:00", as those have it."""
     home, away = score(rec)
     return {**rec["game"], "home_logo_url": "", "away_logo_url": "", "date": date, "state": "FT", "home_score": home, "away_score": away, "source": "manual",
-            "entered_by": f"{FROM_HERE} (link by {rec['by'] or 'the admin'})", **_entries(rec, True)}
+            "entered_by": f"{FROM_HERE} (link by {rec['by'] or 'the admin'})", **_entries(rec, True), **shootout(rec)}
 
 
 def last_goal(rec: dict) -> str:
@@ -266,7 +278,7 @@ def lay_over(data: dict, recs, key_of, now: datetime) -> bool:
                 changed = True
         elif mine:
             lists["live"] = [x for x in lists["live"] if x not in mine]
-            if not over and not any(same(x) for b in ("fixtures", "live") for x in lists[b]):
+            if not over and not rec["game"].get("playoff") and not any(same(x) for b in ("fixtures", "live") for x in lists[b]):  # playoffs.py has those
                 lists["fixtures"].append((rec["key"], {**rec["game"], "state": "NS", "home_score": None, "away_score": None}))
             changed = True
         for some in lists.values():

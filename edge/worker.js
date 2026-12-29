@@ -197,8 +197,8 @@ async function retryPending(env, now = Date.now()) {
 const LIVE = 0, SOON = 15;
 const CACHE_RULES = [
   [/^\/api\/live$/, 10, LIVE],
-  [/^\/api\/match$/, 15, LIVE],
-  [/^\/api\/(match-notices|team|matches\/history|matches\/h2h|teams\/history|teams\/all|standings\/all|leagues|playoffs\/nlm|players\/[0-9a-f]{12})$/, 60, SOON],
+  [/^\/api\/(match|playoffs\/nlm)$/, 15, LIVE],
+  [/^\/api\/(match-notices|team|matches\/history|matches\/h2h|teams\/history|teams\/all|standings\/all|leagues|players\/[0-9a-f]{12})$/, 60, SOON],
   [/^\/api\/(fixtures|results|standings\/[A-Za-z0-9_-]+)$/, 30, SOON],     // every table but standings/all, which is above
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre

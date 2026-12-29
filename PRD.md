@@ -65,7 +65,8 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
 - Team profiles: league position, recent form (W/D/L), upcoming fixtures,
   every result this season with a season record — built entirely from data already scraped and trusted
   elsewhere in the app (see Architecture.md for why).
-- National League playoff bracket view.
+- The National League play-offs: the bracket with its clubs, live scores,
+  shoot-outs and who goes on.
 - **Cups (tournaments)**: hosted tournaments with matches by stage and
   computed group tables, kept separate from league data.
 - **Squads and player pages**: photo, position, shirt number, season stats and goals log, reached from the team page or the top-scorers list.

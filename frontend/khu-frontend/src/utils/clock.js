@@ -1,7 +1,7 @@
-/** Where a game that is on stands, from what is entered at the ground ({phase, since: seconds}): ["Q3", "38'"], ["HT"], ["End", "Q1"]; [] when nobody says. */
+/** Where a game that is on stands, from what is entered at the ground ({phase, since: seconds}): ["Q3", "38'"], ["HT"], ["End", "Q1"], ["SO"]; [] when nobody says. */
 export function clockParts(clock, now = Date.now()) {
   const minute = clock ? minuteOf(clock, now) : null;
-  return minute ? [clock.phase, `${minute}'`] : { E1: ["End", "Q1"], HT: ["HT"], E3: ["End", "Q3"] }[clock?.phase] || [];
+  return minute ? [clock.phase, `${minute}'`] : { E1: ["End", "Q1"], HT: ["HT"], E3: ["End", "Q3"], SO: ["SO"] }[clock?.phase] || [];
 }
 export const clockText = (clock, now) => clockParts(clock, now).join(" ");
 
