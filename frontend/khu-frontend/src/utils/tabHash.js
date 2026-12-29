@@ -12,15 +12,17 @@
 //   #/tournaments/kenya/clubs/men               Kenyan clubs at Africa's club cup
 //   #/tournaments/t/<id>/women/tables           a tournament, Women, Tables
 //   #/fixtures?o=team&u=<khu url>&n=<name>&l=<league>   a team page on top of a tab
-//   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
+//   ...?o=match&u=<khu url, or game:<league>-<day>-<clubs>>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
 //   ...?o=search&q=<what was typed>                the search (this part of an address stays on the phone)
 //   ...?o=vs&a=<team>&b=<team>&l=<league code>     two teams' head-to-head
+//   ...?o=ground&k=<key>                           enter a game's score at the ground. The key is taken out of the address at once
 //   ...?o=eleven&u=<khu url>&n=<name>&l=<league>   a club's players to pick an eleven from; &k=women: Kenya's
 //   ...?o=poster&w=results&l=<league code>         a weekend's results or fixtures as pictures (no league: all)
 //   ...?o=review&l=<league code>&n=<club>&s=<year>  a season in numbers (no club: the league's; no year: this season)
 // Home with nothing open keeps the clean address. Every part is checked against a
-// strict pattern (and team/match links must point at kenyahockeyunion.org), so a
-// hand-edited or hostile address can never do anything but open Home.
+// strict pattern (and team/match links must point at kenyahockeyunion.org, or be our own
+// name for a game KHU has no page for), so a hand-edited or hostile address can never do
+// anything but open Home.
 export const TAB_IDS = ["home", "table", "fixtures", "results", "tournaments"];
 const KEY_RE = /^[a-z0-9_-]{1,60}$/;
 const TID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -47,6 +49,8 @@ function khuUrl(u) {
     return (x.protocol === "https:" || x.protocol === "http:") && /^(www\.)?kenyahockeyunion\.org$/i.test(x.hostname) ? u : null;
   } catch (e) { return null; }
 }
+const OWN_GAME = /^game:[a-z0-9-]{12,195}$/; // backend: match_plan.own_page
+const gamePage = (u) => (OWN_GAME.test(u || "") ? u : khuUrl(u));
 const clean = (s, n) => (typeof s === "string" ? s.replace(/[\u0000-\u001f<>]/g, "").slice(0, n) : "");
 
 function parseOverlay(q) {
@@ -55,9 +59,10 @@ function parseOverlay(q) {
   try { p = new URLSearchParams(q); } catch (e) { return null; }
   const o = p.get("o");
   if (PLAIN.includes(o)) return { type: o };
+  if (o === "ground") return { type: "ground", token: /^[A-Za-z0-9_-]{16,64}$/.test(p.get("k") || "") ? p.get("k") : "" };
   if (o === "search") return { type: "search", q: clean(p.get("q"), 60) };
   if (o === "player") { const id = p.get("id"); return id && ID_RE.test(id) ? { type: "player", id } : null; }
-  if (o === "match") { const u = khuUrl(p.get("u")); return u ? { type: "match", url: u } : null; }
+  if (o === "match") { const u = gamePage(p.get("u")); return u ? { type: "match", url: u } : null; }
   if (o === "vs") {
     const a = clean(p.get("a"), 80).trim(), b = clean(p.get("b"), 80).trim();
     const l = p.get("l") && SHORT_RE.test(p.get("l")) ? p.get("l") : "";
@@ -152,10 +157,10 @@ export function buildHash(place) {
   }
   const o = p.overlay;
   let q = null;
-  if (o && PLAIN.includes(o.type)) q = new URLSearchParams({ o: o.type });
+  if (o && (PLAIN.includes(o.type) || o.type === "ground")) q = new URLSearchParams({ o: o.type }); // never the key
   else if (o && o.type === "search") q = new URLSearchParams({ o: "search", ...(clean(o.q, 60) ? { q: clean(o.q, 60) } : {}) });
   else if (o && o.type === "player" && ID_RE.test(String(o.id || ""))) q = new URLSearchParams({ o: "player", id: String(o.id) });
-  else if (o && o.type === "match" && khuUrl(o.url)) q = new URLSearchParams({ o: "match", u: o.url });
+  else if (o && o.type === "match" && gamePage(o.url)) q = new URLSearchParams({ o: "match", u: o.url });
   else if (o && o.type === "versus" && clean(o.a, 80).trim().length >= 2 && clean(o.b, 80).trim().length >= 2) {
     q = new URLSearchParams({ o: "vs", a: clean(o.a, 80), b: clean(o.b, 80) });
     if (o.league && SHORT_RE.test(o.league)) q.set("l", o.league);
@@ -195,6 +200,7 @@ const depth = (c) => (c.mode !== "kenya" ? 0 : c.game ? 3 : c.tid ? 2 : c.view =
 
 function opensScreen(from, to) {
   if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
+  if (to.overlay?.type === "ground" && from.overlay?.type === "ground") return false; // the address with the key goes, also out of the history
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
   if (to.past && !from.past && !to.overlay && !from.overlay) return true;
   if (!to.overlay && (depth(to.cups) > depth(from.cups) || (wide(to.cups) && !wide(from.cups)))) return true;

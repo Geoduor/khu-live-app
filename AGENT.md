@@ -233,6 +233,11 @@ zero build-step coupling:
 
 Every manual result records `entered_by`.
 
+*Live from the ground* on both pages comes from `public/ground-links.js`: a link
+for one game, sent by WhatsApp to somebody who is there, and the address of the
+game's live video. The link is the key to that game: it is told once, only its
+fingerprint is stored, and it never stays in an address (`utils/tabHash.js`).
+
 Scorer entry on both pages comes from one shared script,
 `public/scorer-entry.js`: "Quick start" fills the form from a result of the
 last 7 days (or a match that kicked off today), each team's squad shows as

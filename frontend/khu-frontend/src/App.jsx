@@ -37,6 +37,7 @@ const SearchView = lazyPage(() => import("./components/SearchView"));
 const FollowingView = lazyPage(() => import("./components/FollowingView"));
 const SeasonReview = lazyPage(() => import("./components/SeasonReview"));
 const Eleven = lazyPage(() => import("./components/Eleven"));
+const Ground = lazyPage(() => import("./components/Ground"));
 const WeekendPoster = lazyPage(() => import("./components/WeekendPoster"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
@@ -60,6 +61,7 @@ const TABS = [
 ];
 
 const POLL_INTERVAL_MS = 45000; // 45s — matches FotMob/SofaScore live polling cadence
+const LIVE_POLL_MS = 15000;
 const ON_SERVER = typeof window === "undefined"; // the home page is also drawn on the server (entry-server.jsx)
 
 function App() {
@@ -147,7 +149,7 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
@@ -353,6 +355,14 @@ function App() {
     return () => clearInterval(interval);
   }, [isTabVisible, checkHealth, fetchStandings]);
 
+  // While a game is on, its score is looked at more often: it is one small answer.
+  const anyLive = Boolean(live?.live?.length);
+  useEffect(() => {
+    if (!isTabVisible || !anyLive) return undefined;
+    const iv = setInterval(() => { getLiveMatches().then(setLive).catch(() => {}); }, LIVE_POLL_MS);
+    return () => clearInterval(iv);
+  }, [isTabVisible, anyLive]);
+
   const firstVisibilityRun = useRef(true);
   // ── Immediately refresh the moment the tab becomes visible again ──
   // (e.g. user was on another app/tab and comes back — don't make them wait 45s)
@@ -473,6 +483,9 @@ function App() {
             <Eleven key={overlay.side || overlay.name} url={overlay.url} name={overlay.name} league={overlay.league} side={overlay.side} onBack={() => setOverlay(overlay.from || null)} />
           </Suspense>
         )}
+        {overlay?.type === "ground" && (
+          <Suspense fallback={<LoadingState message="Opening..." />}><Ground key={overlay.token} token={overlay.token} onBack={() => setOverlay(overlay.from || null)} /></Suspense>
+        )}
         {overlay?.type === "poster" && (
           <Suspense fallback={<LoadingState message="Opening..." />}>
             <WeekendPoster what={overlay.what} league={overlay.league} leagues={leagues} onChange={(p) => openPage({ type: "poster", ...p })} onBack={() => setOverlay(overlay.from || null)} />
@@ -534,7 +547,7 @@ function App() {
         )}
 
         {!overlay && tab === "fixtures" && (
-          <FixturesView fixtures={fixtures} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} isFavorite={isFavorite} />
+          <FixturesView fixtures={fixtures} live={live?.live} leagues={leagues} loading={loadingFixtures} onOpenMatch={openMatch} isFavorite={isFavorite} />
         )}
 
         {!overlay && tab === "tournaments" && <Suspense fallback={<LoadingState message="Loading cups..." />}><CupsTab place={cups} onPlace={setCups} onOpenSeason={openSeason} onOpenPlayer={openPlayer} onOpenTeam={openTeam} /></Suspense>}
@@ -578,16 +591,16 @@ function PosterButton({ what, league }) {
 }
 
 /** Games to come, one league or all of them (by day, then by league). */
-function FixturesView({ fixtures, leagues, loading, onOpenMatch, isFavorite }) {
+function FixturesView({ fixtures, live, leagues, loading, onOpenMatch, isFavorite }) {
   const [league, setLeague] = useState("");
   const [mode, setMode] = useState("upcoming"); // "upcoming" | "unplayed"
-  const all = fixtures?.fixtures || [];
+  const all = [...(live || []), ...(fixtures?.fixtures || [])]; // a game that is on stands above the others of its day
   const shown = league ? all.filter((m) => m.league_short === league || (m.playoff && league.startsWith("NLM"))) : all; // the play-offs belong to all four zones
   const name = league && leagues.find((l) => l.short === league)?.name;
 
   return (
     <div className="section">
-      <div className="sec-head"><span className="sec-title">Fixtures</span>{all.length > 0 && <PosterButton what="fixtures" league={league} />}</div>
+      <div className="sec-head"><span className="sec-title">Fixtures</span>{fixtures?.fixtures?.length > 0 && <PosterButton what="fixtures" league={league} />}</div>
       <div className="seg" role="tablist">
         <button className={mode === "upcoming" ? "active" : ""} onClick={() => setMode("upcoming")}>Upcoming</button>
         <button className={mode === "unplayed" ? "active" : ""} onClick={() => setMode("unplayed")}>No score yet</button>

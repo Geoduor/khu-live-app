@@ -169,6 +169,7 @@
 <script src="/edge-config.js"></script>
 <script src="/turnstile.js"></script>
 <script src="/scorer-entry.js"></script>
+<script src="/ground-links.js"></script>
 </head>
 <body>
 
@@ -207,6 +208,7 @@
   <nav class="sidenav" id="adminTabs" role="tablist" aria-label="Admin sections">
     <div class="nav-group">Matches</div>
     <button class="admin-tab" data-tab="results" role="tab" onclick="showAdminTab('results')"><span class="ico">⚽</span>Results</button>
+    <button class="admin-tab" data-tab="ground" role="tab" onclick="showAdminTab('ground')"><span class="ico">📡</span>Live from the ground</button>
     <button class="admin-tab" data-tab="matches" role="tab" onclick="showAdminTab('matches')"><span class="ico">⏸️</span>Match notices</button>
     <button class="admin-tab" data-tab="cups" role="tab" onclick="showAdminTab('cups')"><span class="ico">🏆</span>Tournaments</button>
     <button class="admin-tab" data-tab="stats" role="tab" onclick="showAdminTab('stats')"><span class="ico">📊</span>Stats &amp; fixes</button>
@@ -221,6 +223,14 @@
   <div class="nav-backdrop" id="navBackdrop" onclick="toggleNav(false)"></div>
   <main class="content">
   <div class="page-head"><h2 id="pageHeading">Results</h2><p id="pageDesc"></p></div>
+
+  <div class="admin-panel" id="apanel-ground">
+  <div class="card">
+    <div class="section-title">Games of the next two weeks</div>
+    <div class="subtitle">Make a link for a game and send it to somebody who is there. What they tap shows in the app within seconds, with alerts to the fans. At full time the score counts in the table, until KHU publishes its own.</div>
+    <div id="groundLinks"></div>
+  </div>
+  </div>
 
   <div class="admin-panel" id="apanel-results">
   <div class="card">
@@ -1130,6 +1140,7 @@
       loadTableModes();
       loadPlayerStats();
       loadSponsors();
+      if ($('apanel-ground').classList.contains('active')) showAdminTab('ground');
     } else {
       $('loginScreen').style.display = 'block';
       $('mainScreen').style.display = 'none';
@@ -2381,6 +2392,7 @@
 
   const TAB_INFO = {
     results: ['Results', 'Add results and upcoming fixtures the scraper has not caught yet, and manage the ones you already entered.'],
+    ground: ['Live from the ground', 'Live scores entered by somebody at the game, and the live video.'],
     matches: ['Match notices', 'Mark matches as postponed, stopped or cancelled.'],
     cups: ['Tournaments', 'Create tournaments, enter their matches and results, and set champions.'],
     stats: ['Stats & fixes', 'Fix team stats, choose how league tables are built, correct matches and manage players.'],
@@ -2406,6 +2418,7 @@
     try { sessionStorage.setItem('khu_admin_tab', name); } catch (e) { /* storage may be blocked */ }
     window.scrollTo({ top: 0 });
     if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); knLoad(); rupLoad(); }
+    if (name === 'ground' && token()) khuGroundLinks.show($('groundLinks'), { apiBase, headers: adminHeaders });
     if (name === 'cups') { tfLoad(); }
     if (name === 'shop') { loadShop(); }
     if (name === 'data') { seasonsLoad(); pastLoad(); }

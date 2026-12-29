@@ -61,6 +61,8 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `tms_pages.py` | Reads the pages of FIH's match system (a page in, plain values out). When FIH changes how a page looks, this is the only file to change |
 | `tms_games.py` | One game in full from its page there: scorers, cards, shoot-out, line-ups, umpires; kept in `tms_games` under FIH's number of the game. Past games are read once each, one a minute until all 185 are here, or at once when a fan opens one |
 | `tms_new.py` | Once a day: competitions at FIH with Kenya in them that the app does not have yet are added as tournaments; which competition is which tournament is kept in `tms_competitions` |
+| `ground.py` | Live scores entered at the game: the record of a game, its link (only a fingerprint is kept), the rules of every step, and how it goes into the lists. `ground_game.json` is one example game that the server's test and the phone's test both read, because the phone has the same rules (`utils/ground.js`) |
+| `match_plan.py` | A game's own page in the app (`own_page`), the ground on a map, the calendar |
 | `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |
 | `home_videos.py` | Highlight videos that rotate on the home screen (Kenyan games only) |
@@ -98,6 +100,12 @@ While games are on, a **quick look** (`refresh_live_watch`, every 2 minutes) run
 6. **Team logos** are backfilled from standings data wherever a fixture
    or result is missing one, using exact match → known-alias match →
    conservative fuzzy match (see §5).
+6a. **Games scored at the ground** (`ground.lay_over`) go into the live list on
+   top of all this, at every step entered and at every refresh. A final score,
+   KHU's or one entered by hand, always wins. After 40 minutes without a word
+   from the ground a game is no longer shown as live. Full time makes it a
+   result entered by hand, with the rules of step 4 and 5b. Alerts wait ten
+   seconds, so that a slip can be taken back.
 6b. **Goal scorers and cards** are put on the results (`add_match_sheets`):
    those entered by hand, else KHU's match sheet. The sheets are read by a
    job of their own (`match_sheets.py`), never during a refresh, and kept in
@@ -313,7 +321,9 @@ Admin status pages: `/api/admin/fih-feed/status`, `/api/admin/match-centre/statu
 **Live data and caches.** Live scores must reach fans within seconds, so the
 Worker never serves an old copy of the tournament page, the match centre,
 `/api/live` or `/api/match` (copies are kept 5–15 s and refetched straight
-away once older). The Cups page refreshes every 10 s while a game is live
+away once older). When a game scored at the ground is over, the API sends
+`X-Edge-Refresh` and the Worker fetches the results and tables again. The app
+asks for `/api/live` every 15 s while a game is on. The Cups page refreshes every 10 s while a game is live
 (20 s otherwise); the ticker does the same. Worst case behind FIH is about
 30–35 s.
 
@@ -324,7 +334,7 @@ away once older). The Cups page refreshes every 10 s while a game is live
 | `src/App.jsx` | Main app shell, all views (Home, Table, Fixtures, Results, Cups), navigation |
 | `src/api.js` | Backend API client, including the logo-proxy URL rewriter |
 | `src/components/` | `MatchRows` (compact match rows grouped by day and league; a match that did not go as planned has a mark, PPD, MOVED, STOP, ABD, OFF or AWD, and a line that says the rest), `MatchDetail` (match page), `HomeView`, `HighlightsCarousel`, `HeadToHead`, `TeamHistory`, `TopScorers`, `ShopView`, `LeagueTable`, `TeamProfile` (with Squad), `PlayerProfile`, `PastMatches`, `CupsTab`, `SeasonsView`, `SponsorSlot`, `TeamLogo`, `TournamentsView` (tournament list, detail page, match sheet, highlights player), `ScoreTicker`, `Flag`, `ConsentBanner`, `ShareButton`, `PlayoffBracket`, `InstallBanner`, etc. |
-| `src/utils/` | `shareCard.js` — canvas share-image generation; `poster.js` — the dark pictures with the pitch behind them, `seasonReview.js` and `reviewCards.js` — a season in numbers, `weekendCards.js` — a weekend's results or fixtures, `eleven.js` and `elevenCard.js` — a team somebody picks (`PictureSet` shows and shares them); `tabHash.js` — the screen kept in the address; `flags.js` — bundled national flags; `consent.js`, `ga.js`, `adsense.js` — cookie consent and Google scripts |
+| `src/utils/` | `shareCard.js` — canvas share-image generation; `poster.js` — the dark pictures with the pitch behind them, `seasonReview.js` and `reviewCards.js` — a season in numbers, `weekendCards.js` — a weekend's results or fixtures, `eleven.js` and `elevenCard.js` — a team somebody picks (`PictureSet` shows and shares them); `ground.js` and `hooks/useGround.js` — a game scored on this phone, also without a connection, `clock.js` — the quarter and minute of a live game; `tabHash.js` — the screen kept in the address; `flags.js` — bundled national flags; `consent.js`, `ga.js`, `adsense.js` — cookie consent and Google scripts |
 | `src/hooks/` | `useTheme`, `useFavorites`, `usePushNotifications`, `useInstallPrompt`, `useDiffedStandings` |
 | `public/` | Static assets, manifest, service worker, `admin.html`, `agent.html`, `privacy.html`, `terms.html`, `refunds.html`, `about.html`, `ads.txt` |
 

@@ -72,6 +72,24 @@ describe("tabHash", () => {
     expect(parseHash("#/results?o=shop").overlay).toEqual({ type: "shop" });
     expect(parseHash("#/results?o=match&u=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fevent%2F9").overlay.type).toBe("match");
   });
+  it("remembers a game KHU has no page for", () => {
+    const url = "game:nlm-ez-2027-01-24-gorillas-v-black-tigers", place = P("fixtures", { overlay: { type: "match", url } });
+    expect(parseHash("#/fixtures?o=match&u=game%3Anlm-ez-2027-01-24-gorillas-v-black-tigers")).toEqual(place);
+    expect(parseHash(buildHash(place))).toEqual(place);
+    for (const bad of ["game:", "game:x", "game:<script>alert(1)</script>", "game:../../../etc/passwd", "GAME:NLM-EZ-2027-01-24-a-v-b", `game:${"a".repeat(300)}`]) {
+      expect(parseHash(`#/fixtures?o=match&u=${encodeURIComponent(bad)}`).overlay).toBe(null);
+      expect(buildHash(P("fixtures", { overlay: { type: "match", url: bad } }))).toBe("#/fixtures");
+    }
+  });
+  it("the key of a game to score opens its page, and never stays in the address or its history", () => {
+    const key = "AbCdEfGhIjKlMnOpQrStUv_-";
+    expect(parseHash(`#/?o=ground&k=${key}`).overlay).toEqual({ type: "ground", token: key });
+    expect(parseHash("#/?o=ground").overlay).toEqual({ type: "ground", token: "" });
+    for (const bad of ["short", "<b>aaaaaaaaaaaaaaaa", `${key} x`, "a".repeat(65)]) expect(parseHash(`#/?o=ground&k=${encodeURIComponent(bad)}`).overlay).toEqual({ type: "ground", token: "" });
+    const calls = [], win = { location: { hash: `#/?o=ground&k=${key}`, pathname: "/", search: "" }, history: { replaceState: (_, __, u) => calls.push(["replace", u]), pushState: (_, __, u) => calls.push(["push", u]) } };
+    writeHash(P("home", { overlay: { type: "ground", token: key } }), win);
+    expect(calls).toEqual([["replace", "/#/?o=ground"]]);
+  });
   it("refuses overlays that point anywhere but kenyahockeyunion.org, or carry junk", () => {
     for (const h of ["#/?o=team&u=https%3A%2F%2Fevil.com%2Fx", "#/?o=match&u=javascript%3Aalert(1)", "#/?o=match&u=https%3A%2F%2Fkenyahockeyunion.org.evil.com%2F",
       "#/?o=player&id=%3Cscript%3E", "#/?o=admin", "#/?o=team"]) expect(parseHash(h).overlay).toBe(null);

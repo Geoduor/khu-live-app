@@ -40,9 +40,9 @@
   }
 
   /* ── tabs ── */
-  .tabs { display: none; gap: 6px; padding: 12px 16px 4px; }
+  .tabs { display: none; flex-wrap: wrap; gap: 6px; padding: 12px 16px 4px; }
   .tab {
-    flex: 1; background: var(--card); border: 1px solid var(--border); color: var(--muted);
+    flex: 1 1 28%; background: var(--card); border: 1px solid var(--border); color: var(--muted);
     padding: 11px 6px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; margin: 0; width: auto;
   }
   .tab.on { background: var(--red); border-color: var(--red); color: #fff; }
@@ -159,6 +159,7 @@
 <script src="/edge-config.js"></script>
 <script src="/turnstile.js"></script>
 <script src="/scorer-entry.js"></script>
+<script src="/ground-links.js"></script>
 </head>
 <body>
 
@@ -193,6 +194,7 @@
   <div class="tabs" id="tabs">
     <button class="tab" data-tab="tour" onclick="showTab('tour')">🏆 Tournament</button>
     <button class="tab" data-tab="league" onclick="showTab('league')">⚽ League</button>
+    <button class="tab" data-tab="ground" onclick="showTab('ground')">📡 Live</button>
     <button class="tab" data-tab="mine" onclick="showTab('mine')">🕘 Entries</button>
     <button class="tab" data-tab="notices" onclick="showTab('notices')">📣 Notices</button>
     <button class="tab" data-tab="players" onclick="showTab('players')">👤 Players</button>
@@ -232,6 +234,15 @@
     </div>
     <div class="count" id="trCount"></div>
     <div id="trList"></div>
+  </div>
+
+  <!-- Live from the ground -->
+  <div class="panel" id="panel-ground">
+    <div class="card">
+      <h2>Live from the ground</h2>
+      <p class="hint">Make a link for a game and open it at the ground, or send it to somebody who is there. What is tapped shows in the app within seconds.</p>
+      <div id="groundLinks"></div>
+    </div>
   </div>
 
   <!-- League -->
@@ -459,6 +470,7 @@
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + name));
     try { sessionStorage.setItem('khu_agent_tab', name); } catch (e) { /* private mode */ }
+    if (name === 'ground' && agentToken()) khuGroundLinks.show($('groundLinks'), { apiBase, headers: () => ({ 'x-agent-token': agentToken() }) });
     window.scrollTo({ top: 0 });
   }
 

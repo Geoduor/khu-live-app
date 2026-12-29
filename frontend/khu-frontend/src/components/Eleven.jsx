@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getKenyaTeam, getSearchIndex, getTeamProfile, peekKenyaTeam, peekSearchIndex, peekTeamProfile, playerPhotoUrl, fullLogoUrl, teamLogoUrl } from "../api";
 import { SHAPES, SUBS, empty, idOf, missing, put, save, saved, spots, twoLines } from "../utils/eleven";
 import { elevenCard } from "../utils/elevenCard";
 import { flagFor } from "../utils/flags";
 import { KENYA } from "../utils/kenya";
 import { friendlyDate } from "../utils/khuDate";
-import { fits, fold } from "../utils/search";
 import { slug } from "../utils/shareCard";
 import { buildHash } from "../utils/tabHash";
 import ErrorState from "./ErrorState";
 import LoadingState from "./LoadingState";
 import PictureSet from "./PictureSet";
 import { PlayerAvatar } from "./PlayerProfile";
+import PlayerSheet from "./PlayerSheet";
 
 const MINE = "My eleven", START = "Starting eleven", SEASON = "Team of the season";
 const women = (league) => /^[A-Z]{2}W|women/.test(league || ""); // its code or its key
@@ -29,59 +29,6 @@ function pool({ side, data, index, league }) {
       ["Earlier seasons", once((data?.squad_before || []).map((p) => ({ id: p.player_id, name: p.player_name, photo: p.has_photo, sub: p.season ? `Last listed in ${p.season}` : "" })))]];
   const others = once((index?.players || []).filter(([, , club]) => plays(club)).map(([id, name, club, season, photo]) => ({ id, name, photo: Boolean(photo), club, crest: ofClub[`${club}|${mine}`] || "", sub: [club, season !== index.players[0][3] && season].filter(Boolean).join(", ") })));
   return { groups: groups.filter(([, list]) => list.length), others };
-}
-
-/** The list to choose somebody from, over the page. at: the place, 0–10 or "bench". */
-function Choose({ role, now, captain, groups, others, taken, onPick, onCaptain, onClose }) {
-  const [text, setText] = useState("");
-  const box = useRef(null);
-  useEffect(() => {
-    const before = document.activeElement, onKey = (e) => { if (e.key === "Escape") onClose(); };
-    box.current?.focus();
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
-  const typed = fold(text).split(" ").filter(Boolean), wanted = text.trim().replace(/\s+/g, " ");
-  const looking = typed.join("").length > 1;
-  const found = (list) => list.map((p) => [fits(typed, p.name), p]).filter(([n]) => n).sort((a, b) => b[0] - a[0]).map(([, p]) => p).slice(0, 20);
-  const keepersFirst = (list) => (role === "Goalkeeper" ? [...list].sort((a, b) => Boolean(b.gk) - Boolean(a.gk)) : list);
-  const shown = looking ? [...groups, ["Other players", others]].map(([title, list]) => [title, found(list)]).filter(([, list]) => list.length) : groups.map(([title, list]) => [title, keepersFirst(list)]);
-  const known = shown.some(([, list]) => list.some((p) => fold(p.name) === fold(wanted)));
-  return (
-    <div className="el-over" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="el-sheet" role="dialog" aria-modal="true" aria-label={`Choose: ${role}`} tabIndex={-1} ref={box}>
-        <div className="el-head"><h3>{role}</h3><button type="button" className="el-close" onClick={onClose}>Close</button></div>
-        {now && (
-          <div className="el-now">
-            <PlayerAvatar id={now.id} name={now.name} hasPhoto={now.photo} size={40} />
-            <b>{now.name}</b>
-            <button type="button" className={captain ? "on" : ""} aria-pressed={captain} onClick={onCaptain}>Captain</button>
-            <button type="button" onClick={() => onPick(null)}>Take out</button>
-          </div>
-        )}
-        <input className="onboarding-search" type="search" enterKeyHint="done" maxLength={40} placeholder="Find a player, or type a name" aria-label="Find a player, or type a name" value={text} onChange={(e) => setText(e.target.value)} />
-        <div className="el-list">
-          {shown.map(([title, list]) => (
-            <section key={title} aria-label={title}>
-              <h4>{title}</h4>
-              <ul className="st-list">
-                {list.map((p) => (
-                  <li key={idOf(p)}>
-                    <button type="button" className="st-row" onClick={() => onPick(p)}>
-                      <PlayerAvatar id={p.id} name={p.name} hasPhoto={p.photo} size={32} />
-                      <span className="st-who"><b>{p.name}</b><small>{taken.has(idOf(p)) ? "In your team" : p.sub}</small></span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {looking && !known && wanted.length > 1 && <button type="button" className="btn-quiet el-typed" onClick={() => onPick({ id: "", name: wanted })}>Use &ldquo;{wanted}&rdquo;</button>}
-          {!looking && !shown.length && <p className="rv-note">KHU has no list of this club&apos;s players. Type the names.</p>}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 const LINES = ( // our half of a pitch and a little more, in metres, our goal at the bottom
@@ -115,6 +62,11 @@ export default function Eleven({ url = "", name: given = "", league = "", side =
   const name = side ? data?.name || KENYA : data?.team_name || given;
   const taken = new Set([...team.places, ...team.bench].filter(Boolean).map(idOf));
   const where = spots(team.shape), left = missing(team);
+  const role = at === null ? "" : at === "bench" ? "Substitute" : where[at].role, now = at === null || at === "bench" ? null : team.places[at];
+  const pick = (p) => {
+    change(put(team, at, p && { id: p.id, name: p.name, ...(p.no != null ? { no: p.no } : {}), ...(p.photo ? { photo: true } : {}), ...(p.club ? { club: p.club, crest: p.crest } : {}) }));
+    setAt(null);
+  };
   const games = (data?.upcoming_fixtures || []).slice(0, 3).map((f) => `${START} v ${f.opponent}, ${friendlyDate(f.date).split(" · ")[0]}`);
   const cards = useMemo(() => {
     if (step !== "picture") return [];
@@ -180,10 +132,17 @@ export default function Eleven({ url = "", name: given = "", league = "", side =
         </>
       )}
       {at !== null && (
-        <Choose role={at === "bench" ? "Substitute" : where[at].role} now={at === "bench" ? null : team.places[at]} captain={at !== "bench" && team.places[at] && idOf(team.places[at]) === team.captain}
-          groups={from.groups} others={from.others} taken={taken} onClose={() => setAt(null)}
-          onCaptain={() => change({ ...team, captain: idOf(team.places[at]) === team.captain ? "" : idOf(team.places[at]) })}
-          onPick={(p) => { change(put(team, at, p && { id: p.id, name: p.name, ...(p.no != null ? { no: p.no } : {}), ...(p.photo ? { photo: true } : {}), ...(p.club ? { club: p.club, crest: p.crest } : {}) })); setAt(null); }} />
+        <PlayerSheet title={role} label={(p) => (taken.has(idOf(p)) ? "In your team" : "")} groups={role === "Goalkeeper" ? from.groups.map(([t, list]) => [t, [...list].sort((a, b) => Boolean(b.gk) - Boolean(a.gk))]) : from.groups}
+          others={from.others} none="KHU has no list of this club's players. Type the names." onPick={pick} onClose={() => setAt(null)}>
+          {now && (
+            <div className="el-now">
+              <PlayerAvatar id={now.id} name={now.name} hasPhoto={now.photo} size={40} />
+              <b>{now.name}</b>
+              <button type="button" className={idOf(now) === team.captain ? "on" : ""} aria-pressed={idOf(now) === team.captain} onClick={() => change({ ...team, captain: idOf(now) === team.captain ? "" : idOf(now) })}>Captain</button>
+              <button type="button" onClick={() => pick(null)}>Take out</button>
+            </div>
+          )}
+        </PlayerSheet>
       )}
     </div>
   );

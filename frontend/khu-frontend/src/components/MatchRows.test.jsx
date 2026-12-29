@@ -46,6 +46,17 @@ describe("MatchRows", () => {
     expect(screen.getByRole("button", { name: /Butali Warriors 1, Kenya Police 0, live now/ })).toBeTruthy();
   });
 
+  it("a live match with a clock says the quarter and the minute, and names only the scorers it knows", () => {
+    const clock = { phase: "Q2", since: Math.floor(Date.now() / 1000) - 60 * 4 };
+    const scorers = [{ team: "home", player_name: "", minute: 3 }, { team: "home", player_name: "Allan Kiprono", minute: 18 }];
+    const { container, rerender } = render(<MatchRows matches={[fx({ state: "LIVE", home_score: 2, away_score: 0, clock, scorers, venue: "City Park", video: "https://www.youtube.com/watch?v=abcdefghijk" })]} />);
+    expect(container.querySelector(".mr-st").textContent).toBe("Q220'");
+    expect(container.querySelector(".mr-goals").textContent).toBe("Allan Kiprono 18'");
+    expect(container.querySelector(".mr-sub").textContent).toBe("Live stream");
+    rerender(<MatchRows matches={[fx({ state: "LIVE", home_score: 2, away_score: 0, clock: { phase: "HT", since: 1 } })]} />);
+    expect(container.querySelector(".mr-st").textContent).toBe("HT");
+  });
+
   it("a postponed match says so in plain words, with no score", () => {
     const { container } = render(<MatchRows matches={[fx({ home_score: 2, away_score: 1, status_info: { status: "postponed", reason: "Waterlogged pitch" } })]} />);
     expect(screen.getByText("PPD")).toBeTruthy();

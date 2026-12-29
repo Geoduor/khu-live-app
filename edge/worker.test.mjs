@@ -225,6 +225,7 @@ for (const [path, headers, why] of [
   ["/api/shop/stores", {}, "the shop"], ["/api/push/favorites", {}, "push"], ["/api/health", {}, "the health check"],
   ["/api/standings/all", { "x-admin-token": "t" }, "a request carrying a login token"],
   ["/api/standings/all", { Authorization: "Bearer x" }, "a request carrying an Authorization header"],
+  ["/api/ground", { "x-score-key": "k" }, "a game whose score is entered at the ground"], ["/api/live", { "x-score-key": "k" }, "a request carrying the key of such a game"],
 ]) {
   const b = hits[path] || 0; const r = await get(path, headers); const r2 = await get(path, headers);
   check(`never cached: ${why}`, state(r) === null && state(r2) === null && hits[path] === b + 2);
@@ -286,6 +287,13 @@ nextStatus = 403;
 await worker.fetch(new Request("https://edge.test/api/admin/results/set", { method: "POST", headers: { "CF-Connecting-IP": "2.2.2.2" }, body: "{}" }), cenv, ctx);
 nextStatus = 200; clock += 1000;
 check("a refused admin attempt does not throw the cache away", state(await get("/api/fixtures")) === "HIT");
+{
+  const step = () => worker.fetch(new Request("https://edge.test/api/ground", { method: "POST", headers: { "CF-Connecting-IP": "3.3.3.3", "x-score-key": "k" }, body: "{}" }), cenv, ctx);
+  clock += 1000; await step(); clock += 1000;
+  check("a goal entered at a ground leaves the copies alone", state(await get("/api/fixtures")) === "HIT");
+  nextHeaders = { "X-Edge-Refresh": "1" }; const over = await step(); nextHeaders = {}; clock += 1000;
+  check("full time there: the next visit gets the new result and table", state(await get("/api/fixtures")) === "MISS" && !over.headers.has("x-edge-refresh"));
+}
 
 console.log("Pages, pictures and the shared-address allowance");
 {

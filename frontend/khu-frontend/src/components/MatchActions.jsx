@@ -33,13 +33,13 @@ export function GroundLink({ ground }) {
  * For a match that is still to come or on now: alerts about it, the match in the phone's calendar, and the way to the
  * ground. iPhones and Macs take a calendar file, everybody else Google Calendar (both from /api/match).
  */
-export default function MatchActions({ match }) {
+export default function MatchActions({ match, main = true }) {
   const follow = useContext(FollowContext);
   const { match_url: url, calendar, ground } = match;
   if (!(follow && url) && !calendar && !ground) return null;
   return (
     <div className="ma">
-      <AlertButton kind="matches" id={url} info={{ home: match.home_team, away: match.away_team, date: match.date, league: match.league_short || "" }} />
+      <AlertButton kind="matches" id={url} info={{ home: match.home_team, away: match.away_team, date: match.date, league: match.league_short || "" }} main={main} />
       {(calendar || ground) && (
         <div className="ma-more">
           {calendar && <a href={isIOSDevice() ? apiLink(calendar.file) : calendar.google} target="_blank" rel="noopener noreferrer"><CalendarIcon />Calendar</a>}

@@ -64,6 +64,7 @@ import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
 import fan_votes
+import ground as _ground
 import africa_clubs
 import kenya as _kenya
 import sheet_feed
@@ -438,7 +439,7 @@ async def _security_headers(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if request.url.path.startswith("/api/admin") or request.url.path.endswith("login"):
+    if request.url.path.startswith(("/api/admin", "/api/ground")) or request.url.path.endswith("login"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -543,7 +544,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=False,  # auth uses headers, never cookies
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "x-admin-token", "x-agent-token", "x-turnstile-token"],
+    allow_headers=["Content-Type", "x-admin-token", "x-agent-token", "x-turnstile-token", "x-score-key"],
 )
 
 # ── In-memory mirror of the DB cache, for fast reads ──
@@ -1130,6 +1131,8 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
         return None
 
     upcoming, results = [], []
+    result["live"] = _paged(m for m in _with_status(fr.get("live") or []) if in_league(m) and side_for(m)
+                            and (m.get("status_info") or {}).get("status") not in _OFF_LIVE_STATUSES)
 
     for m in _filter_future_fixtures(fr.get("fixtures", [])):
         if not in_league(m):
@@ -1141,7 +1144,7 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
             "date": m.get("date", ""),
             "opponent": m["away_team"] if side == "home" else m["home_team"],
             "venue": "H" if side == "home" else "A",
-            "match_url": m.get("match_url", ""),
+            "match_url": m.get("match_url") or _mplan.own_page(m),
         })
 
     for m in fr.get("results", []):
@@ -1179,7 +1182,7 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
             "venue": "H" if side == "home" else "A",
             "result": f"{my_score} - {opp_score}" if hs is not None and aws is not None else "",
             "outcome": outcome,
-            "match_url": m.get("match_url", ""),
+            "match_url": m.get("match_url") or _mplan.own_page(m),
         })
 
     upcoming.sort(key=lambda x: _parse_match_date(x["date"]))
@@ -1319,7 +1322,7 @@ def _scraped_result_signatures() -> set:
     fr = cache.get("fixtures_results") or {}
     sigs = set()
     for r in list(fr.get("results", [])) + list(fr.get("live", [])):
-        if r.get("source") == "manual":
+        if r.get("source") in ("manual", "ground"):
             continue
         sigs.add(_result_signature(r))
     return sigs
@@ -1995,7 +1998,7 @@ def retire_caught_up_manual_edits(data: dict, complete_shorts: set) -> dict:
     khu = {}
     for bucket in ("results", "live"):
         for m in data.get(bucket, []) or []:
-            if m.get("source") in ("manual", "pdf") or m.get("corrected"):
+            if m.get("source") in ("manual", "pdf", "ground") or m.get("corrected"):
                 continue
             khu[_result_signature(m)] = m
 
@@ -2112,7 +2115,7 @@ def _held_games(league_key: str) -> list:
         return _khu_games[league_key]
     fr, short = cache.get("fixtures_results") or {}, LEAGUES[league_key]["short"]
     return [m for bucket in ("fixtures", "results", "live") for m in fr.get(bucket) or []
-            if m.get("league_short") == short and m.get("source") not in ("manual", "pdf")]
+            if m.get("league_short") == short and m.get("source") not in ("manual", "pdf", "ground")]
 
 
 def _read_league(league_key: str, held: list, ask_clubs: bool) -> dict:
@@ -2236,6 +2239,9 @@ def refresh_fixtures_results(only_leagues=None):
             data["results"] = _group_and_sort_matches(merged_results)
             data["total_results"] = len(data["results"])
 
+        # ── Games somebody is scoring at the ground right now (ground.py) ──
+        _ground.lay_over(data, _ground.games(db).values(), _match_key, _ground.clock())
+
         # ── Backfill missing team logos from standings data ──
         # Standings scrapes reliably carry real logo URLs; fixtures/results
         # scrapes and PDF-sourced fixtures often don't. This fills the gap
@@ -2264,7 +2270,8 @@ def refresh_fixtures_results(only_leagues=None):
         # (live now / goal / full time; see matchday_push.py for the rules)
         prev_data = cache.get("fixtures_results")
         try:
-            matchday_events = matchday_push.detect_score_events(prev_data, data)
+            entered = {_match_key(m) for lists in (prev_data or {}, data) for m in lists.get("live") or [] if m.get("source") == "ground"}  # _ground_tell has those
+            matchday_events = [e for e in matchday_push.detect_score_events(prev_data, data) if _match_key(e["match"]) not in entered]
         except Exception as e:  # noqa: BLE001 — alerts must never break a refresh
             logger.error(f"Match-day alert detection skipped ({type(e).__name__})")
             matchday_events = []
@@ -2277,6 +2284,7 @@ def refresh_fixtures_results(only_leagues=None):
         data["_cache_scraped_at"] = datetime.now().isoformat()
         data["_cache_success"] = success
         cache["fixtures_results"] = data
+        _ground_show()  # what came in from a ground in the meantime
         if not quick:
             archive_current_matches()
 
@@ -2813,11 +2821,12 @@ def get_live_matches():
     data = annotate_staleness(dict(data))
     # A match an admin/agent has marked postponed/abandoned/cancelled is not
     # "live" any more — it moves to the Fixtures tab with its explanation.
-    live = [m for m in _with_status(data.get("live", []))
-            if (m.get("status_info") or {}).get("status") not in _OFF_LIVE_STATUSES]
+    live = _paged(m for m in _with_status(data.get("live", []))
+                  if (m.get("status_info") or {}).get("status") not in _OFF_LIVE_STATUSES)
     return {
         "live": live,
         "total": len(live),
+        "now": int(time.time()),  # for the clock of a game: a phone's own can be wrong
         "source": "kenyahockeyunion.org",
         "scraped_at": data.get("_cache_scraped_at"),
         "is_stale": data.get("_is_stale", False),
@@ -2827,6 +2836,11 @@ def get_live_matches():
 # ══════════════════════════════════════════════════════
 # MATCH ARCHIVE + MATCH STATUS (postponed / abandoned / ...)
 # ══════════════════════════════════════════════════════
+
+def _paged(matches) -> list:
+    """Matches as they go out to the app: every one has its page there, also those KHU has none for (match_plan.own_page)."""
+    return [m if m.get("match_url") else {**m, "match_url": _mplan.own_page(m)} for m in matches]
+
 
 def _match_key(m: dict) -> str:
     """Stable identity: LEAGUE|home|away|YYYY-MM-DD (same rule as results/PDF)."""
@@ -2863,7 +2877,8 @@ def archive_current_matches():
     Never raises (a failed archive write must not break a refresh)."""
     try:
         fr = cache.get("fixtures_results") or {}
-        items = _each_once(m for games in (fr.get("live"), fr.get("results"), fr.get("fixtures"), db.load_pdf_fixtures()) for m in games or [])
+        # a game being scored at the ground has no final score yet: the archive waits for that
+        items = _each_once(m for games in (fr.get("live"), fr.get("results"), fr.get("fixtures"), db.load_pdf_fixtures()) for m in games or [] if m.get("source") != "ground")
         n = db.archive_matches(items)
         if n:
             logger.info(f"Match archive: {n} new/updated record(s)")
@@ -2993,7 +3008,7 @@ def get_fixtures():
         pdf_matches = db.load_pdf_fixtures()
         if not pdf_matches:
             raise HTTPException(status_code=503, detail="No fixtures data available yet — try again shortly.")
-        upcoming_only = _filter_future_fixtures(_group_and_sort_matches(pdf_matches))
+        upcoming_only = _paged(_filter_future_fixtures(_group_and_sort_matches(pdf_matches)))
         return {
             "fixtures": upcoming_only,
             "total": len(upcoming_only),
@@ -3002,7 +3017,7 @@ def get_fixtures():
             "is_stale": True,
         }
     data = annotate_staleness(dict(data))
-    upcoming_only = _upcoming_with_notices(data) + _filter_future_fixtures(_playoff_fixtures())
+    upcoming_only = _paged(_upcoming_with_notices(data)) + _filter_future_fixtures(_playoff_fixtures())
 
     return {
         "fixtures": upcoming_only,
@@ -3027,7 +3042,7 @@ def get_results() -> dict:
         raise HTTPException(status_code=503, detail="No results data available yet — try again shortly.")
     data = annotate_staleness(dict(data))
 
-    results = _with_status(data.get("results", []))
+    results = _paged(_with_status(data.get("results", [])))
     # "most_recent" ignores league grouping entirely and sorts purely
     # by date across ALL leagues — used for the Home page preview,
     # where "3 most recent results anywhere" is the intent, not
@@ -3569,7 +3584,11 @@ def add_manual_result(
         "scorers": [{"team": s.team, "player_name": s.player_name.strip(), "minute": s.minute} for s in payload.scorers],
         "cards": [{"team": c.team, "player_name": c.player_name.strip(), "card_type": c.card_type, "minute": c.minute} for c in payload.cards],
     }
+    return _put_result(result, league)
 
+
+def _put_result(result: dict, league: dict) -> dict:
+    """Keep a result entered by hand, show it at once and count it in the table. Returns what the admin page says about it."""
     season = _season_of(result)
     if season != _year_of(league["short"]):  # the league has gone on to its next season: this one goes with the old games
         match_key = db.save_manual_result({**result, "season_over": season})
@@ -3583,7 +3602,7 @@ def add_manual_result(
 
     # Apply immediately to the live cache, same as the PDF upload endpoint does.
     current = cache.get("fixtures_results") or {}
-    existing_results = current.get("results", [])
+    existing_results = [m for m in current.get("results", []) if not (m.get("source") == "manual" and _match_key(m) == _match_key(result))]  # one put right takes its place
 
     merged_results = merge_manual_results_into_scraped(existing_results, [{**result, "match_key": match_key}])
     merged_results = _group_and_sort_matches(merged_results)
@@ -3701,20 +3720,24 @@ def delete_manual_result(match_key: str, x_admin_token: str = Header(default="")
     whoever spots it, not just its original author.
     """
     _authorize_writer(x_admin_token, x_agent_token)
+    removed_now = _take_result_out(match_key)
+    if removed_now is None:
+        raise HTTPException(status_code=404, detail=f"No manual result found with match_key '{match_key}'.")
+    return {"message": "Deleted.", "match_key": match_key, "removed_from_app": removed_now}
+
+
+def _take_result_out(match_key: str):
+    """Delete a result entered by hand. How many copies of it left the app's lists, or None when there is no such result."""
     # Look up the record BEFORE deleting — we need its league to recompute
     # the table it was affecting.
     record = next((r for r in db.load_manual_results(over=True) if r.get("match_key") == match_key), None)
-    deleted = db.delete_manual_result(match_key)
-    if not deleted:
-        raise HTTPException(status_code=404, detail=f"No manual result found with match_key '{match_key}'.")
-
+    if not db.delete_manual_result(match_key):
+        return None
     removed_now = _purge_deleted_manual_from_views(record) if record else 0
-
     league = LEAGUES_BY_SHORT.get((record or {}).get("league_short", "").strip().upper())
     if league:
         recompute_league_standings(league["key"])
-
-    return {"message": "Deleted.", "match_key": match_key, "removed_from_app": removed_now}
+    return removed_now
 
 
 @app.get("/api/admin/results/export-seed")
@@ -3731,6 +3754,233 @@ def export_manual_results_seed(x_admin_token: str = Header(default="")):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     results = db.load_manual_results(over=True)
     return {"results": results, "exported_at": datetime.now().isoformat(), "count": len(results)}
+
+
+# ══════════════════════════════════════════════════════
+# LIVE FROM THE GROUND — scores somebody enters at the game (ground.py)
+# ══════════════════════════════════════════════════════
+
+_ground_lock = threading.RLock()  # one change at a time: the record, the lists everybody sees and the result belong together
+_ground_told: dict = {}           # {key: the game as its followers last heard of it}
+GROUND_HOLD = 10                  # seconds a goal waits before the alerts go out, so that a slip of the finger can be taken back
+GROUND_AHEAD = 14                 # days before a game that a link for it can be made
+
+
+def _ground_show():
+    """Bring the lists everybody sees in line with what has been entered at the grounds."""
+    with _ground_lock:
+        data = dict(cache.get("fixtures_results") or {})
+        if data and _ground.lay_over(data, _ground.games(db).values(), _match_key, _ground.clock()):
+            data["fixtures"], data["live"] = _group_and_sort_matches(data["fixtures"]), _group_and_sort_matches(data["live"])
+            data["total_fixtures"], data["total_live"] = len(data["fixtures"]), len(data["live"])
+            cache["fixtures_results"] = data
+
+
+def _ground_kept(rec: dict) -> dict:
+    """The result entered by hand for a game, or None. It can also be the admin's own."""
+    return next((r for r in db.load_manual_results(over=True) if _match_key(r) == rec["key"]), None)
+
+
+def _ground_final(rec: dict, before: dict):
+    """After full time the score is a result like any entered by hand: it counts in the table and stays until KHU has the
+    game. One that the admin has entered is left alone. A game that goes on after all loses its result again."""
+    kept = _ground_kept(rec)
+    ours = bool(kept) and str(kept.get("entered_by") or "").startswith(_ground.FROM_HERE)
+    if rec["phase"] == "FT" and (ours or not kept):
+        when = _parse_match_date(rec["game"]["date"])
+        date = when.strftime("%Y-%m-%d %H:%M" if ":" in rec["game"]["date"] else "%Y-%m-%d")
+        _put_result(_ground.as_result(rec, date), LEAGUES_BY_SHORT[rec["game"]["league_short"]])
+    elif rec["phase"] != "FT" and before["phase"] == "FT" and ours:
+        _take_result_out(kept["match_key"])
+
+
+def _ground_tell():
+    """Alerts for what has stood for GROUND_HOLD seconds: live now, a goal, full time (rules in matchday_push.py)."""
+    now, events = _ground.clock(), []
+    with _ground_lock:
+        for key, rec in _ground.games(db).items():
+            old, state = _ground_told.get(key), (rec["phase"], rec["scored"], len(rec["done"]))
+            if not rec["scored"] or (now - datetime.fromisoformat(rec["scored"])).total_seconds() < GROUND_HOLD or (old or {}).get("at") == state:
+                continue
+            new = {"at": state, "live": [], "results": []}
+            if rec["phase"] == "FT":
+                new["results"] = [{**_ground.as_result(rec, rec["game"]["date"]), "league": rec["game"]["league"]}]
+            elif _ground.is_on(rec, now):
+                new["live"] = [{**_ground.as_live(rec), "news": _ground.last_goal(rec)}]
+            _ground_told[key] = new
+            if old is not None or (now - datetime.fromisoformat(rec["scored"])).total_seconds() < 120:  # after a restart nothing old is news
+                events += matchday_push.detect_score_events(old or {"live": [], "results": []}, new, now.replace(tzinfo=None))
+    if events:
+        try:
+            matchday_push.send_events(events, _followed_as)
+        except Exception as e:  # noqa: BLE001: an alert that fails must not stop the scores
+            logger.error(f"Alerts from the ground failed ({type(e).__name__})")
+
+
+def _ground_job():
+    """Every few seconds: the alerts that are due. Once a minute: games that have gone quiet leave the live list."""
+    try:
+        if any(r["scored"] for r in _ground.games(db).values()):
+            _ground_tell()
+            if time.time() - _ground_checked["at"] > 60:
+                _ground_checked["at"] = time.time()
+                _ground_show()
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Live from the ground: {type(e).__name__}: {str(e)[:200]}")
+
+
+_ground_checked = {"at": 0.0}
+scheduler.add_job(_ground_job, "interval", seconds=5, id="ground", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: _ground.tidy(db, _ground.clock()), "interval", hours=24, id="ground_tidy", replace_existing=True, max_instances=1, coalesce=True,
+                  next_run_time=datetime.now() + timedelta(minutes=21))
+
+
+def _ground_choice(now: datetime) -> dict:
+    """{key: game} that a link can be made for: this season's games from yesterday to GROUND_AHEAD days from now without a
+    final score, with those that have one already."""
+    fr, out = cache.get("fixtures_results") or {}, {}
+    first, last = (now - timedelta(days=1)).strftime("%Y-%m-%d"), (now + timedelta(days=GROUND_AHEAD)).strftime("%Y-%m-%d")
+    for m in _with_status([*(fr.get("live") or []), *(fr.get("fixtures") or [])]):
+        if first <= match_calendar_date_key(m.get("date", "")) <= last and m.get("league_short") in LEAGUES_BY_SHORT:
+            out.setdefault(_match_key({**m, "date": m.get("original_date") or m["date"]}), m)
+    return out
+
+
+def _ground_line(rec: dict, now: datetime) -> dict:
+    """What the admin page shows of a game's record. Never the link itself: only its fingerprint is kept."""
+    home, away = _ground.score(rec)
+    return {"key": rec["key"], **{f: rec["game"][f] for f in ("home_team", "away_team", "league", "league_short", "date", "venue")}, "video": rec["video"],
+            "link": bool(rec["link"]) and rec["until"] >= now.isoformat(), "until": rec["until"], "by": rec["by"], "phase": rec["phase"], "score": [home, away] if rec["phase"] else None,
+            "on": _ground.is_on(rec, now), "changed": rec["changed"]}
+
+
+class GroundGame(BaseModel):
+    key: str = Field(min_length=5, max_length=300)
+
+
+class GroundVideo(GroundGame):
+    url: str = Field(default="", max_length=400)
+
+
+class GroundSteps(BaseModel):
+    steps: List[dict] = Field(min_length=1, max_length=60)
+
+
+@app.get("/api/admin/ground")
+def ground_games(x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
+    """Games of the next days, and what has been entered at those that have a link or a video. Admin or agent."""
+    _authorize_writer(x_admin_token, x_agent_token)
+    now, recs = _ground.clock(), _ground.games(db)
+    week_ago = (now - timedelta(days=7)).isoformat()
+    lines = {k: _ground_line(r, now) for k, r in recs.items() if r["changed"] >= week_ago or r["until"] >= now.isoformat()}
+    for k, m in _ground_choice(now).items():
+        lines.setdefault(k, {"key": k, **{f: m.get(f) or "" for f in ("home_team", "away_team", "league", "league_short", "date", "venue")}, "video": "", "link": False, "until": "",
+                             "by": "", "phase": "", "score": None, "on": False, "changed": ""})
+    return {"games": sorted(lines.values(), key=lambda g: (_parse_match_date(g["date"]), g["home_team"]))}
+
+
+def _ground_rec(key: str, now: datetime) -> dict:
+    """A game's record, or a new one for a game that can be chosen."""
+    rec = _ground.games(db).get(key)
+    if rec:
+        return rec
+    m = _ground_choice(now).get(key)
+    if not m:
+        raise HTTPException(status_code=404, detail="This game is not among the games of the next days.")
+    return _ground.new(key, m, now)
+
+
+@app.post("/api/admin/ground/link")
+def ground_link(payload: GroundGame, x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
+    """A new link for one game, for the person who enters its score at the ground. It is told once; a new one ends the old."""
+    by, now = _authorize_writer(x_admin_token, x_agent_token), _ground.clock()
+    with _ground_lock:
+        rec = _ground_rec(payload.key, now)
+        start = _parse_match_date(rec["game"]["date"]).replace(tzinfo=_ground.EAT)
+        rec, token = _ground.give_link(rec, by, start, now)
+        _ground.save(db, rec)
+    return {"token": token, "game": _ground_line(rec, now)}
+
+
+@app.post("/api/admin/ground/stop")
+def ground_stop(payload: GroundGame, x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
+    """Take a link back. A game that is on stops being live, and what was entered goes; a final result stays."""
+    _authorize_writer(x_admin_token, x_agent_token)
+    now = _ground.clock()
+    with _ground_lock:
+        rec = _ground.games(db).get(payload.key)
+        if not rec:
+            raise HTTPException(status_code=404, detail="There is no link for this game.")
+        rec = _ground.save(db, _ground.take_back(rec, now))
+        _ground_told.pop(rec["key"], None)
+        _ground_show()
+    return {"game": _ground_line(rec, now)}
+
+
+@app.post("/api/admin/ground/video")
+def ground_video(payload: GroundVideo, x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
+    """The live stream of a game (YouTube or Facebook), or none. Fans get a "Watch live" button."""
+    _authorize_writer(x_admin_token, x_agent_token)
+    url, now = _ground.video_of(payload.url), _ground.clock()
+    if url is None:
+        raise HTTPException(status_code=400, detail="Paste the address of the video on YouTube or Facebook.")
+    with _ground_lock:
+        rec = _ground.save(db, {**_ground_rec(payload.key, now), "video": url, "changed": now.isoformat(timespec="seconds")})
+        _ground_show()
+    return {"game": _ground_line(rec, now)}
+
+
+def _ground_page(rec: dict, now: datetime) -> dict:
+    """The game as its page at the ground has it."""
+    seconds = lambda t: int(datetime.fromisoformat(t).timestamp())  # noqa: E731
+    kept = _ground_kept(rec) if rec["phase"] == "FT" else None
+    fr = cache.get("fixtures_results") or {}
+    khu = next((m for m in fr.get("results") or [] if m.get("source") != "manual" and m.get("home_score") is not None and _match_key(m) == rec["key"]), None)
+    return {"game": rec["game"], "phase": rec["phase"], "since": seconds(rec["since"]) if rec["since"] else 0,
+            "starts": {phase: seconds(t) for phase, t in rec["starts"].items()}, "events": rec["events"], "until": rec["until"], "now": int(now.timestamp()), "video": rec["video"],
+            "khu": [khu["home_score"], khu["away_score"]] if khu else None,
+            "admin": [kept["home_score"], kept["away_score"]] if kept and not str(kept.get("entered_by") or "").startswith(_ground.FROM_HERE) else None}
+
+
+def _ground_key(request: Request, token: str) -> dict:
+    rec = _ground.find(db, token, _ground.clock())
+    if not rec:
+        _rate_limit(request, "ground-wrong", 20, 600)
+        raise HTTPException(status_code=401, detail="This link does not work any more. Ask for a new one.")
+    return rec
+
+
+@app.get("/api/ground")
+def ground_state(request: Request, x_score_key: str = Header(default="")):
+    """The game a link is for, with the players of both clubs to choose from. The key travels in a header, never in an address."""
+    _rate_limit(request, "ground", 240, 60)
+    rec = _ground_key(request, x_score_key)
+    names = {}
+    for side in ("home", "away"):
+        now_, before = _squads(rec["game"][f"{side}_team"], rec["game"]["league_short"])
+        names[side] = [[p["player_name"], p["jersey"]] for p in now_] + [[p["player_name"], None] for p in before if not p.get("now_at")][:40]
+    return {**_ground_page(rec, _ground.clock()), "players": names}
+
+
+@app.post("/api/ground")
+def ground_steps(payload: GroundSteps, request: Request, response: Response, x_score_key: str = Header(default="")):
+    """Steps entered at the ground (ground.step), oldest first. Each has a number of its own, so sending one again is safe."""
+    _rate_limit(request, "ground", 240, 60)
+    with _ground_lock:
+        now = _ground.clock()
+        before = rec = _ground_key(request, x_score_key)
+        for s in payload.steps:
+            try:
+                rec = _ground.step(rec, s, now)
+            except ValueError as e:
+                logger.info("Step from a ground refused: %s", e)  # the others still count: they may have waited for a connection
+        if rec is not before:
+            _ground.save(db, rec)
+            if rec["phase"] == "FT" or before["phase"] == "FT":
+                _ground_final(rec, before)
+                response.headers["X-Edge-Refresh"] = "1"  # the Worker's copies of the results and the table are old now
+            _ground_show()
+        return _ground_page(rec, now)
 
 
 # ══════════════════════════════════════════════════════
@@ -7497,7 +7747,7 @@ class UpdateFavoritesPayload(BaseModel):
 def _checked_follows(follows: Optional[FollowsPayload]) -> Optional[dict]:
     if follows is None:
         return None
-    if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and _is_khu_image_url(m) for m in follows.matches)):
+    if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and (_is_khu_image_url(m) or _mplan.OWN_PAGE.fullmatch(m)) for m in follows.matches)):
         raise HTTPException(status_code=400, detail="Unknown player or match.")
     return follows.dict()
 
@@ -7677,22 +7927,23 @@ def get_team_profile(request: Request, url: str = "", name: str = "", league: st
 
 def _saved_match(url: str):
     """A played game's page from what we hold, or None. Games of earlier seasons open this way: they never change."""
-    g = _th.game(db.load_played_archive, url)
+    g = _th.game(db.load_played_archive, url) or (_mplan.on_page(_th.games(db.load_played_archive), url) if _mplan.OWN_PAGE.fullmatch(url) else None)
     if not g:
         return None
-    out = {k: g[k] for k in ("match_url", "league", "league_short", "season", "home_team", "away_team", "home_score", "away_score",
-                             "home_team_url", "away_team_url", "venue", "scorers", "cards", "scorers_from")}
+    out = {"match_url": g["match_url"] or url, **{k: g[k] for k in ("league", "league_short", "season", "home_team", "away_team", "home_score", "away_score",
+                                                                  "home_team_url", "away_team_url", "venue", "scorers", "cards", "scorers_from")}}
     for side in ("home", "away"):
         out[f"{side}_logo_url"] = _badge_of(g[f"{side}_team"], g["league_short"])
         out[f"{side}_team_url"] = out[f"{side}_team_url"] or _pdata.page(g[f"{side}_team"])
     return _with_sheet({**out, "date": f"{g['date']} {g['time']}".strip(), "score_note": g["note"], "matchday": "", "state": "FT", "is_live": False})
 
 
-def _listed_match(url: str):
-    """The game with this page at KHU as our own lists have it, or None."""
+def _listed(page: str, lists=("live", "results", "fixtures")) -> tuple:
+    """(list, game) for a game's page, KHU's or our own, as our lists have it; (None, None) for a game that is in none."""
     fr = cache.get("fixtures_results") or {}
-    return next(({**m, "is_live": key == "live"} for key in ("live", "results", "fixtures") for m in fr.get(key) or []
-                 if m.get("match_url") == url), None)
+    where = [(key, m) for key in lists for m in fr.get(key) or []]
+    found = _mplan.on_page([m for _, m in where], page)
+    return next(((key, m) for key, m in where if m is found), (None, None))
 
 
 def _enrich_match_detail(data: dict, url: str) -> dict:
@@ -7703,22 +7954,14 @@ def _enrich_match_detail(data: dict, url: str) -> dict:
     touches the cached scrape itself.
     """
     out = {**data, "match_url": url}
-    fr = cache.get("fixtures_results") or {}
-    found = None
-    for key in ("results", "fixtures", "live"):
-        for m in fr.get(key, []) or []:
-            if m.get("match_url") == url:
-                found = (key, m)
-                break
-        if found:
-            break
-    if found:
-        key, m = found[0], _with_status([found[1]])[0]
+    key, m = _listed(url, ("results", "fixtures", "live"))
+    if m:
+        m = _with_status([m])[0]
         # The list's date is the right one: it has our corrections and the new day of a game that was moved. Where the
         # list has the same day without a time, the page's time stays.
         if m.get("date") and (":" in m["date"] or match_calendar_date_key(m["date"]) != match_calendar_date_key(out.get("date") or "")):
             out["date"] = m["date"]
-        out.update({k: m[k] for k in ("status_info", "original_date") if m.get(k)})
+        out.update({k: m[k] for k in ("status_info", "original_date", "video") if m.get(k)})
         out["league"] = m.get("league", "")
         out["league_short"] = m.get("league_short", "")
         out["scorers"] = m.get("scorers", []) or []
@@ -7754,7 +7997,8 @@ def calendar_file(request: Request, match: str = Query(max_length=500)):
     """A game to come as a calendar file (iPhone, Mac, Outlook). Android and the web use the Google address in /api/match."""
     _rate_limit(request, "calendar", 60, 60)
     fixtures = (cache.get("fixtures_results") or {}).get("fixtures") or []
-    m = next(iter(_with_status([m for m in fixtures if m.get("match_url") and m["match_url"] == match])), None)
+    m = _mplan.on_page(fixtures, match)
+    m = m and {**_with_status([m])[0], "match_url": match}
     if not m or "calendar" not in _match_plan(m):
         raise HTTPException(status_code=404, detail="No such game to come.")
     name = re.sub(r"[^a-z0-9]+", "-", f"{m['home_team']} v {m['away_team']}".lower()).strip("-")[:80]
@@ -7767,6 +8011,12 @@ VOTES_PER_ADDRESS = 100  # on one game in a day; whole neighbourhoods share one 
 _NO_TEAM = re.compile(r"^(winner|loser|runner[- ]?up)\b|^\d+(st|nd|rd|th)\b|^(tbc|tbd|bye)?$", re.I)  # "Winner QF1": nobody to vote for yet
 
 
+def _votes_under(game: str, m: dict) -> str:
+    """What the votes on a game are kept under: the first of its names that has any."""
+    names = m.get("votes_under") or [game]
+    return next((x for x in names if any(fan_votes.counts(db, x).values())), names[0])
+
+
 def _ballot(game: str, m: dict) -> dict:
     """{votes: {game, open, home, draw, away, knockout?}} for a game's page: how the fans voted, and whether one still can.
     {} when there is nothing to show. A knockout game always has a winner, so a draw cannot be voted for."""
@@ -7775,7 +8025,7 @@ def _ballot(game: str, m: dict) -> dict:
         to_come = m.get("home_score") is None and not m.get("is_live") and status in (None, "rescheduled")
         is_open = (to_come and not any(_NO_TEAM.search((m.get(side) or "").strip()) for side in ("home_team", "away_team"))
                    and fan_votes.is_open(when, ":" in (m.get("date") or ""), datetime.now(_seo.EAT).replace(tzinfo=None)))
-        n = fan_votes.counts(db, m.get("votes_under") or game)
+        n = fan_votes.counts(db, _votes_under(game, m))
     except Exception as e:  # noqa: BLE001: no vote may keep a game's page from opening
         logger.warning("Fan votes not shown: %s", type(e).__name__)
         return {}
@@ -7786,7 +8036,7 @@ def _cup_game(match_id: str):
     """A tournament's game for _ballot, or None. Its votes are kept with the names of the teams: should other teams play after
     all, or the two change sides in the list, the voting starts again."""
     m = next((x for x in db.load_tournament_matches() if x["match_id"] == match_id), None)
-    return m and {**m, "is_live": bool(fih_feed.live_for(match_id)), "knockout": not (m.get("group_name") or "").strip(), "votes_under": f"{match_id} {m['home_team']} v {m['away_team']}"}
+    return m and {**m, "is_live": bool(fih_feed.live_for(match_id)), "knockout": not (m.get("group_name") or "").strip(), "votes_under": [f"{match_id} {m['home_team']} v {m['away_team']}"]}
 
 
 def _cup_ballot(match_id: str) -> dict:
@@ -7794,8 +8044,16 @@ def _cup_ballot(match_id: str) -> dict:
     return _ballot(match_id, m) if m else {}
 
 
+def _league_game(page: str):
+    """A league game for _ballot, or None. Votes from the time when KHU had no page for it yet still count after that."""
+    key, m = _listed(page)
+    if not m:
+        return None
+    return {**_with_status([m])[0], "is_live": key == "live", "votes_under": [x for x in (m.get("match_url"), _mplan.own_page(m)) if x]}
+
+
 class VoteInput(BaseModel):
-    game: str = Field(min_length=3, max_length=500)  # its page at KHU, or the id of a tournament's game
+    game: str = Field(min_length=3, max_length=500)  # its page, or the id of a tournament's game
     answer: str = Field(pattern="^(home|draw|away)$")
     voter: str = Field(pattern="^[0-9a-f]{32}$")  # a number the phone made up, so that it counts once
 
@@ -7804,9 +8062,7 @@ class VoteInput(BaseModel):
 def vote_on_game(payload: VoteInput, request: Request):
     """Who will win? One vote per phone, which can be changed until the game starts. Returns the votes so far."""
     _rate_limit(request, "vote", 30, 60)
-    lists = cache.get("fixtures_results") or {}
-    m = next((_with_status([{**x, "is_live": key == "live"}])[0] for key in ("live", "results", "fixtures") for x in lists.get(key) or []
-              if x.get("match_url") == payload.game), None) or _cup_game(payload.game)
+    m = _league_game(payload.game) or _cup_game(payload.game)
     if not m:
         raise HTTPException(status_code=404, detail="Game not found.")
     votes = _ballot(payload.game, m).get("votes")
@@ -7815,7 +8071,7 @@ def vote_on_game(payload: VoteInput, request: Request):
     if payload.answer == "draw" and votes.get("knockout"):
         raise HTTPException(status_code=422, detail="This game always has a winner.")
     _rate_limit(request, f"vote {payload.game}", VOTES_PER_ADDRESS, 86400)
-    return {**votes, **fan_votes.vote(db, m.get("votes_under") or payload.game, payload.voter, payload.answer, _seo_today())}
+    return {**votes, **fan_votes.vote(db, _votes_under(payload.game, m), payload.voter, payload.answer, _seo_today())}
 
 
 scheduler.add_job(lambda: fan_votes.tidy(db, _seo_today()), "interval", hours=24, id="fan_votes", replace_existing=True, max_instances=1,
@@ -7831,21 +8087,27 @@ def get_match_detail(url: str, request: Request):
     """
     _rate_limit(request, "match", 60, 60)
     page = _match_page(url)
-    return {**page, **_ballot(url, page)}
+    return {**page, **_ballot(url, _league_game(url) or page), **({"now": int(time.time())} if page.get("clock") else {})}
 
 
 def _match_page(url: str) -> dict:
-    if not _is_khu_image_url(url) or len(url) > 500:  # host check (works for any KHU page URL)
+    own = _mplan.OWN_PAGE.fullmatch(url)  # a game KHU has, or had, no page for
+    if not (own or _is_khu_image_url(url)) or len(url) > 500:  # host check (works for any KHU page URL)
         raise HTTPException(status_code=400, detail="Invalid match URL — must be a kenyahockeyunion.org link")
     # Only fetch pages we already know are matches (from the cached fixtures/
     # results). Otherwise anyone could use this endpoint to make our server
     # request any URL on KHU's site, over and over.
-    listed = _listed_match(url)
+    key, listed = _listed(url)
     if not listed:
         saved = _saved_match(url)
         if not saved:
             raise HTTPException(status_code=404, detail="Unknown match.")
         return saved
+    listed = {**listed, "is_live": key == "live"}
+    if own and listed.get("match_url"):
+        url = listed["match_url"]
+    if not listed.get("match_url") or listed.get("source") == "ground":  # nothing to read at KHU, or not yet
+        return _enrich_match_detail(listed, url)
 
     data, at = _match_cache.get(url) or (None, 0)
     age = time.time() - at
