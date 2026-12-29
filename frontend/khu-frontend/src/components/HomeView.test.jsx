@@ -26,7 +26,7 @@ vi.mock("../utils/track", () => ({ trackSponsor: () => {} }));
 
 import HomeView, { parseKhuDate, spanLabel, dayLabel } from "./HomeView";
 import { shortHeadline } from "./RoundupLink";
-import { OpenVersusContext } from "../utils/navContext";
+import { OpenPageContext, OpenVersusContext } from "../utils/navContext";
 
 const leagues = [
   { key: "premier_league_men", name: "Premier League Men", short: "PLM" },
@@ -104,6 +104,25 @@ describe("HomeView", () => {
     render(<HomeView {...base} live={{ live: [m("16-12-2026 15:00", "Blazers", 1, "Lakers", 0, "PLM"), m("16-12-2026 15:00", "Sliders", 0, "Swans", 0, "PLM")] }} />);
     expect(screen.getByText("Live now", { selector: ".hm-hero-k" })).toBeInTheDocument();
     expect(screen.getByText("Sliders")).toBeInTheDocument();
+  });
+  it("a game scored at the ground has its clock, and is your team's while it is on", () => {
+    const on = { ...m("16-12-2026 15:00", "Kenya Police", 1, "Blazers", 0, "PLM"), clock: { phase: "HT", since: 1 }, video: "https://www.youtube.com/watch?v=abcdefghijk" };
+    render(<HomeView {...base} live={{ live: [on] }} favoriteList={[{ team_url: "u", team_name: "Kenya Police" }]} />);
+    expect(screen.getByText("Live, HT", { selector: ".hm-hero-k" })).toBeInTheDocument();
+    expect(document.querySelector(".hm-hero-foot").textContent).toMatch(/Live stream$/);
+    expect(screen.getByText((_, el) => el?.classList?.contains("hm-sub") && el.textContent === "Live now · 1–0v Blazers")).toBeInTheDocument();
+  });
+  it("whoever has a link to enter a score finds the way back to it here, until the game is over", () => {
+    const openPage = vi.fn(), show = () => render(<OpenPageContext.Provider value={openPage}><HomeView {...base} /></OpenPageContext.Provider>);
+    localStorage.setItem("khu_ground", JSON.stringify({ k: { title: "Gorillas v Black Tigers", until: "2099-01-01T00:00:00+03:00", over: false } }));
+    const { unmount } = show();
+    fireEvent.click(screen.getByRole("button", { name: "Enter the score: Gorillas v Black Tigers" }));
+    expect(openPage).toHaveBeenCalledWith({ type: "ground" });
+    unmount();
+    localStorage.setItem("khu_ground", JSON.stringify({ k: { title: "Gorillas v Black Tigers", until: "2099-01-01T00:00:00+03:00", over: true } }));
+    show();
+    expect(screen.queryByRole("button", { name: /Enter the score/ })).toBeNull();
+    localStorage.removeItem("khu_ground");
   });
   it("gives your team its next match, or offers to follow one", () => {
     const { unmount } = render(<HomeView {...base} favoriteList={[{ team_url: "u", team_name: "Kenya Police" }]} />);

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { getTournaments, getTournament } from "../api";
 import Flag from "./Flag";
 import { roundOf } from "./MatchRows";
+import { clockText } from "../utils/clock";
 import { flagFor } from "../utils/flags";
 import { friendlyDate, isoDay, kickoff, parseKhuDate } from "../utils/khuDate";
 import { stageLabel } from "../utils/stages";
@@ -89,7 +90,7 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
     // leagues
     const L = (m) => ({ key: `l:${m.match_url || `${m.home_team}-${m.away_team}-${m.date}`}`, comp: m.league || m.league_short || "League",
       sub: roundOf(m), home: m.home_team, away: m.away_team, date: m.date, open: m.match_url ? () => onOpenMatch(m.match_url) : null });
-    ((live && live.live) || []).forEach((m) => { if (!m.status_info) out.live.push({ ...L(m), hs: m.home_score, as: m.away_score }); });
+    ((live && live.live) || []).forEach((m) => { if (!m.status_info) out.live.push({ ...L(m), hs: m.home_score, as: m.away_score, clock: clockText(m.clock) }); });
     ((results && results.results) || []).forEach((m) => { if (m.home_score != null && !m.status_info) out.results.push({ ...L(m), hs: m.home_score, as: m.away_score }); });
     ((fixtures && fixtures.fixtures) || []).forEach((m) => { if (!m.status_info) out.next.push(L(m)); });
     // newest results first, soonest fixtures first; keep it short
@@ -155,7 +156,7 @@ export default function ScoreTicker({ live, results, fixtures, onOpenMatch, onOp
                 </span>
               ))}
               <span className="tk-foot">
-                <span>{cur === "live" ? "LIVE" : whenLabel(it.date, cur === "next") || "Time not known yet"}</span>
+                <span>{cur === "live" ? ["LIVE", it.clock].filter(Boolean).join(" ") : whenLabel(it.date, cur === "next") || "Time not known yet"}</span>
                 {it.sub && <span className="tk-sub">{it.sub}</span>}
               </span>
             </button>

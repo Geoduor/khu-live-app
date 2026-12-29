@@ -279,15 +279,15 @@ def followed_players() -> set:
 
 
 def send_notification_to_favoriters(team_urls: list, title: str, body: str, url: str = "/",
-                                    tag: str = None, include_unscoped: bool = True, match: str = "", players=(),
+                                    tag: str = None, include_unscoped: bool = True, match=(), players=(),
                                     keep: int = HOUR, urgent: bool = True):
     """
     Push a notification ONLY to devices that have favorited one of the
     given teams. This is the scoped alert path used when a specific
     match goes LIVE — a Strathmore fan is not bothered by a National
     League SZ match involving teams they don't follow.
-    team_urls: KHU team pages, or names of clubs without one. match: the match's KHU page, for the
-    devices that follow just that match. players: ids of one player's pages, for those who follow them.
+    team_urls: KHU team pages, or names of clubs without one. match: what the match is known by
+    (KHU's page, our own page), for the devices that follow just that match. players: ids of one player's pages, for those who follow them.
 
     If a subscription has NO favorites set at all, we treat that as
     "notify me about everything" (matches the old global behavior for
@@ -300,7 +300,7 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
     the device (e.g. the 2-1 goal alert replaces the 1-1 one).
     keep, urgent: see _send_to_subscription_list.
     """
-    teams, match, players = {follow_key(t) for t in team_urls if t}, follow_key(match), set(players)
+    teams, match, players = {follow_key(t) for t in team_urls if t}, {follow_key(x) for x in match if x}, set(players)
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT * FROM push_subscriptions")
@@ -312,7 +312,7 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
         favorites, more = json.loads(row["favorite_teams_json"]), _follows(row)
         nothing = not (favorites or more.get("only") or more.get("players") or more.get("matches"))
         if ((nothing and include_unscoped) or any(follow_key(fav) in teams for fav in favorites)
-                or (match and any(follow_key(m) == match for m in more.get("matches") or [])) or players & set(more.get("players") or [])):
+                or any(follow_key(m) in match for m in more.get("matches") or []) or players & set(more.get("players") or [])):
             targeted.append(json.loads(row["subscription_json"]))
 
     return _send_to_subscription_list(targeted, title, body, url, tag=tag, keep=keep, urgent=urgent)

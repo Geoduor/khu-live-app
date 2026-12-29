@@ -207,7 +207,7 @@ const STALE_OK_S = 1800;      // serve-and-refresh window beyond "fresh" (never 
 const ERROR_OK_S = 3600;      // serve an old copy if the API is failing
 const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 const EPOCH_KEY = "https://edge.internal/epoch";
-const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
+const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "x-score-key", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
 
 function freshSeconds(request, url) {
   if (request.method !== "GET") return 0;
@@ -386,11 +386,12 @@ export default {
     if (body === null) return reply(request, env, 413, "That upload is too large.");
     const upstream = await fetch(toBackend(request, env, url, ip, body));
     if (store && request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS"
-        && upstream.status < 400 && (url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/api/agent/"))) {
-      await noteWrite(store); // so an admin's own change is not hidden behind a copy made a moment ago
+        && upstream.status < 400 && (url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/api/agent/") || upstream.headers.has("x-edge-refresh"))) {
+      await noteWrite(store); // so an admin's own change is not hidden behind a copy made a moment ago; or a game's full time
     }
     const out = new Response(upstream.body, upstream);
     scrub(out.headers);
+    out.headers.delete("x-edge-refresh");
     out.headers.set("X-Content-Type-Options", "nosniff");
     return out;
   },

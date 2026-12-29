@@ -2,9 +2,11 @@ import React, { useState, useEffect } from "react";
 import { getMatchDetail, peekMatchDetail } from "../api";
 import FanVote from "./FanVote";
 import HeadToHead from "./HeadToHead";
+import { VideoModal } from "./HighlightsCarousel";
 import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
 import { roundOf, statusLine } from "./MatchRows";
+import { clockText } from "../utils/clock";
 import { daysBetween, inDays, todayKey } from "../utils/days";
 import { isoDay, friendlyDate, kickoff, parseKhuDate } from "../utils/khuDate";
 import LoadingState from "./LoadingState";
@@ -33,6 +35,12 @@ function stateWords(m) {
   return when[0].toUpperCase() + when.slice(1);
 }
 
+/** From ten minutes before the start until three hours after it: the time in which a score can come at any moment. */
+function about(m) {
+  const start = m?.home_score == null && kickoff(m?.date) ? parseKhuDate(m.date) : null, gone = start ? (Date.now() - start) / 60000 : -99;
+  return gone > -10 && gone < 180;
+}
+
 /** Which answer to "Who will win?" was right: "home", "draw" or "away"; "" before full time. */
 const winner = (h, a) => (h == null || a == null ? "" : h > a ? "home" : h < a ? "away" : "draw");
 
@@ -48,6 +56,24 @@ const PinIcon = () => (
     <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" />
   </svg>
 );
+
+/** There is a stream, and the game is on or about to start: then that is what the page is for. */
+const watchNow = (m) => Boolean(m.video && (m.is_live || about(m)));
+
+/** The game's own video. YouTube plays here, but only after a tap; Facebook opens there. */
+function Watch({ m }) {
+  const [open, setOpen] = useState(false);
+  if (!/^https:\/\//.test(m.video || "")) return null;
+  const id = /[?&]v=([\w-]{11})$/.exec(m.video)?.[1], now = watchNow(m);
+  const label = now ? "Watch live" : m.home_score != null ? "Watch the game" : "Live stream", look = now ? "btn-main" : "btn-quiet";
+  if (!id) return <a className={`${look} md-watch`} href={m.video} target="_blank" rel="noopener noreferrer">{label} on Facebook</a>;
+  return (
+    <>
+      <button type="button" className={`${look} md-watch`} onClick={() => setOpen(true)}>{label}</button>
+      {open && <VideoModal video={{ youtube_id: id, title: `${m.home_team} v ${m.away_team}`, what: label === "Watch the game" ? "The game" : "Live stream" }} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 /** One side of the score card: crest on a white tile and the name; a button when the team has a page. */
 function HeroTeam({ name, logo, url, onOpen }) {
@@ -67,7 +93,7 @@ function HeroTeam({ name, logo, url, onOpen }) {
 /** Goals and cards merged into one list ordered by minute (no-minute last). */
 function buildEvents(scorers, cards) {
   const ev = [
-    ...(scorers || []).map((s) => ({ kind: "goal", team: s.team, player: s.player_name, id: s.player_id, minute: s.minute })),
+    ...(scorers || []).map((s) => ({ kind: "goal", team: s.team, player: s.player_name, id: s.player_id, minute: s.minute, how: s.how })),
     ...(cards || []).map((c) => ({ kind: c.card_type || "yellow", team: c.team, player: c.player_name, id: c.player_id, minute: c.minute })),
   ];
   return ev
@@ -77,12 +103,13 @@ function buildEvents(scorers, cards) {
 
 /** A goal or card on its team's side; the name opens the player's page when there is one. */
 function EventRow({ e, onOpenPlayer }) {
+  const what = e.kind === "goal" ? "Goal" : CARD_NAME[e.kind] || "Card";
   const label = (
     <span className="md-ev-text">
       <span className="md-ev-icon" aria-hidden="true"><i className={e.kind === "goal" ? "md-ball" : `md-cardmark md-cardmark-${CARD_NAME[e.kind] ? e.kind : "yellow"}`} /></span>
-      <span className="sr-only">{e.kind === "goal" ? "Goal" : CARD_NAME[e.kind] || "Card"}: </span>
+      {e.player ? <span className="sr-only">{what}: </span> : what}
       {e.id && onOpenPlayer ? <button type="button" className="md-ev-name" onClick={() => onOpenPlayer(e.id)}>{e.player}</button> : e.player}
-      {e.minute != null && <span className="md-ev-min"> {e.minute}'</span>}
+      {(e.minute != null || /^P[CS]$/.test(e.how || "")) && <span className="md-ev-min"> {[e.minute != null && `${e.minute}'`, /^P[CS]$/.test(e.how || "") && `(${e.how})`].filter(Boolean).join(" ")}</span>}
     </span>
   );
   return (
@@ -110,6 +137,18 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
     return () => { alive = false; };
   }, [matchUrl]);
 
+  // While the game is on, or about to start, the page keeps itself up to date.
+  const on = Boolean(data?.is_live), soon = !on && about(data);
+  useEffect(() => {
+    if (!on && !soon) return undefined;
+    let alive = true;
+    const look = () => { if (document.visibilityState === "visible") getMatchDetail(matchUrl).then((d) => { if (alive) setData(d); }).catch(() => {}); };
+    const iv = setInterval(look, on ? 15000 : 45000);
+    document.addEventListener("visibilitychange", look);
+    return () => { alive = false; clearInterval(iv); document.removeEventListener("visibilitychange", look); };
+  }, [matchUrl, on, soon]);
+  const named = (data?.scorers || []).filter((s) => s.player_name).length;
+
   return (
     <div className="section">
       <button className="back-btn" onClick={onBack}>← Back</button>
@@ -125,7 +164,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             <div className="mh-kicker">
               <span className="mh-league">{data.league || data.league_short || "Match"}</span>
               <span className={`mh-state ${data.is_live ? "mh-state-live" : ""}`}>
-                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />Live</> : stateWords(data)}
+                {data.is_live ? <><span className="mh-dot" aria-hidden="true" />{clockText(data.clock) || "Live"}</> : stateWords(data)}
               </span>
             </div>
             {roundOf(data) && <div className="mh-matchday">{roundOf(data)}</div>}
@@ -152,14 +191,16 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             )}
           </div>
 
-          {(data.is_live || stateOf(data) === "Upcoming") && <MatchActions match={{ ...data, match_url: matchUrl }} />}
+          {data.source === "ground" && <p className="md-ground">Entered live at the ground. Official once KHU publishes it.</p>}
+          <Watch m={data} />
+          {(data.is_live || stateOf(data) === "Upcoming") && <MatchActions match={{ ...data, match_url: matchUrl }} main={!watchNow(data)} />}
           {data.votes && <FanVote votes={data.votes} home={data.home_team} away={data.away_team} won={data.is_live ? "" : winner(data.home_score, data.away_score)} />}
 
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">
               <div className="md-events-title">Match events</div>
               {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} onOpenPlayer={onOpenPlayer} />)}
-              {data.scorers?.length < data.home_score + data.away_score && <p className="md-events-note">{data.scorers.length || "None"} of the {data.home_score + data.away_score} goals {data.scorers.length === 1 ? "is" : "are"} named{data.scorers_from === "khu" ? " on KHU's match sheet" : ""}.</p>}
+              {!data.is_live && named < data.home_score + data.away_score && <p className="md-events-note">{named || "None"} of the {data.home_score + data.away_score} goals {named === 1 ? "is" : "are"} named{data.scorers_from === "khu" ? " on KHU's match sheet" : ""}.</p>}
             </div>
           )}
 

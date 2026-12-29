@@ -3,6 +3,7 @@ import { OpenPageContext, OpenVersusContext } from "../utils/navContext";
 import { teamKey } from "../hooks/useFavorites";
 import { pillLabel } from "./LeaguePills";
 import TeamLogo from "./TeamLogo";
+import { clockParts } from "../utils/clock";
 import { parseKhuDate, dayHeading, kickoff } from "../utils/khuDate";
 
 /**
@@ -53,7 +54,7 @@ export function statusLine(match) {
 export function formatScorers(scorers) {
   if (!scorers || scorers.length === 0) return "";
   const byPlayer = new Map();
-  scorers.forEach((s) => {
+  scorers.filter((s) => s.player_name).forEach((s) => { // at the ground a goal can come before the name
     const key = `${s.team}|${s.player_name}`;
     if (!byPlayer.has(key)) byPlayer.set(key, { name: s.player_name, minutes: [] });
     if (s.minute != null) byPlayer.get(key).minutes.push(s.minute);
@@ -135,14 +136,15 @@ function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
 
   let label;
   let kind;
+  const [part, minute] = state === "LIVE" ? clockParts(m.clock) : [];
   if (off) { label = STATUS_SHORT[info.status] || info.status.toUpperCase().slice(0, 5); kind = "off"; }
-  else if (state === "LIVE") { label = <><span className="mr-dot" aria-hidden="true" />LIVE</>; kind = "live"; }
+  else if (state === "LIVE") { label = <><span className="mr-part"><span className="mr-dot" aria-hidden="true" />{part || "LIVE"}</span>{minute}</>; kind = "live"; }
   else if (state === "FT") { label = info && info.status === "awarded" ? "AWD" : "FT"; kind = "ft"; }
   else { label = kickoff(m.date) || "TBC"; kind = "time"; }
 
   const spoken = [
     score ? `${m.home_team} ${score[0]}, ${m.away_team} ${score[1]}` : `${m.home_team || "TBD"} against ${m.away_team || "TBD"}`,
-    off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? "live now" : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
+    off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? ["live now", part, minute].filter(Boolean).join(" ") : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
   ].join(", ");
   const goals = (side) => { const names = formatScorers((m.scorers || []).filter((s) => s.team === side)); return names && <div className="mr-goals">{names}</div>; };
   const round = [roundOf(m), m.score_note].filter(Boolean).join(" · "); // "Semi-final · Multimedia University won 3-2 on shoot-outs"
@@ -180,7 +182,7 @@ function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
             {statusLine(m)}{info.reason ? ` Reason: ${info.reason}` : ""}{info.note ? ` ${info.note}` : ""}
           </div>
         )}
-        {state === "NS" && !off && m.venue && <div className="mr-sub">{m.venue}</div>}
+        {state !== "FT" && !off && (m.venue || m.video) && <div className="mr-sub">{[state === "NS" && m.venue, m.video && "Live stream"].filter(Boolean).join(" · ")}</div>}
         {round && <div className="mr-sub">{round}</div>}
       </div>
     </div>

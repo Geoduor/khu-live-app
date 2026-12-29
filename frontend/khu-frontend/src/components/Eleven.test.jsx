@@ -29,7 +29,7 @@ describe("pick your eleven", () => {
   it("offers the club's players, this season's first, and fills the place that was tapped", async () => {
     page();
     fireEvent.click(await screen.findByRole("button", { name: "Goalkeeper. Choose a player" }));
-    const sheet = screen.getByRole("dialog", { name: "Choose: Goalkeeper" });
+    const sheet = screen.getByRole("dialog", { name: "Goalkeeper" });
     expect(within(sheet).getAllByRole("heading").map((h) => h.textContent)).toEqual(["Goalkeeper", "This season", "Earlier seasons"]);
     fireEvent.click(within(sheet).getByRole("button", { name: /Now C/ }));
     expect(screen.queryByRole("dialog")).toBeNull();

@@ -9,6 +9,8 @@ import HomeSeason from "./HomeSeason";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
+import { clockText } from "../utils/clock";
+import { myGames } from "../utils/ground";
 import { parseKhuDate } from "../utils/khuDate";
 import { OpenPageContext, FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
@@ -111,7 +113,7 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null && !(info && info.status !== "awarded");
   const hw = scored && m.home_score > m.away_score;
   const aw = scored && m.away_score > m.home_score;
-  const when = mode === "live" ? "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
+  const when = mode === "live" ? clockText(m.clock) || "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
     : info && info.status !== "awarded" ? info.status.toUpperCase()
       : mode === "fixtures" ? [dayLabel(d), d && hasTime(d) && hhmm(d)].filter(Boolean).join(", ")
         : `${d ? DAYS[d.getDay()] : ""} · FT`;
@@ -156,7 +158,8 @@ function Featured({ m, mode, onOpenMatch }) {
   const openPage = useContext(OpenPageContext), bracket = m.playoff && openPage && { type: "bracket" };
   const d = parseKhuDate(m.date);
   const scored = mode !== "fixtures" && m.home_score != null && m.away_score != null;
-  const label = mode === "live" ? "Live now" : mode === "results" ? "Result of the weekend" : "Next up";
+  const clock = mode === "live" && clockText(m.clock);
+  const label = mode === "live" ? (clock ? `Live, ${clock}` : "Live now") : mode === "results" ? "Result of the weekend" : "Next up";
   const when = mode === "live" ? "" : [dayLabel(d), mode === "fixtures" && d && hasTime(d) ? hhmm(d) : ""].filter(Boolean).join(" · ");
   return (
     <AppLink className={`hm-hero ${mode === "live" ? "hm-hero-live" : ""}`}
@@ -178,7 +181,7 @@ function Featured({ m, mode, onOpenMatch }) {
           <span>{m.away_team}</span>
         </span>
       </span>
-      <span className="hm-hero-foot">{[m.league, m.venue].filter(Boolean).join(" · ")}</span>
+      <span className="hm-hero-foot">{[m.league, m.venue, mode === "live" && m.video && "Live stream"].filter(Boolean).join(" · ")}</span>
     </AppLink>
   );
 }
@@ -250,9 +253,10 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
   const myTeam = useMemo(() => {
     const f = favs[0];
     if (!f) return null;
-    const next = fixtureList.find((m) => involves(m, f));
-    const last = next ? null : resultList.find((m) => involves(m, f));
-    const m = next || last;
+    const on = liveList.find((m) => involves(m, f));
+    const next = on ? null : fixtureList.find((m) => involves(m, f));
+    const last = on || next ? null : resultList.find((m) => involves(m, f));
+    const m = on || next || last;
     if (!m) return { ...f, logo: "", line1: "No matches listed yet", line2: "" };
     const home = involves({ ...m, away_team_url: "", away_team: "" }, f);
     const opp = home ? m.away_team : m.home_team;
@@ -260,9 +264,9 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
     if (next) return { ...f, logo: home ? m.home_logo_url : m.away_logo_url, line1: `Next · ${dayLabel(d)}`, line2: `v ${opp}` };
     const mine = home ? m.home_score : m.away_score;
     const theirs = home ? m.away_score : m.home_score;
-    const res = mine > theirs ? "Won" : mine < theirs ? "Lost" : "Drew";
+    const res = on ? "Live now ·" : mine > theirs ? "Won" : mine < theirs ? "Lost" : "Drew";
     return { ...f, logo: home ? m.home_logo_url : m.away_logo_url, line1: `${res} ${mine}–${theirs}`, line2: `v ${opp}` };
-  }, [favs, fixtureList, resultList]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [favs, liveList, fixtureList, resultList]); // eslint-disable-line react-hooks/exhaustive-deps
   const followed = useContext(FollowContext)?.matches || {};
   const isMine = (m) => Boolean(followed[m.match_url]) || favs.some((f) => involves(m, f));
 
@@ -270,17 +274,23 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
   const shownLeagues = allLeagues ? leagues : leagues.slice(0, LEAGUE_SHORTLIST);
   const nationals = leagues.filter((l) => l.short.startsWith("NLM"));
 
+  const openPage = useContext(OpenPageContext);
+  const toScore = myGames().filter((g) => !g.over); // games whose score is entered on this phone
   const liveRest = liveList.slice(1).map((m) => ({ m, d: parseKhuDate(m.date) }));
 
   return (
     <div className="hm">
       <h1 className="sr-only">Kenya hockey scores, fixtures and league tables</h1>
+      {toScore.length > 0 && openPage && (
+        <button type="button" className="btn-main hm-score" onClick={() => openPage({ type: "ground" })}>{toScore.length === 1 && toScore[0].title ? `Enter the score: ${toScore[0].title}` : "Enter the scores"}</button>
+      )}
       {/* Top of the screen: highlight videos when there are any (a live match leads the
           carousel); otherwise the featured match card as before. */}
       {videos.length > 0 ? (
         <HighlightsCarousel videos={videos}
           lead={featured?.mode === "live" ? <Featured m={featured.m} mode="live" onOpenMatch={onOpenMatch} /> : null} />
       ) : featured && <Featured m={featured.m} mode={featured.mode} onOpenMatch={onOpenMatch} />}
+      <Rail title="Also live" items={liveRest} mode="live" isMine={isMine} onOpenMatch={onOpenMatch} />
 
       <div className="hm-tiles">
         <AppLink className="hm-tile" href="/results/" onOpen={onGoToResults}>
@@ -339,7 +349,6 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
         )}
       </div>
 
-      <Rail title="Live now" items={liveRest} mode="live" isMine={isMine} onOpenMatch={onOpenMatch} />
       <HomeKenya onOpen={onOpenKenya} />
       <HomeSeason tables={tables} mine={(r) => favs.some((f) => involves({ home_team: r.team, home_team_url: r.team_url }, f))} />
       <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" moreHref="/results/" onMore={onGoToResults}

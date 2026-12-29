@@ -4,7 +4,7 @@ matchday_push.py: match-day alerts for the teams, matches and players a fan foll
 Five alerts, each sent at most once per match (recorded in `push_events`):
   kickoff  "Starting soon"  about 30 minutes before a fixture's kick-off time
   live     "Live now"       the first time a match shows as live
-  goal     "Goal"           a live match's score goes UP (one alert per new score)
+  goal     "Goal"           a live match's score goes UP (one alert per new score); who and when, if somebody at the ground says so
   ft       "Full time"      a match from today appears in the results
   scorer   "… scored"       KHU's match sheet, an admin or an agent names a followed player as scorer
 
@@ -35,6 +35,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
 
+import match_plan
 import push
 from scraper import _parse_match_date, match_calendar_date_key
 
@@ -58,17 +59,19 @@ def kenya_now() -> datetime:
 
 
 # ── Match identity ────────────────────────────────────────────────────────
-def match_id(m: dict) -> str:
-    """Stable identity for one match across snapshots and sources."""
-    url = (m.get("match_url") or "").strip()
-    if url:
-        return url
-    return "|".join([
+def match_ids(m: dict) -> list:
+    """What a match is known by: its page at KHU, and our own page of it, which it had before KHU made one."""
+    return [x for x in ((m.get("match_url") or "").strip(), match_plan.own_page(m)) if x] or ["|".join([
         (m.get("league_short") or "").strip().lower(),
         (m.get("home_team") or "").strip().lower(),
         (m.get("away_team") or "").strip().lower(),
         match_calendar_date_key(m.get("date", "")),
-    ])
+    ])]
+
+
+def match_id(m: dict) -> str:
+    """Stable identity for one match across snapshots and sources."""
+    return match_ids(m)[0]
 
 
 def _index(data: dict, bucket: str) -> dict:
@@ -166,7 +169,7 @@ def render(event: dict) -> dict:
     elif kind == "live":
         title, body = f"Live now: {_versus(m, None)}", f"{league} · kicking off now"
     elif kind == "goal":
-        title, body = f"Goal: {_versus(m, s)}", f"{league} · live"
+        title, body = f"Goal: {_versus(m, s)}", f"{league} · {m.get('news') or 'live'}"
     elif kind == "scorer":
         p = event["player"]
         many = "" if p["goals"] == 1 else f" {p['goals']} goals"
@@ -178,7 +181,7 @@ def render(event: dict) -> dict:
 
 
 def match_link(m: dict) -> str:
-    """Open the match page when the match has a KHU page, else the Results tab. A game of Kenya brings its own link."""
+    """Open the match's page. A game of Kenya brings its own link."""
     if m.get("app_link"):
         return m["app_link"]
     url = (m.get("match_url") or "").strip()
@@ -186,17 +189,21 @@ def match_link(m: dict) -> str:
         host = urlparse(url).hostname or ""
     except ValueError:
         host = ""
-    if host.lower() in ("kenyahockeyunion.org", "www.kenyahockeyunion.org"):
-        return "/#/results?o=match&u=" + quote(url, safe="")
-    return "/#/results"
+    page = url if host.lower() in ("kenyahockeyunion.org", "www.kenyahockeyunion.org") else match_plan.own_page(m)
+    return "/#/results" + (f"?o=match&u={quote(page, safe='')}" if page else "")
 
 
-def event_key(event: dict) -> str:
+def event_keys(event: dict) -> list:
+    """An alert that went out under any of these has been sent: full time of a game that KHU only makes a page for later."""
     s = event["score"]
     tail = f"|{s[0]}-{s[1]}" if (event["kind"] == "goal" and s) else ""
     if event["kind"] == "scorer":
         tail = f"|{min(event['player']['ids'])}|{event['player']['goals']}"
-    return f"{event['kind']}|{match_id(event['match'])}{tail}"
+    return [f"{event['kind']}|{mid}{tail}" for mid in match_ids(event["match"])]
+
+
+def event_key(event: dict) -> str:
+    return event_keys(event)[0]
 
 
 # ── Sending ───────────────────────────────────────────────────────────────
@@ -218,7 +225,7 @@ def send_events(events: list, teams_of=None) -> dict:
         if not team_urls and not scorer:
             out["skipped_no_team"] += 1  # e.g. a PDF/manual fixture without team pages: cannot target fans
             continue
-        if not push.claim_event(event_key(ev)):
+        if not all([push.claim_event(key) for key in event_keys(ev)]):  # every one is taken, so that none goes out later
             out["skipped_seen"] += 1
             continue
         msg = render(ev)
@@ -226,7 +233,7 @@ def send_events(events: list, teams_of=None) -> dict:
             push.send_notification_to_favoriters(
                 team_urls=team_urls, title=msg["title"], body=msg["body"], url=msg["url"],
                 tag=msg["tag"], include_unscoped=(ev["kind"] == "live"),
-                match="" if scorer else m.get("match_url") or "", players=ev["player"]["ids"] if scorer else (),
+                match=() if scorer else match_ids(m), players=ev["player"]["ids"] if scorer else (),
                 keep=KEEP_MINUTES[ev["kind"]] * 60, urgent=not scorer,
             )
             out["sent"] += 1
