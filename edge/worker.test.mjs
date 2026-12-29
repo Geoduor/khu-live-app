@@ -61,6 +61,43 @@ check("blocked replies still carry CORS so the app can show the message", r.stat
 r = await call(env, "/api/standings/all", { headers: { Origin: "https://evil.test" } });
 check("other websites get no CORS permission", r.headers.get("access-control-allow-origin") === null);
 
+console.log("Written another way, a login is still a login");
+{
+  // To the API %6e is the letter n and %2F a slash. Each of these reached the login or the checkout, and none was counted.
+  const disguised = ["/api/admin/logi%6e", "/api/%61gent/login", "/api/admin%2Flogin", "/api//admin/login", "/api/admin/%6C%6F%67%69%6E", "/api/agent/log%69n"];
+  for (const p of disguised) {
+    const env = mkEnv(), codes = [];
+    for (let i = 0; i < 4; i += 1) codes.push((await call(env, p, { method: "POST", body: "{}" })).status);
+    check(p + " is counted as a login", codes.join() === "200,200,200,429", codes.join(","));
+  }
+  const env = mkEnv(), mixed = [];
+  for (const p of ["/api/admin/login", ...disguised.slice(0, 3)]) mixed.push((await call(env, p, { method: "POST", body: "{}" })).status);
+  check("changing the spelling does not start a new count", mixed.join() === "200,200,200,429", mixed.join(","));
+  const orders = [], shop = mkEnv();
+  for (const p of ["/api/shop/order%73", "/api/shop%2Forders", "/api/shop/orders"]) orders.push((await call(shop, p, { method: "POST", body: "{}" })).status);
+  check("the same for shop orders", orders.join() === "200,200,429", orders.join(","));
+  const human = mkEnv({ TURNSTILE_SECRET: "ts", RL_LOGIN: counter(99), RL_ORDER: counter(99) }), asked = [];
+  for (const p of [...disguised, "/api/shop/order%73"]) asked.push((await call(human, p, { method: "POST", body: "{}" })).status);
+  check("no spelling skips the human check", asked.every((c) => c === 403), asked.join(","));
+  check("an address that cannot be read is refused", (await call(mkEnv(), "/api/admin/login%ff", { method: "POST", body: "{}" })).status === 404);
+  const key = "/api/admin/fixtures/PLM%7Cbutali%2Fsikh%20union%7Cwazalendo%7C2026-01-10";
+  r = await call(mkEnv(), key, { method: "DELETE", headers: { "x-admin-token": "t" } });
+  check("a slash in a team's name still reaches the API as it was written", r.status === 200 && log.at(-1).path === key);
+}
+
+console.log("Big uploads");
+{
+  const send = (path, kb, headers = {}) => call(mkEnv(), path, { method: "POST", body: "x".repeat(kb * 1024), headers });
+  check("a stranger cannot send more than 128 KB", (await send("/api/push/subscribe", 127)).status === 200 && (await send("/api/push/subscribe", 129)).status === 413);
+  check("...nor 1 MB to a staff address without an admin login", (await send("/api/admin/results/add", 1000)).status === 200 && (await send("/api/admin/restore", 1025)).status === 413);
+  check("an admin can still send a backup", (await send("/api/admin/restore", 20 * 1024, { "x-admin-token": "t" })).status === 200);
+  check("...of 25 MB at most", (await send("/api/admin/restore", 25 * 1024 + 1, { "x-admin-token": "t" })).status === 413);
+  let read = 0;
+  const endless = new ReadableStream({ pull(c) { read += 1; c.enqueue(new Uint8Array(64 * 1024)); } });
+  r = await worker.fetch(new Request("https://edge.test/api/push/subscribe", { method: "POST", body: endless, duplex: "half", headers: { "CF-Connecting-IP": "1.2.3.4" } }), mkEnv());
+  check("an upload that never says its size is cut off, not read to the end", r.status === 413 && read < 10, `${read} pieces of 64 KB read`);
+}
+
 console.log("Human check (Turnstile)");
 env = mkEnv({ TURNSTILE_SECRET: "ts-secret" });
 check("login without a token is refused", (await call(env, "/api/admin/login", { method: "POST", body: "{}" })).status === 403);
@@ -158,6 +195,29 @@ check("odd search-engine addresses are not cached", state(await get("/api/seo/le
   const codes2 = [];
   for (let i = 0; i < 3; i += 1) codes2.push((await call(tight, "/api/health", { ip: "76.76.21.21" })).status);
   check("...but the rest of the API still is", codes2.includes(429), codes2.join(","));
+}
+
+{
+  // One address can ask for as many search-engine pages as it likes only as long as they come from the copies kept here.
+  const env = mkEnv({ RL_SEO: counter(2) }), page = "/api/seo/leagues/premier-league-women";
+  const ask = (path, headers = {}) => worker.fetch(new Request("https://edge.test" + path, { headers: { "CF-Connecting-IP": "9.9.9.9", ...headers } }), env, ctx);
+  const codes = [(await ask(page)).status];
+  for (let i = 0; i < 20; i += 1) codes.push((await ask(`${page}?x=${i}`)).status);
+  for (const h of ["cookie", "authorization", "x-admin-token", "x-push-key"]) codes.push((await ask(page, { [h]: "made-up" })).status);
+  codes.push((await ask(`${page}?${"y".repeat(300)}`)).status);
+  check("no made-up option, cookie or login makes the API draw a search-engine page again", hits[page] === 1 && codes.every((c) => c === 200), `${hits[page]} for ${codes.length} requests`);
+  const made = [];
+  for (let i = 0; i < 4; i += 1) made.push((await ask("/api/seo/teams/nobody" + i)).status);
+  check("pages the API does have to draw are counted", made.join() === "200,429,429,429", made.join(","));
+  const seen = [], real = globalThis.fetch;
+  globalThis.fetch = async (input, init) => { const q = new Request(input, init); seen.push([new URL(q.url).search, q.headers.get("cookie"), q.headers.get("x-edge-client-ip")]); return real(q); };
+  await ask("/api/seo/news?x=1", { cookie: "_ga=1", "CF-Connecting-IP": "9.9.9.8" }); globalThis.fetch = real;
+  check("...and the API sees neither the option nor the cookie", seen.length === 1 && seen[0].join() === ",,9.9.9.8", JSON.stringify(seen));
+}
+{
+  const env = mkEnv({ RL_API: counter(2) }), codes = [];
+  for (let i = 0; i < 4; i += 1) codes.push((await call(env, "/api/votes", { method: "OPTIONS" })).status);
+  check("a browser's question before a request is counted too, apart from the requests", codes.join() === "200,200,429,429" && (await call(env, "/api/health")).status === 200, codes.join(","));
 }
 
 for (const [path, headers, why] of [

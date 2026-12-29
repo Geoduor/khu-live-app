@@ -139,10 +139,10 @@ main._rate_hits.clear()
 big = {"league_short": "PLM", "home_team": "A" * 500, "away_team": "B", "home_score": 1, "away_score": 0, "date": "2026-10-17 10:00"}
 check("oversized team name rejected (422)", c.post("/api/admin/results/add", headers=H, json=big).status_code == 422)
 check("absurd score rejected (422)", c.post("/api/admin/results/add", headers=H, json=dict(big, home_team="A", home_score=99999)).status_code == 422)
-check("50 push favourites > cap rejected", c.post("/api/push/subscribe", json={"endpoint": "https://fcm.googleapis.com/x", "keys": {"p256dh": "BHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg", "auth": "YWFhYWFhYWFhYWFhYWFhYQ"}, "favoriteTeams": ["t"] * 61}).status_code == 422)
+check("50 push favourites > cap rejected", c.post("/api/push/subscribe", json={"endpoint": "https://fcm.googleapis.com/x", "keys": {"p256dh": "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", "auth": "YWFhYWFhYWFhYWFhYWFhYQ"}, "favoriteTeams": ["t"] * 61}).status_code == 422)
 main._rate_hits.clear()
 old = push.MAX_SUBSCRIPTIONS; push.MAX_SUBSCRIPTIONS = 1
-sub = lambda n: {"endpoint": f"https://fcm.googleapis.com/fcm/send/{n}", "keys": {"p256dh": "BHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg", "auth": "YWFhYWFhYWFhYWFhYWFhYQ"}}
+sub = lambda n: {"endpoint": f"https://fcm.googleapis.com/fcm/send/{n}", "keys": {"p256dh": "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", "auth": "YWFhYWFhYWFhYWFhYWFhYQ"}}
 c.post("/api/push/subscribe", json=sub("one"))
 check("subscription table is capped", c.post("/api/push/subscribe", json=sub("two")).status_code == 503)
 check("existing subscriber can still update", c.post("/api/push/subscribe", json=sub("one")).status_code == 200)

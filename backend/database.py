@@ -157,10 +157,9 @@ def init_db():
 
     # ── Agent login sessions ──
     # A logged-in agent gets an opaque session token (not a JWT — no
-    # extra dependency needed) valid for 30 days, checked against this
-    # table on every write. Deactivating an agent (see agents.active)
-    # doesn't need to touch existing sessions — the auth check joins
-    # against agents.active every time, so deactivation takes effect
+    # extra dependency needed) valid AGENT_SESSION_DAYS, checked against
+    # this table on every write. The auth check also joins against
+    # agents.active every time, so deactivating an agent takes effect
     # immediately even for someone already logged in.
     cur.execute("""
         CREATE TABLE IF NOT EXISTS agent_sessions (
@@ -880,12 +879,16 @@ def set_agent_active(username: str, active: bool) -> bool:
     """Deactivate (or reactivate) an agent — takes effect immediately
     for future requests, even ones using an already-issued session
     token, since session validation always re-checks agents.active.
+    Deactivating also ends the agent's sessions: a login that was
+    copied would otherwise work again as soon as the agent is reactivated.
     Deactivating rather than deleting preserves their entered_by
     history on past results. Returns False if that username doesn't exist."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("UPDATE agents SET active = ? WHERE username = ?", (int(active), username))
     updated = cur.rowcount > 0
+    if not active:
+        cur.execute("DELETE FROM agent_sessions WHERE username = ?", (username,))
     conn.commit()
     conn.close()
     return updated
@@ -1904,6 +1907,13 @@ def archive_matches(items: list) -> int:
         conn.close()
 
 
+def _shown(data_json: str) -> dict:
+    """A match of the archive for the app's pages: without the name of the agent who typed it in."""
+    m = json.loads(data_json)
+    m.pop("entered_by", None)
+    return m
+
+
 def query_match_archive(league="", team="", date_from="", date_to="", season="", limit=50, offset=0, kind="", today="") -> dict:
     """season: a year, or {league: year} for a different one in each league."""
     conn = get_connection()
@@ -1937,7 +1947,7 @@ def query_match_archive(league="", team="", date_from="", date_to="", season="",
         rows = conn.execute(
             "SELECT match_key, data_json FROM match_archive" + w + " ORDER BY match_date DESC, match_key LIMIT ? OFFSET ?",
             tuple(args) + (int(limit), int(offset))).fetchall()
-        return {"total": total, "matches": [{**json.loads(r["data_json"]), "match_key": r["match_key"]} for r in rows]}
+        return {"total": total, "matches": [{**_shown(r["data_json"]), "match_key": r["match_key"]} for r in rows]}
     finally:
         conn.close()
 
@@ -2053,7 +2063,7 @@ def get_archived_match(match_key: str):
     try:
         _ensure_archive_tables(conn)
         row = conn.execute("SELECT data_json FROM match_archive WHERE match_key = ?", (match_key,)).fetchone()
-        return json.loads(row["data_json"]) if row else None
+        return _shown(row["data_json"]) if row else None
     finally:
         conn.close()
 

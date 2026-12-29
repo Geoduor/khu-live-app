@@ -96,6 +96,7 @@ def google(m: dict, when: datetime, timed: bool) -> str:
 
 
 def _text(value: str) -> str:
+    value = value.replace("\r\n", "\n").replace("\r", "\n")  # a bare \r also begins a new line for some calendars
     return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 

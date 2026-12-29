@@ -1547,7 +1547,8 @@
     if (!currentTournamentId) return;
     const list = $('tmList');
     try {
-      const res = await fetch(`${apiBase()}/api/tournaments/${encodeURIComponent(currentTournamentId)}`);
+      // With the login: only staff are told who saved each score.
+      const res = await fetch(`${apiBase()}/api/tournaments/${encodeURIComponent(currentTournamentId)}`, { headers: { 'x-admin-token': token() } });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Could not load.');
       $('tnMatchTitle').textContent = 'Matches — ' + data.tournament.name;

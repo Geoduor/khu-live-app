@@ -13,12 +13,15 @@ Column order confirmed from KHU screenshot:
 
 import cloudscraper
 import requests
+import functools
 import os
 from bs4 import BeautifulSoup
 import logging
 import re
 import time
 from datetime import datetime
+from urllib.parse import urlparse
+from urllib3.util import parse_url
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -34,9 +37,19 @@ HEADERS = {
     "Connection": "keep-alive",
 }
 
-_scraper = cloudscraper.create_scraper(
-    browser={"browser": "chrome", "platform": "windows", "mobile": False}
-)
+
+def khu_session():
+    """A session for KHU's website, which connects the way a browser does.
+
+    The part of cloudscraper that answers Cloudflare's old browser check is off. Cloudflare gave that check up years
+    ago, and for any page that looked like one the library did what the page said: it waited as long as the page
+    named, and sent an answer to the address the page named, past safe_get and its checks. KHU's site, once hijacked,
+    could have reached other machines through this server, or stopped it."""
+    return cloudscraper.create_scraper(
+        browser={"browser": "chrome", "platform": "windows", "mobile": False}, disableCloudflareV1=True)
+
+
+_scraper = khu_session()
 
 BASE_URL = "https://www.kenyahockeyunion.org"
 
@@ -215,7 +228,16 @@ def correct_team_name(name: str) -> str:
     """Apply known name corrections to a raw scraped team name."""
     if not name:
         return name
-    return TEAM_NAME_CORRECTIONS.get(name.strip(), name.strip())
+    name = name.strip()[:120]  # far longer than any real one: names are compared letter by letter with all others
+    return TEAM_NAME_CORRECTIONS.get(name, name)
+
+
+def score_in(text: str):
+    """The "2 - 1" in the text of a score (its two numbers are the groups), or None. Only the start is read: the time
+    this search takes grows with the square of a row of digits, and it holds up everybody. 16,000 digits in the score of
+    one page, which only a hijacked site would send, stopped the whole server for 15 seconds."""
+    return re.search(r"(\d+)\s*[-:]\s*(\d+)", (text or "")[:100])
+
 
 # ── All leagues — update Super League URLs once Geofry confirms them ──
 LEAGUES = {
@@ -353,14 +375,53 @@ def polite_delay():
 _ALLOWED_FETCH_HOSTS = ("kenyahockeyunion.org", "www.kenyahockeyunion.org")
 
 
-def is_allowed_khu_url(url: str) -> bool:
-    """http(s) URL whose hostname is exactly KHU's (no look-alike hosts)."""
+def where_to(url: str):
+    """(scheme, host, port) that a request to this address really goes to, or None for an address that can be read in
+    two ways. Every check of an address from outside must use this, never urlparse alone.
+
+    Python's urlparse and the library that makes our requests do not agree on every address. In
+    "http://127.0.0.1:8000\\@www.kenyahockeyunion.org/x.png" urlparse sees KHU's host, but the request goes to
+    127.0.0.1. Trusting urlparse let a visitor make this server call any machine it can reach. So both must name the
+    same host, and what only a trick needs is refused: a backslash, a tab or line break, a user name before the host."""
+    url = url or ""
+    if "\\" in url or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return None
     try:
-        from urllib.parse import urlparse
-        u = urlparse(url or "")
-        return u.scheme in ("http", "https") and (u.hostname or "").lower() in _ALLOWED_FETCH_HOSTS
-    except Exception:
-        return False
+        seen, used = urlparse(url), parse_url(url)
+        host = (seen.hostname or "").lower()
+        if "@" in seen.netloc or not re.fullmatch(r"[a-z0-9.-]+", host):
+            return None
+        same = (seen.scheme, host, seen.port) == (used.scheme, used.host, used.port)
+        return (seen.scheme, host, seen.port) if same else None
+    except Exception:  # noqa: BLE001 - an address neither can read leads nowhere
+        return None
+
+
+def is_allowed_khu_url(url: str) -> bool:
+    """http(s) address that really leads to KHU's own website (no look-alike hosts, no other port on that machine)."""
+    scheme, host, port = where_to(url) or ("", "", None)
+    return scheme in ("http", "https") and host in _ALLOWED_FETCH_HOSTS and port in (None, 80, 443)
+
+
+MAX_KHU_BYTES = 10 * 1024 * 1024  # KHU's biggest pages are far below this, and this server has 512 MB for everything
+MAX_KHU_TAGS = 100_000  # a list of 400 games has 14,000. Taking a page apart needs almost 1 KB for each of them
+
+
+def _read_whole(resp):
+    """Read an answer into memory, as requests does by itself, but stop at one that is far too long. A page that never
+    ends, or one made of tags only (KHU's site hijacked, or broken), would otherwise fill this server's memory and take
+    the app down."""
+    parts, size = [], 0
+    for part in resp.iter_content(65536):
+        parts.append(part)
+        size += len(part)
+        if size > MAX_KHU_BYTES:
+            resp.close()
+            raise requests.RequestException("The answer is too long, not read to the end")
+    body = b"".join(parts)
+    if body.count(b"<") > MAX_KHU_TAGS:
+        raise requests.RequestException("The answer has far too many tags")
+    resp._content = body
 
 
 def safe_get(session, url: str, max_redirects: int = 3, **kwargs):
@@ -369,8 +430,11 @@ def safe_get(session, url: str, max_redirects: int = 3, **kwargs):
     host. Plain requests follows redirects anywhere, so an open redirect
     (or a hijacked page) on the KHU host could otherwise make this server
     fetch internal addresses or other sites on an attacker's behalf.
+    With stream=True the caller reads the answer, and limits its size.
     """
     kwargs["allow_redirects"] = False
+    whole = not kwargs.get("stream")
+    kwargs["stream"] = True
     for _ in range(max_redirects + 1):
         if not is_allowed_khu_url(url):
             raise requests.RequestException(f"Blocked fetch to non-KHU host: {url[:120]}")
@@ -379,7 +443,10 @@ def safe_get(session, url: str, max_redirects: int = 3, **kwargs):
             loc = resp.headers.get("Location", "")
             from urllib.parse import urljoin
             url = urljoin(url, loc)
+            resp.close()
             continue
+        if whole:
+            _read_whole(resp)
         return resp
     raise requests.RequestException("Too many redirects")
 
@@ -439,7 +506,7 @@ def try_alt_urls(league: dict):
     urls_to_try = league.get("alt_urls", [league["url"]])
     for url in urls_to_try:
         try:
-            resp = _scraper.get(url, headers=HEADERS, timeout=15)
+            resp = safe_get(_scraper, url, headers=HEADERS, timeout=15)
             if resp.status_code == 200:
                 soup = BeautifulSoup(resp.text, "lxml")
                 if _looks_like_bot_challenge(soup):
@@ -811,6 +878,8 @@ LEAGUE_DISPLAY_ORDER = [
 ]
 
 
+# Kept, because every page reads the same few thousand dates again: that alone was half of the work of the slowest ones.
+@functools.lru_cache(maxsize=8192)
 def _parse_match_date(date_str: str):
     """
     Parse JoomSport's date format (confirmed as DD-MM-YYYY HH:MM from
@@ -990,7 +1059,7 @@ def _league_matches(league_key: str, rows: list) -> list:
         if key in seen:
             continue
         seen.add(key)
-        score = re.search(r"(\d+)\s*[-:]\s*(\d+)", r["score_text"])
+        score = score_in(r["score_text"])
         matches.append({
             "matchday": "",
             "date": r["date_str"],
@@ -1218,7 +1287,7 @@ def scrape_team_profile(team_url: str, known_team_name: str = "") -> dict:
             has_live = score_cell.find(class_=re.compile(r"jscalendarLive")) is not None
             score_text = score_cell.get_text(separator=" ", strip=True)
 
-        has_digit_score = bool(re.search(r"\d+\s*[-:]\s*\d+", score_text))
+        has_digit_score = bool(score_in(score_text))
 
         # Determine which side is "us" vs the opponent, using whichever
         # name is a closer match to our known team name — falls back to
@@ -1319,7 +1388,7 @@ def scrape_match_detail(match_url: str) -> dict:
     score_tag = soup.find(class_="jsMatchScore")
     if score_tag:
         score_text = score_tag.get_text(separator=" ", strip=True)
-        score_match = re.search(r"(\d+)\s*[-:]\s*(\d+)", score_text)
+        score_match = score_in(score_text)
         if score_match:
             result["home_score"] = int(score_match.group(1))
             result["away_score"] = int(score_match.group(2))
