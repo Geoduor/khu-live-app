@@ -59,6 +59,12 @@ check("finished: no made-up updated time", "Updated" not in p)
 ev = next(g for g in ld_of(t) if g["@type"] == "SportsEvent")
 check("schema.org event with dates, place and teams", ev["startDate"] == "2026-10-24" and ev["endDate"] == "2026-10-25" and ev["location"]["name"] == "Kisumu Simba"
       and {"@type": "SportsTeam", "name": "Otters"} in ev["competitor"])
+check("...and what Google suggests: description, picture, performers; nobody has said who runs it", ev["performer"] == ev["competitor"] and ev["description"].startswith("Otters")
+      and ev["image"] == ["https://khulive.co.ke/og-logo.png"] and "organizer" not in ev and "offers" not in ev)
+run_by = lambda name, text: st.organiser({"name": name, "description": text}).get("name")
+check("who runs a tournament is read from its description", [run_by("Fest", "Every team plays 3 games. Hosted by Twinkle Hockey Club. Fixtures from the poster."), run_by("Cup", "Africa's championship, run by the African Hockey Federation, with"),
+      run_by("Open", "Organised by the University of Nairobi in May"), run_by("FIH Youth World Cup", ""), run_by("Fest", "Run by volunteers. Played by the lake.")]
+      == ["Twinkle Hockey Club", "African Hockey Federation", "University of Nairobi", "International Hockey Federation (FIH)", None])
 check("links back into the app's tournament", 'href="/#/tournaments/t/lake-cup"' in t)
 check("one script only: the schema.org data", len(re.findall(r"<script", t)) == 1)
 
@@ -170,7 +176,9 @@ for path in ("/api/seo/leagues/premier-league-men", "/api/seo/teams/butali-warri
 seed = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tournaments_seed.json")))
 real = next((t for t in seed["tournaments"] if t["id"] == "junior-africa-cup-2027"), None)
 check("seed: the Junior Africa Cup 2027 is there, with no games yet", real is not None and not any(m["tournament_id"] == "junior-africa-cup-2027" for m in seed["matches"]))
-kw = st.tournament_page(real, [], [], [], date(2026, 12, 27)); b = text(kw["body"])
+kw = st.tournament_page(real, [], [], [], date(2026, 12, 27), national=True); b = text(kw["body"])
+check("seed: Google hears who runs it, and that Kenya plays", (kw["jsonld"][0]["organizer"]["name"], kw["jsonld"][0]["performer"]) == ("African Hockey Federation", [{"@type": "SportsTeam", "name": "Kenya"}])
+      and "performer" not in st.tournament_page(real, [], [], [], date(2026, 12, 27))["jsonld"][0])
 check("seed: its page opens with the dates and venue, and says teams and fixtures come later",
       "The Junior Africa Cup 2027 is on 22–30 Jan 2027 at Dashmesh Hockey Stadium, Sikh Union Club, Nairobi." in b and kw["title"] == "Junior Africa Cup 2027: dates, teams & fixtures | KHU Live"
       and kw["lead"] == "Dates and venue. Teams, fixtures and live scores show here as soon as they are out." and kw["path"] == "/tournaments/junior-africa-cup-2027")

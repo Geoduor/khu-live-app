@@ -27,6 +27,9 @@ _DIV_ORDER = {"men": 0, "women": 1, "ladies": 1, "boys": 2, "girls": 3}
 _WHOSE = {"men": "men's", "women": "women's", "ladies": "ladies'", "boys": "boys'", "girls": "girls'"}
 _NEXT_ROUND = {"Quarter-final": "Semi-final", "Semi-final": "Final"}
 _TEAM_LINE = re.compile(r"^\s*Teams\s*[—–-]\s*(.+?):\s*(.+)$")
+# Who runs it, the way the admin writes it in the description: "run by the African Hockey Federation", "Hosted by Twinkle Hockey Club".
+_RUN_BY = re.compile(r"\b(?i:run|hosted|organi[sz]ed) by (?i:the )?([A-Z][\w'’&-]*(?: (?:of |and |for |the |& )?[A-Z][\w'’&-]*)*)")
+_SITES = {"African Hockey Federation": "https://africahockey.org/", "Kenya Hockey Union": "https://www.kenyahockeyunion.org/"}
 e = sp.e
 
 
@@ -368,8 +371,16 @@ def scorers_html(scorers: list, div: str, limit: int = 10) -> str:
 
 
 # ── one tournament ───────────────────────────────────────────────────────────
-def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: date, others: list = None) -> dict:
-    """Keyword arguments for seo_pages.page(). others: [(id, tournament)] to link at the bottom."""
+def organiser(t: dict) -> dict:
+    """schema.org's organizer of a tournament, or {} when nobody has said who runs it."""
+    if re.match(r"FIH\b", t.get("name") or ""):
+        return {"@type": "SportsOrganization", "name": "International Hockey Federation (FIH)", "url": "https://www.fih.hockey/"}
+    m = _RUN_BY.search(t.get("description") or "")
+    return {"@type": "SportsOrganization", "name": m[1], **({"url": _SITES[m[1]]} if m[1] in _SITES else {})} if m else {}
+
+
+def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: date, others: list = None, national: bool = False) -> dict:
+    """Keyword arguments for seo_pages.page(). others: [(id, tournament)] to link at the bottom. national: Kenya plays in it."""
     path, full, when, venue = f"/tournaments/{t['id']}", full_name(t), date_range(t, matches), (t.get("venue") or "").strip()
     st = phase(t, matches, today)
     divs = divisions(matches)
@@ -452,15 +463,18 @@ def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: 
         desc = f"Scores, pool tables and knockout games from the {full}. {place}."
     ending = {"completed": "results, tables & winners", "ongoing": "live scores & tables", "upcoming": "dates, teams & fixtures"}[st]
     s, en = span(t, matches)
-    ev = {"@type": "SportsEvent", "name": full, "sport": "Field hockey", "url": sp.SITE + path,
+    ev = {"@type": "SportsEvent", "name": full, "description": desc.strip(), "image": [sp.PICTURE], "sport": "Field hockey", "url": sp.SITE + path,
           "eventStatus": "https://schema.org/EventScheduled", "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode"}
     if s:
         ev.update(startDate=s.isoformat(), endDate=(en or s).isoformat())
     if venue:
         ev["location"] = {"@type": "Place", "name": venue, "address": venue}
-    names = sorted({n for d in divs for n in teams_in(matches, d)}, key=str.lower)[:60]
-    if names:
-        ev["competitor"] = [{"@type": "SportsTeam", "name": n} for n in names]
+    names = sorted({n for d in divs for n in teams_in(matches, d)} or {n for p, ts in pools if not _EXHIBITION.search(p) for n in ts}, key=str.lower)[:60]
+    teams = [{"@type": "SportsTeam", "name": n} for n in names or (["Kenya"] if national else [])]
+    if teams:
+        ev.update(competitor=teams, performer=teams)
+    if organiser(t):
+        ev["organizer"] = organiser(t)
     chips = [(total, "teams")] if total else []
     if n_games:
         chips.append((n_games, "games played" if st != "completed" else "games"))

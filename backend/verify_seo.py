@@ -61,6 +61,10 @@ check("league page: breadcrumbs, organisation and upcoming match as schema.org",
 ev = next(g for g in ld["@graph"] if g["@type"] == "SportsEvent")
 check("schema.org match has teams, start time (Kenya time) and place", ev["homeTeam"]["name"] == "Kenya Police"
       and ev["startDate"].startswith("2099-12-20T14:00:00+03:00") and ev["location"]["name"] == "City Park")
+check("...and what Google suggests besides: description, picture, end, organiser, performers; no price, which nobody told us",
+      ev["description"].startswith(f"Kenya Police against {ev['awayTeam']['name']} in the Premier League Men: Sun 20 Dec 2099, 14:00, City Park. ") and ev["image"] == ["https://khulive.co.ke/og-logo.png"]
+      and ev["endDate"].startswith("2099-12-20T15:30:00+03:00") and ev["organizer"]["name"] == "Kenya Hockey Union" and ev["performer"] == [ev["homeTeam"], ev["awayTeam"]]
+      and "offers" not in ev and "superEvent" not in ev)
 check("league page: links to the other leagues", 'href="/leagues/premier-league-women"' in t)
 check("league page: unofficial notice", "not affiliated with or endorsed by the Kenya Hockey Union" in t)
 check("league page: cache header for the edge", "max-age=300" in r.headers.get("cache-control", ""))

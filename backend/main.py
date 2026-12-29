@@ -6665,7 +6665,7 @@ def seo_tournament(tournament_id: str):
         return _seo_not_found("Tournament")
     others = [t for t, _ in _seo_tournaments() if t["id"] != tournament_id][:5]
     kw = _seot.tournament_page(detail["tournament"], detail["matches"], detail["group_tables"], detail.get("top_scorers") or [],
-                               _seo_today(), others)
+                               _seo_today(), others, _kenya.national(detail["tournament"], detail["matches"]))
     # While it is on, the page is as fresh as this moment; once it is over, no made-up "updated" time.
     if _seot.phase(detail["tournament"], detail["matches"], _seo_today()) == "ongoing":
         kw["updated"] = datetime.now(timezone.utc)

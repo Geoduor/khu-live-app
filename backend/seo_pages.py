@@ -383,23 +383,27 @@ def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
     return "".join(out)
 
 
+# schema.org events, for Google's event results. Google asks for a name, a start and a place, and suggests the rest:
+# description, picture, organiser, performers and `offers`. The last is the price at the gate, which nobody has told us.
+PICTURE = SITE + "/og-logo.png"
+SLOT = timedelta(minutes=90)  # KHU's fixture lists put a game on a ground every hour and a half
+
+
 def event_ld(m: dict, parse_date, league_name: str) -> dict:
-    dt = parse_date(m.get("date", ""))
-    ev = {"@type": "SportsEvent", "name": f'{m.get("home_team", "")} vs {m.get("away_team", "")}',
-          "sport": "Field hockey", "startDate": _iso(dt),
+    dt, venue = parse_date(m.get("date", "")), m.get("venue") or ""
+    teams = [{"@type": "SportsTeam", "name": m.get(k, "")} for k in ("home_team", "away_team")]
+    home, away = (x["name"] for x in teams)
+    place = ", ".join(x for x in (_nice_date(dt), venue) if x)
+    ev = {"@type": "SportsEvent", "name": f"{home} vs {away}",
+          "description": f"{home} against {away} in the {league_name}{f': {place}' if place else ''}. Live score, table and past meetings on KHU Live.",
+          "image": [PICTURE], "sport": "Field hockey", "startDate": _iso(dt), "endDate": _iso(dt + SLOT) if _iso(dt) and (dt.hour or dt.minute) else "",
           "eventStatus": "https://schema.org/EventScheduled",
           "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
-          "homeTeam": {"@type": "SportsTeam", "name": m.get("home_team", "")},
-          "awayTeam": {"@type": "SportsTeam", "name": m.get("away_team", "")},
-          "competitor": [{"@type": "SportsTeam", "name": m.get("home_team", "")},
-                         {"@type": "SportsTeam", "name": m.get("away_team", "")}],
-          "superEvent": {"@type": "SportsEvent", "name": league_name},
-          "location": {"@type": "Place", "name": m.get("venue") or "Kenya",
+          "homeTeam": teams[0], "awayTeam": teams[1], "competitor": teams, "performer": teams,
+          "location": {"@type": "Place", "name": venue or "Kenya",
                        "address": {"@type": "PostalAddress", "addressCountry": "KE"}},
           "organizer": {"@type": "SportsOrganization", "name": "Kenya Hockey Union", "url": "https://www.kenyahockeyunion.org/"}}
-    if not ev["startDate"]:
-        ev.pop("startDate")
-    return ev
+    return {k: v for k, v in ev.items() if v}
 
 
 def sitemap(urls: list) -> str:
