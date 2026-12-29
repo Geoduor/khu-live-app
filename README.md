@@ -64,7 +64,6 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **On this day** — on the home page, games played on today's date in earlier years
 - **Season awards** — best player and top scorer of each league, under the champions of a past season and on the player's page
 - **Team page** — a header card (league position, W/D/L, goals for/against, recent form) with a star to follow the team, then three tabs: **This season** (upcoming first, then results), **All seasons** and **Players**
-- **The clubs' own pages** — a club keeps its page up to date itself, with a link from the admin (no login): team photo, a few words, training days, contacts, "looking for players" with a button to join, shirt numbers, positions, captain, players' photos, and players KHU does not list. The admin looks at each thing first (*Clubs* on the admin page, with an alert on the phone), unless the club is trusted. With the admin's yes a club also enters the live scores of its own games (`backend/club_pages.py`)
 - **Players and player pages** — each team lists this season's players (photo, position, shirt number, goals, who is new and from where) and those of earlier seasons; a player's page shows photo, details, awards, this season's goals and cards with the games, and the clubs season by season with the goals and cards for each
 - **Transfers** — Table tab → Transfers: who joined which club, league by league and season by season, worked out from KHU's player lists
 - **News from KHU** — the Kenya Hockey Union's magazine (Hockey Jamii) and news, from its own website: picture, title, date and the size of the PDF. A tap opens it at KHU
@@ -170,7 +169,6 @@ khu-app/
 │   ├── tms_pages.py             Reads the pages of FIH's match system
 │   ├── ground.py                Live scores entered at the game
 │   ├── playoffs.py              The National League play-offs
-│   ├── club_pages.py            What a club tells about itself, and the key it does it with
 │   ├── fan_votes.py             "Who will win?"
 │   ├── predictions.py           Score predictions, points and groups of friends
 │   ├── shop.py, mpesa.py        Optional in-app shop and M-Pesa (Daraja) payments
@@ -301,7 +299,6 @@ python verify_tms_feed.py          # Kenya's tournaments from FIH's match system
 python verify_predictions.py       # score predictions: which games, points, corrections, groups, what stays secret
 python verify_news_push.py         # news alerts: only who asked for the topic, each thing once, nothing old, nothing at night
 python verify_weather.py           # the weather: nothing asked before the admin agrees to MET Norway's terms, as seldom as they say, the right hour
-python verify_club_pages.py        # pages the clubs keep themselves: the key, what may be sent, nothing shown before the admin has looked, photos
 python verify_votes.py             # fan votes: one per phone, closed at the start, what is stored
 python verify_khu_news.py          # KHU's magazine and news: read right, a flood of posts waits, hiding one, our own small pictures
 python verify_seo.py               # search-engine pages: leagues, teams, seasons, sitemap

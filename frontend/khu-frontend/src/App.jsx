@@ -42,7 +42,6 @@ const Eleven = lazyPage(() => import("./components/Eleven"));
 const Ground = lazyPage(() => import("./components/Ground"));
 const Predict = lazyPage(() => import("./components/Predict"));
 const WhatIf = lazyPage(() => import("./components/WhatIf"));
-const ClubDesk = lazyPage(() => import("./components/ClubDesk"));
 const WeekendPoster = lazyPage(() => import("./components/WeekendPoster"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
@@ -100,7 +99,7 @@ function App() {
   const [cups, setCups] = useState(initialPlace.cups); // Cups tab: champions / open tournament / Men-Women / Matches-Tables
   // Back from a team returns to the list it was opened from; anywhere else it closes, as before. A followed club without
   // a KHU page is known by its name only (teamKey), which is no address.
-  const openTeam = (url, name = "", league = "") => setOverlay((prev) => ({ type: "team", url: /^https?:/.test(url || "") ? url : "", name, league, from: ["following", "club"].includes(prev?.type) ? prev : null }));
+  const openTeam = (url, name = "", league = "") => setOverlay((prev) => ({ type: "team", url: /^https?:/.test(url || "") ? url : "", name, league, from: prev?.type === "following" ? prev : null }));
   const openMatch = (url) => setOverlay((prev) => ({ type: "match", url, from: prev && prev.type !== "match" ? prev : null }));
   const openBracket = () => setOverlay({ type: "bracket" });
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
@@ -154,7 +153,7 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground", predict: "predict", whatif: "whatif", club: "club" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground", predict: "predict", whatif: "whatif" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
@@ -496,11 +495,6 @@ function App() {
         {overlay?.type === "predict" && (
           <Suspense fallback={<LoadingState message="Opening..." />}>
             <Predict view={overlay.view} code={overlay.code} at={overlay.at} me={overlay.me} onShow={(p) => openPage({ type: "predict", ...p })} onOpenMatch={openMatch} onOpenCup={tickerOpenTournament} onBack={() => setOverlay(overlay.from || null)} />
-          </Suspense>
-        )}
-        {overlay?.type === "club" && (
-          <Suspense fallback={<LoadingState message="Opening..." />}>
-            <ClubDesk token={overlay.token} onOpenTeam={openTeam} onScore={(token) => openPage({ type: "ground", token })} onBack={() => setOverlay(overlay.from || null)} />
           </Suspense>
         )}
         {overlay?.type === "whatif" && (

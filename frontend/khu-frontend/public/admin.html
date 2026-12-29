@@ -47,8 +47,6 @@
   .past-num { font-variant-numeric: tabular-nums; color: var(--muted); }
   .past-name small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
   .past-done { color: var(--green); }
-  .nav-badge { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--red); color: #fff; font-size: 12px; font-weight: 700; }
-  .nav-badge[hidden] { display: none; }
   .past-tick { display: flex; align-items: center; gap: 8px; font-weight: 500; color: inherit; margin-top: 12px; }
   .past-tick input { width: auto; margin: 0; }
   .past-line { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.45; }
@@ -173,7 +171,6 @@
 <script src="/scorer-entry.js"></script>
 <script src="/ground-links.js"></script>
 <script src="/playoff-form.js"></script>
-<script src="/club-links.js"></script>
 </head>
 <body>
 
@@ -219,7 +216,6 @@
     <button class="admin-tab" data-tab="stats" role="tab" onclick="showAdminTab('stats')"><span class="ico">📊</span>Stats &amp; fixes</button>
     <div class="nav-group">People</div>
     <button class="admin-tab" data-tab="people" role="tab" onclick="showAdminTab('people')"><span class="ico">👥</span>Agents</button>
-    <button class="admin-tab" data-tab="clubs" role="tab" onclick="showAdminTab('clubs')"><span class="ico">🏑</span>Clubs <span id="clubsWaiting" class="nav-badge" hidden></span></button>
     <div class="nav-group">Business</div>
     <button class="admin-tab" data-tab="shop" role="tab" onclick="showAdminTab('shop')"><span class="ico">🛍️</span>Shop</button>
     <button class="admin-tab" data-tab="growth" role="tab" onclick="showAdminTab('growth')"><span class="ico">📈</span>Visitors &amp; sponsors</button>
@@ -235,13 +231,6 @@
     <div class="section-title">Games of the next two weeks</div>
     <div class="subtitle">Make a link for a game and send it to somebody who is there. What they tap shows in the app within seconds, with alerts to the fans. At full time the score counts in the table, until KHU publishes its own.</div>
     <div id="groundLinks"></div>
-  </div>
-  </div>
-
-  <div class="admin-panel" id="apanel-clubs">
-  <div class="card">
-    <div class="subtitle">Give somebody at a club a link, and the club keeps its own page up to date: photo, training days, contacts, players. Fans see nothing before you have looked at it here, unless you trust the club.</div>
-    <div id="clubLinks"></div>
   </div>
   </div>
 
@@ -1168,8 +1157,7 @@
       loadTableModes();
       loadPlayerStats();
       loadSponsors();
-      khuClubs.count({ apiBase, headers: adminHeaders, badge: $('clubsWaiting') });
-      for (const tab of ['ground', 'playoffs', 'clubs', 'data']) if ($('apanel-' + tab).classList.contains('active')) showAdminTab(tab);
+      for (const tab of ['ground', 'playoffs']) if ($('apanel-' + tab).classList.contains('active')) showAdminTab(tab);
     } else {
       $('loginScreen').style.display = 'block';
       $('mainScreen').style.display = 'none';
@@ -2454,7 +2442,6 @@
     people: ['Agents', 'People who can enter results for you.'],
     shop: ['Shop', 'Payments, stores, products and orders.'],
     growth: ['Visitors & sponsors', 'See how the app is used and manage the sponsor slot.'],
-    clubs: ['Clubs', 'The pages the clubs keep themselves, and what they have sent.'],
     data: ['Data & backups', 'Download or restore backups and add past seasons.'],
   };
   function toggleNav(force) {
@@ -2476,7 +2463,6 @@
     if (name === 'growth') { loadAnalytics(); loadSponsors(); hvLoad(); knLoad(); rupLoad(); }
     if (name === 'ground' && token()) khuGroundLinks.show($('groundLinks'), { apiBase, headers: adminHeaders });
     if (name === 'playoffs' && token()) khuPlayoffs.show($('playoffGames'), { apiBase, headers: adminHeaders });
-    if (name === 'clubs' && token()) khuClubs.show($('clubLinks'), { apiBase, headers: adminHeaders, badge: $('clubsWaiting') });
     if (name === 'cups') { tfLoad(); }
     if (name === 'shop') { loadShop(); }
     if (name === 'data') { seasonsLoad(); wxLoad(); pastLoad(); }
@@ -2642,7 +2628,7 @@
       ]);
       const out = { agents: ag.agents, results: rs.results, stats: ts.stats, match_corrections: mc.corrections, players: ps.players,
                     tournaments: tn.tournaments, matches: tn.matches, highlights: tn.highlights || [], player_profiles: pp.player_profiles, seasons: sn.seasons,
-                    player_lists: pp.player_lists || [], players_removed: pp.players_removed || [], match_sheets: pp.match_sheets || [], club_pages: pp.club_pages || {},
+                    player_lists: pp.player_lists || [], players_removed: pp.players_removed || [], match_sheets: pp.match_sheets || [],
                     match_archive: mh.match_archive, match_statuses: mh.match_statuses,
                     analytics_daily: mh.analytics_daily, sponsors: mh.sponsors, exported_at: new Date().toISOString() };
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
