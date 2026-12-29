@@ -53,13 +53,17 @@ describe("The shop: one main button at a time", () => {
     expect(main()).toEqual(["Checkout"]);
     fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
     expect(main()).toEqual(["Pay KES 9,750 with M-Pesa"]);
+    let saved; // the bag on the phone at the very moment the order page appears
+    const watch = new MutationObserver(() => { saved = saved || (document.querySelector(".shop-h")?.textContent === "Waiting for your payment" && localStorage.getItem("khu_cart")); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     fireEvent.click(screen.getByRole("button", { name: /^Pay KES/ }));
     expect(await screen.findByRole("heading", { name: "Waiting for your payment" })).toBeInTheDocument();
+    watch.disconnect();
     expect(api.create.mock.calls[0][0].items).toEqual([{ product_id: "p1", qty: 1 }, { product_id: "p2", qty: 1 }]);
     expect(screen.getByText(/enter your M-Pesa PIN/)).toBeInTheDocument();
     expect(screen.getByText("Hockey stick")).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("khu_shop_orders"))[0]).toMatchObject({ order_id: "KHU-NEW111", name: "Hockey stick and 1 more", image: "i1" });
-    expect(JSON.parse(localStorage.getItem("khu_cart")).lines).toEqual({});
+    expect(JSON.parse(saved).lines).toEqual({});
   });
 });
 
