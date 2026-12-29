@@ -18,6 +18,7 @@ export function initGA(id = process.env.REACT_APP_GA_ID, win = typeof window !==
     win.gtag("js", new Date());
     win.gtag("config", id, {
       send_page_view: false,
+      page_location: win.location ? win.location.origin + win.location.pathname : undefined, // without what follows the #: it can hold the key of a link
       anonymize_ip: true,
       allow_google_signals: false,
       allow_ad_personalization_signals: false,

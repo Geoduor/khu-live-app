@@ -7,6 +7,8 @@ let e = mk(); check("no id -> off", initGA(undefined, e.win, e.doc) === false &&
 e = mk(); check("bad id rejected", initGA("UA-1; alert(1)", e.win, e.doc) === false && !e.scripts.length);
 e = mk(); check("valid id loads gtag.js", initGA("G-ABC1234567", e.win, e.doc) === true && e.scripts[0].src === "https://www.googletagmanager.com/gtag/js?id=G-ABC1234567");
 check("config: no ad signals, anonymised", JSON.stringify([...e.win.dataLayer].map((a) => [...a])).includes('"allow_google_signals":false') && JSON.stringify([...e.win.dataLayer].map((a) => [...a])).includes('"anonymize_ip":true'));
+e = mk(); e.win.location = { origin: "https://khulive.co.ke", pathname: "/", href: "https://khulive.co.ke/#/?o=ground&k=SECRETKEY" }; initGA("G-ABC1234567", e.win, e.doc);
+check("the key in a link's address is not told", [...e.win.dataLayer[1]][2].page_location === "https://khulive.co.ke/" && !JSON.stringify([...e.win.dataLayer].map((a) => [...a])).includes("SECRETKEY"));
 gaView("table", e.win); check("page_view sent", [...e.win.dataLayer.at(-1)][1] === "page_view");
 e = mk({ doNotTrack: "1" }); check("DNT respected", initGA("G-ABC1234567", e.win, e.doc) === false && !e.scripts.length);
 e = mk({ globalPrivacyControl: true }); check("GPC respected", initGA("G-ABC1234567", e.win, e.doc) === false);

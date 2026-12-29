@@ -249,10 +249,20 @@ def as_result(rec: dict, date: str) -> dict:
             "entered_by": f"{FROM_HERE} (link by {rec['by'] or 'the admin'})", **_entries(rec, True), **shootout(rec)}
 
 
+_PERSON = re.compile(r"[^\W\d_]+(?:(?:[ '’-]|\. ?)[^\W\d_]+){0,4}\.?")
+_SITE = re.compile(r"[^\W\d_]{2}\.[^\W\d_]")  # "prize.example"; "J.K. Otieno" is a name
+
+
+def _said(name: str) -> str:
+    """A name typed at the ground, if it can go out in an alert: a link in wrong hands must not send a web address or a
+    phone number to every phone that follows the club."""
+    return name if len(name) <= 40 and _PERSON.fullmatch(name) and not _SITE.search(name) else ""
+
+
 def last_goal(rec: dict) -> str:
     """For an alert: "Moses Ademba, Q3 38'"."""
     e = next((e for e in reversed(rec["events"]) if e["what"] == "goal"), None)
-    return ", ".join(x for x in (e["name"], f"{e['phase']} {e['minute']}'" if e["minute"] else "") if x) if e else ""
+    return ", ".join(x for x in (_said(e["name"]), f"{e['phase']} {e['minute']}'" if e["minute"] else "") if x) if e else ""
 
 
 def lay_over(data: dict, recs, key_of, now: datetime) -> bool:
@@ -299,5 +309,9 @@ def video_of(text: str):
     m = re.fullmatch(r"(?:https?://)?(?:www\.|m\.)?(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|live/|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?", text)
     if m:
         return f"https://www.youtube.com/watch?v={m.group(1)}"
-    m = re.fullmatch(r"(?:https?://)?(?:(?:www\.|m\.|web\.)?facebook\.com|fb\.watch)/[A-Za-z0-9._/?=&%-]{3,300}", text)
-    return re.sub(r"^(?:https?://)?", "https://", text) if m else None
+    # Of what follows the "?" only the video's own number stays: facebook.com/l.php?u=… leads on to any other website.
+    m = re.fullmatch(r"(?:https?://)?((?:(?:www\.|m\.|web\.)?facebook\.com|fb\.watch)/[A-Za-z0-9._/-]{3,200})(?:\?([A-Za-z0-9._=&%-]{0,300}))?", text)
+    if not m or re.search(r"/(?:l|sharer|login)\.php|/(?:flx|dialog|login|sharer|plugins)(?:/|$)", m[1], re.I):
+        return None
+    kept = [x for x in (m[2] or "").split("&") if re.fullmatch(r"(?:v|id|fbid|story_fbid)=[A-Za-z0-9._-]+", x)]
+    return f"https://{m[1]}" + (f"?{'&'.join(kept)}" if kept else "")

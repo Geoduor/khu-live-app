@@ -45,6 +45,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `dbconn.py` | One connection layer: Postgres (`DATABASE_URL`, Supabase pooler) or SQLite, with SQL translation between them |
 | `backup.py` | Builds the backup file; nightly upload to an S3-compatible bucket (see `docs/BACKUP_SETUP.md`) |
 | `insights.py` | Private analytics counts and the sponsor slot |
+| `pictures.py` | Pictures that live in the database (players' photos, shop pictures, logos), kept in memory once asked for, because the database is paid by what it sends. Every change on a staff page empties it. A new route that sends such a picture goes through `_image_response` in `main.py` |
 | `playerprofiles.py` | Player profiles: shirt number, position, bio, photo (validated by file bytes) |
 | `shop.py` / `mpesa.py` | Optional shop: stores, products, orders, stock; M-Pesa (Daraja) STK push and payment confirmation |
 | `khusquads.py` | Reads a team's public squad list from kenyahockeyunion.org into profiles (fills blanks only) |

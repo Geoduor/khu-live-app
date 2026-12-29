@@ -219,7 +219,7 @@ describe("my points", () => {
     expect(rows[1]).toContain("You said 2–0. Awarded by the organisers, so no points");
   });
 
-  it("a personal link takes the player along; a phone with predictions of its own is asked first", async () => {
+  it("a personal link takes the player along; a phone that has a player already is asked first", async () => {
     navigator.share = vi.fn(async () => {});
     const { go, again, unmount } = show({ view: "points" });
     await press("Send me my link");
@@ -230,7 +230,8 @@ describe("my points", () => {
     await waitFor(() => expect(other.go).toHaveBeenCalledWith({ view: "points" }));
     expect(playerNumber()).toBe(ME);
     other.unmount();
-    localStorage.setItem("khu_said", JSON.stringify({ x: { said: [1, 0] } }));
+    // Nothing saved on this phone, but its number is the only key to its points and groups: a stranger's link must not take it.
+    localStorage.removeItem("khu_said");
     const third = show({ me: "f".repeat(32) });
     expect(screen.getByText("Use the predictions from this link?")).toBeInTheDocument();
     await press("Keep mine");

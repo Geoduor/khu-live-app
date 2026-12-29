@@ -39,10 +39,12 @@ SMALL = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "o
 CAPITALS = {"KHU", "FIH", "AFHF", "AGM", "USIU", "UON", "KCA", "UK", "USA"}  # and any word with a number or without a vowel
 PLAIN = {"monthly", "hockey", "jamii", "issue", "edition", "magazine", "the", "of"}  # a magazine called no more than this has no headline
 PICTURES = {"small": (288, 216), "cover": (720, 405)}  # in the list, and on top of the page
+MOST_FILES = 60  # posts whose pictures stay in memory, about 150 KB each
 MAX_PIXELS = 8_000_000  # a picture is opened whole, at 3 or 4 bytes each; WordPress itself makes none of more than 6.6 million
 
 _items = None  # what the database holds, read once: [{…, hidden}]
 _lock = threading.Lock()  # held while it is read or changed: visitors, a reading and the pictures come at the same time
+_files = {}  # {pic: {small, cover}}: pictures already asked for, so that no visitor makes the database send one again
 held = 0  # how many new posts the last reading left waiting
 
 
@@ -164,6 +166,7 @@ def _changing(db):
         finally:
             conn.close()
             _items = None
+            _files.clear()
 
 
 def _write(db, changed: list, gone: list):
@@ -248,9 +251,16 @@ def picture_file(db, pic: str, size: str):
     post = next((x["id"] for x in shown(db) if x.get("pic") == pic), None)
     if post is None or size not in PICTURES:
         return None
-    conn = db.get_connection()
-    try:
-        row = conn.execute("SELECT small, cover FROM khu_news_pics WHERE post_id = ?", (post,)).fetchone()
-    finally:
-        conn.close()
-    return base64.b64decode(row[size]) if row else None
+    with _lock:
+        if pic not in _files:
+            conn = db.get_connection()
+            try:
+                row = conn.execute("SELECT small, cover FROM khu_news_pics WHERE post_id = ?", (post,)).fetchone()
+            finally:
+                conn.close()
+            if not row:
+                return None
+            while len(_files) >= MOST_FILES:
+                _files.pop(next(iter(_files)))
+            _files[pic] = {name: base64.b64decode(row[name]) for name in PICTURES}
+        return _files[pic][size]

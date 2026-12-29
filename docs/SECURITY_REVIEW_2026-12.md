@@ -421,3 +421,101 @@ Files: `backend/scraper.py`, `backend/league_seasons.py`, `backend/past_seasons.
 - Points 3, 8 and 9 are in the Worker. A merge into `main` updates it too, because
   Cloudflare builds it from there. If the check "Workers Builds: khu-edge" on `main`
   fails, the old Worker stays: run `wrangler deploy` in `edge/` then.
+
+## Third review, 29 December 2026
+
+What was added after the second review was tried in the same way: live scores from
+the ground, predictions and groups, alerts about news, what-if tables, the weather,
+play-offs, news pictures, the website's own `/api/` and the files for Google Play.
+After that, every address anybody can open was measured for what it makes the
+database send, and the shop, the logins, the backups and the Worker were read again.
+All of it on a copy on one computer, never on the live site.
+
+**Result:** 1 high and 5 medium issues and a list of low ones, all fixed.
+Tests: `backend/verify_security_dec2026c.py` (29 of its checks fail on the code as
+it was before), `sw.test.mjs`, `ga.test.mjs` and `Predict.test.jsx`.
+
+### 1. One long address could stop the whole app (High)
+
+**What it was:** a game without a page at KHU has an address of our own. It was
+taken apart before its length was looked at, and that takes four times as long for
+an address twice as long. One of 60,000 signs kept the server busy for 9 to 13
+seconds, and nobody else got an answer. No login was needed.
+
+**Fix:** the length is looked at first. An address with a day that does not exist
+(2026-99-99) is a game we do not have, no longer an error 500.
+Files: `backend/match_plan.py`, `backend/main.py`.
+
+### 2. Addresses of games that do not exist (Medium)
+
+**What it was:** for each such address the server worked out the address of every
+game since 2009: a quarter of a second of its time for one small request.
+
+**Fix:** games of other clubs are passed over at once.
+
+### 3. Small requests that made the database send megabytes (Medium)
+
+**What it was:** the database plan counts what is sent. With `?x=1`, `?x=2` and so on
+the Worker's copy is skipped, and then these came out of the database every time:
+the season's games without a score (600 KB), a news picture (230 KB), a player's
+photo, a shop picture or a logo, and the logos of all stores and all sponsors, even
+only to count one view of a sponsor. A small program could use up a month's
+allowance in a day, and the app would stop.
+
+**Fix:** the server keeps the list for a minute and pictures it was asked for in
+memory (`backend/pictures.py`, at most 24 MB; a change on a staff page empties it),
+lists are read without the logos, and pictures not yet in memory have a limit of
+200 per 10 minutes for one visitor.
+
+### 4. A link for the ground in the wrong hands (Medium)
+
+**What it was:** whoever has the link of a game types the scorer's name. That name
+went into the alert to everybody who follows the club, also when it was
+"Free tickets: prize.example". Going back and forth between full time and the last
+quarter made the Worker throw away all its copies, 240 times a minute.
+
+**Fix:** only what looks like a person's name goes into an alert; the goal itself is
+always told. The Worker is told once in ten seconds at most, and only when the
+result is another one. 90 requests a minute are enough for one game.
+
+### 5. "Watch live" could lead to another website (Medium)
+
+**What it was:** an agent can add the video of a game. Every address at Facebook was
+accepted, also those that lead on to any other website (`l.php?u=`, `dialog/oauth`).
+With one stolen agent login, fans could be sent to a false login page.
+
+**Fix:** those are refused, and only the video's own number stays in an address.
+
+### 6. Goods given back twice in the shop (Medium)
+
+**What it was:** when an unpaid order ran out and two people looked at the shop at
+that moment, both requests gave its goods back: 3 in stock became 5, and the shop
+could sell what it did not have. An order that was paid at the very moment it was
+given up could be marked as failed.
+
+**Fix:** whoever changes the order first gives the goods back; the other one sees that
+it has changed. File: `backend/shop.py`.
+
+### 7. Smaller ones (Low)
+
+- A fan's predictions and groups were also saved among the app's offline copies and
+  could still be seen there after "Delete my predictions". They are not saved now.
+- Whoever opened somebody else's prediction link lost their own number, and with it
+  their points and groups, without being asked if they had no open predictions.
+- Google Analytics could have been told the key of a link for the ground, which
+  stands in the page's address after the `#`. It is given the address without that.
+
+### Checked again and found safe
+
+- Codes of groups cannot be guessed (30 wrong tries in 10 minutes for 887 million
+  codes). Players' numbers and links for the ground are kept as fingerprints only.
+- The news pictures are opened with Pillow since #115, so what the second review said
+  about it is no longer true. Its one known flaw (CVE-2026-137940) needs a TIFF
+  picture and a function we do not use; the app opens only JPEG, PNG, WebP and GIF
+  and looks at the size first. There is no fixed version yet.
+- Known flaws in packages: `npm audit` 0, and nothing else in the pinned Python ones.
+
+### Still open
+
+- A link for the ground works from the moment it is made, up to 14 days before the
+  game. Give it out on the day, and take it back on the staff page if it gets lost.

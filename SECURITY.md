@@ -198,7 +198,9 @@ Google Analytics and Google AdSense now load **only after the visitor taps Accep
 
 ## Reviews of December 2026
 
-Both are written up in [docs/SECURITY_REVIEW_2026-12.md](docs/SECURITY_REVIEW_2026-12.md). The second one (29 December) tried the app as an experienced attacker would. It found 4 high and 7 medium issues, all fixed: a picture address that sent our server to other machines, one request that stopped the whole app, search-engine pages without a limit, crests that filled the memory, match pages that held everybody up, alerts sent to an attacker's address, agents' names in public data, a login that walked around the Worker, 30 MB without a login, a pasted line that took 17 seconds, and pages of a hijacked KHU site that could steer or stop our server.
+All three are written up in [docs/SECURITY_REVIEW_2026-12.md](docs/SECURITY_REVIEW_2026-12.md). The second one (29 December) tried the app as an experienced attacker would. It found 4 high and 7 medium issues, all fixed: a picture address that sent our server to other machines, one request that stopped the whole app, search-engine pages without a limit, crests that filled the memory, match pages that held everybody up, alerts sent to an attacker's address, agents' names in public data, a login that walked around the Worker, 30 MB without a login, a pasted line that took 17 seconds, and pages of a hijacked KHU site that could steer or stop our server.
+
+The third one, the same day, tried the features added after the second. It found 1 high and 5 medium issues, all fixed: one long address that stopped the whole app, game addresses that made it search the whole archive, small requests that made the database send megabytes, a link for the ground that could put advertising into fans' alerts, a "Watch live" button that led to other websites, and shop goods that could be given back twice.
 
 ## Since audit 8 (10–12 December 2026)
 
