@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 
 vi.mock("../api", () => ({ teamLogoUrl: (u) => u }));
 import LeagueTable from "./LeagueTable";
-import { pillLabel } from "./LeaguePills";
+import { cardLabel, pillLabel } from "./LeaguePills";
 
 const rows = [
   { position: "1", team: "Western Jaguars", team_url: "https://k/t/wj", played: "18", won: "12", drawn: "2", lost: "4", goal_diff: "24", points: "38", form: ["W", "W", "D", "L", "W"] },
@@ -18,7 +18,7 @@ describe("LeagueTable", () => {
     render(<LeagueTable data={rows} />);
     expect(heads()).toEqual(["#Position", "Team", "P", "GD", "Pts"]);
     expect(screen.getByText("+24")).toBeTruthy();
-    expect(screen.getByText("-30").className).toMatch(/neg/);
+    expect(screen.getByText("-30").className).toBe("lt-gd"); // one colour for all: colour is for the places that lead somewhere
   });
   it("full view adds W, D, L; form view shows the last five", () => {
     const { rerender } = render(<LeagueTable data={rows} view="full" />);
@@ -47,6 +47,10 @@ describe("LeagueTable", () => {
     expect(pillLabel("National League Men — Central Zone", "NLM-CZ")).toBe("National · Central");
     expect(pillLabel("National League Men — Pool A", "NLM-A")).toBe("National · Pool A");
     expect(pillLabel("National League Men — Playoffs", "NLM-PO")).toBe("National · Playoffs");
+    expect(["PLM", "SLW", "NLM-WZ"].map((code) => pillLabel("", code))).toEqual(["Premier Men", "Super Women", "National · Western"]); // no name came along
+    expect(pillLabel("Some Cup", "")).toBe("Some Cup");
+    expect(cardLabel("National League Men — Eastern Zone", "NLM-EZ")).toBe("Eastern Zone");
+    expect(cardLabel("Premier League Women", "PLW")).toBe("Premier Women");
     expect(pillLabel("National League Women", "NLW")).toBe("National Women");
     expect(pillLabel("Some Cup", "SC")).toBe("SC");
   });

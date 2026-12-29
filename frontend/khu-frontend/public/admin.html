@@ -2350,16 +2350,20 @@
   }
   const SH_LABEL = { pending_payment: 'Waiting for payment', paid: 'Paid: to prepare', processing: 'Being prepared', shipped: 'On the way', delivered: 'Delivered', failed: 'Payment failed', expired: 'Expired', cancelled: 'Cancelled' };
   const SH_NEXT = { paid: ['processing', 'shipped', 'delivered', 'cancelled'], processing: ['shipped', 'delivered', 'cancelled'], shipped: ['delivered', 'cancelled'] };
-  const SH_BTN = { processing: 'Preparing', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancel + refund' };
+  const SH_BTN = { processing: 'Start preparing', shipped: 'Mark as sent', delivered: 'Mark as delivered', cancelled: 'Cancel and refund' };
+  /** One order: what to send, to whom, and the next step as the one main button. The code and the receipt come last. */
   function shOrderRow(o) {
-    const actions = (SH_NEXT[o.status] || []).map((st) =>
-      h('button', { class: 'del-btn', style: 'background:transparent;color:inherit;border:1px solid currentColor;', onclick: () => shSetStatus(o, st) }, SH_BTN[st]));
-    const items = o.items.map((i) => `${i.qty} × ${i.name}${i.brand ? ' (' + i.brand + ')' : ''}`).join(', ') + (o.mpesa_receipt ? ' · M-Pesa ' + o.mpesa_receipt : '');
+    const quiet = 'background:transparent;color:inherit;border:1px solid var(--border, rgba(128,128,128,.4));';
+    const actions = (SH_NEXT[o.status] || []).map((st, i) =>
+      h('button', { class: 'del-btn', style: i ? quiet : 'background:#BB0000;color:#fff;border:1px solid #BB0000;', onclick: () => shSetStatus(o, st) }, SH_BTN[st]));
+    const line = (text, bold) => h('div', { class: 'empty-note', style: 'text-align:left;padding:2px 0;' + (bold ? 'font-weight:700;' : '') }, text);
     return h('div', { class: 'result-row', style: 'display:block;' },
-      h('div', {}, h('b', {}, o.order_id), ' · ', SH_LABEL[o.status] || o.status, ' · ', kes(o.total), ' · ', o.store_name),
-      h('div', { class: 'empty-note' }, `${o.customer_name} · ${o.phone} · ${o.town}, ${o.address}${o.note ? ' · Note: ' + o.note : ''}`),
-      h('div', { class: 'empty-note' }, items),
-      o.admin_note ? h('div', { class: 'empty-note', style: 'font-weight:700;' }, o.admin_note) : null,
+      h('div', {}, h('b', {}, o.items.map((i) => `${i.qty} × ${i.name}${i.brand ? ' (' + i.brand + ')' : ''}`).join(', '))),
+      line(`${SH_LABEL[o.status] || o.status}, ${kes(o.total)}, ${o.store_name}`),
+      line(`${o.customer_name}, ${o.phone}, ${o.town}, ${o.address}`),
+      o.note ? line('Note: ' + o.note) : null,
+      o.admin_note ? line(o.admin_note, true) : null,
+      line(`Order ${o.order_id}${o.mpesa_receipt ? ', M-Pesa ' + o.mpesa_receipt : ''}`),
       h('div', { style: 'margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;' }, actions));
   }
   async function shLoadOrders() {

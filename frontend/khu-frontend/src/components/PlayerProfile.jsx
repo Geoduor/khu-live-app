@@ -24,13 +24,13 @@ export function PlayerAvatar({ id, name, hasPhoto, size = 44, version }) {
   return <div className="pl-avatar pl-avatar-fallback" style={style} aria-hidden="true">{initials(name)}</div>;
 }
 
-/** "6 goals, 1 yellow" of one season, or "" when KHU's sheets name the player for nothing. */
-function record(s) {
-  const parts = [s?.goals && `${s.goals} ${s.goals === 1 ? "goal" : "goals"}`, ...["green", "yellow", "red"].map((c) => s?.[`${c}_cards`] && `${s[`${c}_cards`]} ${c}`)];
-  return parts.filter(Boolean).join(", ");
-}
-
+const COLOURS = ["green", "yellow", "red"];
 const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** "6 goals, 1 yellow card" of one season, or "" when KHU's sheets name the player for nothing. */
+function record(s) {
+  return [s?.goals && count(s.goals, "goal"), ...COLOURS.map((c) => s?.[`${c}_cards`] && count(s[`${c}_cards`], `${c} card`))].filter(Boolean).join(", ");
+}
 
 /** One player: photo, details, clubs, awards, tournaments for Kenya, and the goals and cards on record. */
 export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatch, onOpenKenya }) {
@@ -115,9 +115,9 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatc
             <div className="profile-block">
               <div className="profile-block-title">This season</div>
               <div className="pl-stats">
-                <div><b>{data.goals}</b><span>Goals</span></div>
+                <div><b>{data.goals}</b><span>{data.goals === 1 ? "Goal" : "Goals"}</span></div>
                 {data.has_stat_line && <div><b>{data.appearances}</b><span>Apps</span></div>}
-                {["green", "yellow", "red"].map((c) => (data.has_stat_line || data[`${c}_cards`] > 0) && <div key={c}><b>{data[`${c}_cards`]}</b><span>{c}</span></div>)}
+                {COLOURS.map((c) => (data.has_stat_line || data[`${c}_cards`] > 0) && <div key={c}><b>{data[`${c}_cards`]}</b><span>{c[0].toUpperCase() + c.slice(1)} {data[`${c}_cards`] === 1 ? "card" : "cards"}</span></div>)}
               </div>
               <div className="ts-note">KHU&apos;s match sheets name players for some games only, so there may be more.</div>
             </div>

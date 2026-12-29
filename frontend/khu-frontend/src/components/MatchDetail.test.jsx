@@ -30,7 +30,7 @@ describe("MatchDetail score card", () => {
   it("no comparison once the game has been played", async () => {
     render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
     await screen.findByText("Full time");
-    expect(screen.queryByText("Goals a game")).toBeNull();
+    expect(screen.queryByText("GF per game")).toBeNull();
   });
   it("a finished match: league, Full time, score, friendly date and venue", async () => {
     render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
@@ -46,13 +46,21 @@ describe("MatchDetail score card", () => {
     expect(await screen.findByText("Upcoming")).toBeTruthy();
     expect(screen.getByText("13:00")).toBeTruthy();
     expect(screen.getByText("Kick-off")).toBeTruthy();
-    expect(await screen.findByText("Goals a game")).toBeTruthy(); // the two clubs side by side, only before the game
+    expect(await screen.findByText("GF per game")).toBeTruthy(); // the two clubs side by side, only before the game
+  });
+  it("a match that is near says when it is, and its time stands there once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2099, 11, 1, 9, 0));
+    const { container } = render(<MatchDetail matchUrl="ns" onBack={() => {}} onOpenTeam={() => {}} />);
+    expect(await screen.findByText("In 18 days")).toBeTruthy();
+    expect(container.querySelector(".mh").textContent.match(/13:00/g)).toHaveLength(1);
+    vi.useRealTimers();
   });
   it("a game whose day has passed without a score is not upcoming", async () => {
     render(<MatchDetail matchUrl="old" onBack={() => {}} onOpenTeam={() => {}} />);
     expect(await screen.findByText("No score yet")).toBeTruthy();
     expect(screen.queryByText("Directions")).toBeNull();
-    expect(screen.queryByText("Goals a game")).toBeNull();
+    expect(screen.queryByText("GF per game")).toBeNull();
   });
   it("a game that was moved or postponed says so; only one that will be played shows the way", async () => {
     const { unmount } = render(<MatchDetail matchUrl="moved" onBack={() => {}} onOpenTeam={() => {}} />);

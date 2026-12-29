@@ -68,6 +68,12 @@ describe("MatchRows", () => {
     expect([...names].map((n) => n.previousSibling.querySelector(".mr-n").textContent)).toEqual(["Butali Warriors", "Kenya Police"]);
   });
 
+  it("names the league over its games and never shows KHU's code, not even when the name is missing", () => {
+    const { container } = render(<MatchRows matches={[fx({}), fx({ home_team: "Lakers", league: "", league_short: "SLW" }), fx({ home_team: "Bay Club", league: "", league_short: "NLM-SZ" })]} />);
+    expect([...container.querySelectorAll(".mr-lgh")].map((x) => x.textContent).sort()).toEqual(["National · Southern", "Premier League Men", "Super Women"]);
+    expect(container.textContent).not.toMatch(/PLM|SLW|NLM/);
+  });
+
   it("marks followed teams", () => {
     const { container } = render(<MatchRows matches={[fx({ home_team_url: "https://k/t/butali" })]} isFavorite={(u) => u === "https://k/t/butali"} />);
     expect(container.querySelectorAll(".mr-fav").length).toBe(1);

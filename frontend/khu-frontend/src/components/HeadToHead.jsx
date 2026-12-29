@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { getHeadToHead, peekHeadToHead, peekAllStandings, getAllStandings } from "../api";
+import { getHeadToHead, peekHeadToHead } from "../api";
+import { useCrests } from "../hooks/useCrests";
+import { pillLabel } from "./LeaguePills";
 import MatchPreview from "./MatchPreview";
 import TeamLogo from "./TeamLogo";
 import { shortDate } from "../utils/khuDate";
@@ -74,7 +76,7 @@ export default function HeadToHead({ a, b, league = "", before = "", limit = 0, 
               const hw = m.home_score > m.away_score, aw = m.away_score > m.home_score;
               return (
                 <li key={`${m.date}|${m.home_team}`} className="h2h-row">
-                  <span className="h2h-when">{shortDate(m.date)}<small>{m.league_short || m.season}</small></span>
+                  <span className="h2h-when">{[shortDate(m.date), pillLabel(m.league, m.league_short)].filter(Boolean).join(", ")}</span>
                   <span className={`h2h-team h2h-home${hw ? " won" : ""}`}>{m.home_team}</span>
                   <span className="h2h-score">{m.home_score}–{m.away_score}</span>
                   <span className={`h2h-team h2h-away${aw ? " won" : ""}`}>{m.away_team}</span>
@@ -93,33 +95,15 @@ export default function HeadToHead({ a, b, league = "", before = "", limit = 0, 
   );
 }
 
-/** A team's crest from the league tables this phone already has ("" if not found). */
-function crestFor(name, tables) {
-  const want = String(name || "").trim().toLowerCase();
-  const all = tables?.standings || {};
-  for (const blk of Object.values(all)) {
-    const row = (blk?.standings || []).find((r) => String(r.team || "").trim().toLowerCase() === want);
-    if (row?.team_logo_url) return row.team_logo_url;
-  }
-  return "";
-}
-
 /** Full page: every meeting of two teams (opened from a fixture with no KHU page, or a past result). */
 export function VersusView({ a, b, league, onBack }) {
-  // Crests come from the league tables: the phone's saved copy, or fetched once if opened from a link.
-  const [tables, setTables] = useState(() => peekAllStandings());
-  useEffect(() => {
-    if (tables) return undefined;
-    let alive = true;
-    getAllStandings().then((d) => { if (alive) setTables(d); }).catch(() => {});
-    return () => { alive = false; };
-  }, [tables]);
+  const crest = useCrests();
   return (
     <div className="section">
       <button className="back-btn" onClick={onBack}>← Back</button>
       <h2 className="vs-head">{a} <span>v</span> {b}</h2>
       <MatchPreview a={a} b={b} league={league} />
-      <HeadToHead a={a} b={b} league={league} aLogo={crestFor(a, tables)} bLogo={crestFor(b, tables)} />
+      <HeadToHead a={a} b={b} league={league} aLogo={crest(a)} bLogo={crest(b)} />
     </div>
   );
 }

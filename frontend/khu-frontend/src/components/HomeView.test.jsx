@@ -89,6 +89,9 @@ describe("HomeView", () => {
     expect(screen.getByText("Ulinzi Patriots")).toBeInTheDocument();
     expect(screen.queryByText("Old")).toBeNull();
     expect(screen.getByText("Sat 19 – Sun 20 Dec")).toBeInTheDocument();
+    const card = (team) => screen.getByText(team).closest(".hm-mini").textContent;
+    expect(card("Ulinzi Patriots")).toMatch(/^Eastern ZoneSun/); // the league by name, never by KHU's code
+    expect(card("Sikh Union")).toMatch(/^Premier Men.*Sat 19 Dec, 13:00$/); // a game to come says when, in full
   });
   it("features the next fixture when it is nearer than the last results", () => {
     at(2026, 11, 18);
@@ -150,7 +153,7 @@ describe("HomeView", () => {
     day.now = { day: key, games: [old] };
     const { unmount } = render(page);
     expect(await screen.findByText("On this day")).toBeInTheDocument();
-    expect(screen.getByText("Sailors").closest(".hm-mini")).toHaveTextContent(/PLM2018.*Sailors3.*Mvita XI1/);
+    expect(screen.getByText("Sailors").closest(".hm-mini")).toHaveTextContent(/Premier Men2018.*Sailors3.*Mvita XI1/);
     fireEvent.click(screen.getByText("Sailors")); // an old game without a page of its own opens every meeting of the two
     expect(versus).toHaveBeenCalledWith(expect.objectContaining({ a: "Sailors", b: "Mvita XI", league: "PLM" }));
     unmount();

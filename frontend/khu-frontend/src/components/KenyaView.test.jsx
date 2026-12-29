@@ -105,7 +105,7 @@ describe("Kenya's teams", () => {
     expect(go.onPlace).toHaveBeenLastCalledWith({ cat: "men", tid: "1936", view: null });
     expect(screen.getByRole("region", { name: "Against other countries" })).toHaveTextContent("Ghana1131720–27");
     fireEvent.click(screen.getByRole("button", { name: "Hockey5s" }));
-    expect(screen.getByText(/6 Hockey5s games on record since 2022: 3 won, 0 drawn, 3 lost/)).toBeInTheDocument();
+    expect(screen.getByText(/6 Hockey5s games on record since 2022: W3 D0 L3/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Most caps" })).toBeNull(); // caps are of the eleven
   });
   it("the overview: places on the world ranking and the road to the next big tournament", async () => {

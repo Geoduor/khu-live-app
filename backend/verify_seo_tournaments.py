@@ -104,6 +104,8 @@ b = st.tournament_page(CUP, cup, tn.compute_group_tables(cup), sc, date(2026, 12
 check("top scorers: two goals or more, escaped", "Ann &lt;i&gt;O&lt;/i&gt;" in b and "Bea" not in b)
 
 # --- the list of tournaments
+cups = {x["id"]: x["winners"] for x in c.get("/api/tournaments").json()["tournaments"]}
+check("the app's list names the winners of finished cups", cups == {"u18-cup": "India (men and women)", "lake-cup": "Otters (men) and Reeds (women)"})
 t = c.get("/api/seo/tournaments").text; p = text(t)
 check("list: newest first, with winners", p.index("Youth Hockey5s Cup 2026 Won by India (men and women)") < p.index("Edition 2026 Won by Otters (men) and Reeds (women)")
       and 'href="/tournaments/lake-cup"' in t)

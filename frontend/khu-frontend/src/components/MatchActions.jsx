@@ -4,8 +4,11 @@ import { isIOSDevice } from "../hooks/useInstallPrompt";
 import { FollowContext } from "../utils/navContext";
 import { BellIcon, CalendarIcon, RouteIcon } from "./HeaderIcons";
 
-/** Follows a match (kind "matches") or a country (kind "nations"), and turns this phone's alerts on when they are off. */
-export function AlertButton({ kind, id, info }) {
+/**
+ * Follows a match (kind "matches") or a country (kind "nations"), and turns this phone's alerts on when they are off.
+ * The one main button of its page until it has been tapped, or while there is nothing to be told about (main={false}).
+ */
+export function AlertButton({ kind, id, info, main = true }) {
   const follow = useContext(FollowContext);
   const [busy, setBusy] = useState(false);
   if (!follow || !id) return null;
@@ -18,7 +21,7 @@ export function AlertButton({ kind, id, info }) {
     setBusy(false);
     if (!ok) follow.open(); // blocked, or not possible here: that page says what to do
   };
-  return <button type="button" className={on ? "on" : ""} aria-pressed={on} disabled={busy} onClick={alertMe}><BellIcon />{on ? "Following" : "Alert me"}</button>;
+  return <button type="button" className={`ma-main ${on ? "on" : main ? "" : "ma-later"}`} aria-pressed={on} disabled={busy} onClick={alertMe}><BellIcon />{on ? "Following" : "Alert me"}</button>;
 }
 
 /** The way to a ground on the map (match_plan.ground on the server). */
@@ -37,8 +40,12 @@ export default function MatchActions({ match }) {
   return (
     <div className="ma">
       <AlertButton kind="matches" id={url} info={{ home: match.home_team, away: match.away_team, date: match.date, league: match.league_short || "" }} />
-      {calendar && <a href={isIOSDevice() ? apiLink(calendar.file) : calendar.google} target="_blank" rel="noopener noreferrer"><CalendarIcon />Calendar</a>}
-      <GroundLink ground={ground} />
+      {(calendar || ground) && (
+        <div className="ma-more">
+          {calendar && <a href={isIOSDevice() ? apiLink(calendar.file) : calendar.google} target="_blank" rel="noopener noreferrer"><CalendarIcon />Calendar</a>}
+          <GroundLink ground={ground} />
+        </div>
+      )}
     </div>
   );
 }

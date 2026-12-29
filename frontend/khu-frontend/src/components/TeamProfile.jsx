@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { friendlyDate, kickoff } from "../utils/khuDate";
+import { ordinal } from "../utils/ordinal";
 import { getTeamProfile, peekTeamProfile } from "../api";
+import { useCrests } from "../hooks/useCrests";
 import { teamKey } from "../hooks/useFavorites";
+import { pillLabel } from "./LeaguePills";
 import FollowStar from "./FollowStar";
 import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
@@ -23,6 +26,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
   const [data, setData] = useState(() => peekTeamProfile(teamUrl, teamName, league));
   const [loading, setLoading] = useState(() => !peekTeamProfile(teamUrl, teamName, league));
   const [tab, setTab] = useState("matches");
+  const crest = useCrests();
 
   useEffect(() => {
     const kept = peekTeamProfile(teamUrl, teamName, league);
@@ -69,7 +73,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
               <TeamLogo src={data.logo_url} name={data.team_name} className="team-profile-badge-img tp-badge" />
               <div className="tp-hero-text">
                 <h2 className="tp-name">{data.team_name || "Unknown Team"}</h2>
-                {data.position && <span className="tp-pos">#{data.position} in league</span>}
+                {data.position && <span className="tp-pos">{[ordinal(data.position), (data.league || pillLabel("", data.league_short)).replace(" — ", ", ")].filter(Boolean).join(", ")}</span>}
                 {old && <span className="tp-pos">Last season on record: {old}</span>}
               </div>
               {toggleFavorite && !old && <FollowStar on={Boolean(isFavorite?.(key))} name={data.team_name} onToggle={() => toggleFavorite(key, data.team_name)} />}
@@ -147,8 +151,9 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                             <b>{day}</b>
                             {time && <span>{time}</span>}
                           </span>
+                          <TeamLogo src={crest(f.opponent)} name={f.opponent} className="tp-crest" />
                           <span className="tp-opp">
-                            <span className="tp-opp-name">vs {f.opponent}</span>
+                            <span className="tp-opp-name">{f.opponent}</span>
                             {f.venue && <span className="tp-opp-sub">{f.venue}</span>}
                           </span>
                         </>
@@ -184,11 +189,12 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                           ) : (
                             <span className="tp-outcome tp-outcome-none" />
                           )}
+                          <TeamLogo src={crest(r.opponent)} name={r.opponent} className="tp-crest" />
                           <span className="tp-opp">
-                            <span className="tp-opp-name">vs {r.opponent}</span>
-                            <span className="tp-opp-sub">{[friendlyDate(r.date), r.venue].filter(Boolean).join(" · ")}</span>
+                            <span className="tp-opp-name">{r.opponent}</span>
+                            <span className="tp-opp-sub">{[splitDateTime(r.date).day, r.venue].filter(Boolean).join(" · ")}</span>
                           </span>
-                          <span className="tp-score">{r.result}</span>
+                          <span className="tp-score">{String(r.result || "").replace(/\s*-\s*/, "–")}</span>
                         </>
                       );
                       return canVersus(r.opponent) ? (
@@ -197,7 +203,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                           key={i}
                           className="tp-match th-row"
                           onClick={() => openVersus(r.opponent)}
-                          aria-label={`${me} v ${r.opponent}${r.result ? ` ${r.result}` : ""}, ${friendlyDate(r.date)}. Open head-to-head.`}
+                          aria-label={`${me} v ${r.opponent}${r.result ? ` ${r.result}` : ""}, ${splitDateTime(r.date).day}. Open head-to-head.`}
                         >
                           {inner}
                         </button>

@@ -22,8 +22,8 @@ describe("two clubs before their game", () => {
   it("puts them side by side from the league asked for, the better figure marked", async () => {
     render(<MatchPreview a="Butali Warriors" b="KENYA POLICE" league="PLM" />);
     await screen.findByText("Place");
-    expect([cells("Place"), cells("Points"), cells("Goals a game"), cells("Let in a game")]).toEqual([["2nd", "Place", "4th"], ["25", "Points", "18"], ["2.4", "Goals a game", "1.9"], ["0.9", "Let in a game", "0.7"]]);
-    expect([best("Place"), best("Points"), best("Goals a game"), best("Let in a game")]).toEqual([0, 0, 0, 2]);
+    expect([cells("Place"), cells("Points"), cells("GF per game"), cells("GA per game")]).toEqual([["2nd", "Place", "4th"], ["25", "Points", "18"], ["2.4", "GF per game", "1.9"], ["0.9", "GA per game", "0.7"]]);
+    expect([best("Place"), best("Points"), best("GF per game"), best("GA per game")]).toEqual([0, 0, 0, 2]);
     expect(screen.getAllByLabelText("Last results: W D L")).toHaveLength(2);
     await waitFor(() => expect(api.getStats).toHaveBeenCalledWith("PLM"));
   });

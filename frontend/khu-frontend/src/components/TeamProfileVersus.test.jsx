@@ -11,6 +11,7 @@ vi.mock("../api", () => ({
   teamLogoUrl: (u) => u, playerPhotoUrl: (id) => `/photo/${id}`,
   peekTeamProfile: () => null, getTeamProfile: () => Promise.resolve(answer.now || PROFILE),
   peekTeamHistory: () => null, getTeamHistory: () => Promise.resolve({ seasons: [] }),
+  peekAllStandings: () => ({ standings: { plm: { short: "PLM", standings: [{ team: "Wazalendo", team_logo_url: "https://k/waza.png" }] } } }),
 }));
 import TeamProfile from "./TeamProfile";
 
@@ -51,9 +52,20 @@ describe("Head-to-head from a team's page", () => {
     expect(screen.queryByRole("button", { name: /Follow/ })).toBeNull();
     answer.now = null;
   });
+  it("shows the place, W D L GF GA, H or A, and the crest of the other club", async () => {
+    answer.now = { ...PROFILE, position: 2, league: "Premier League Men", season_summary: { won: 10, drawn: 7, lost: 1, goals_for: 42, goals_against: 20 },
+      recent_results: [{ date: "13-12-2026 15:00", opponent: "Wazalendo", result: "3 - 1", outcome: "W", venue: "A" }] };
+    const { container } = render(<TeamProfile teamUrl="/t/butali" teamName="Butali Warriors" league="PLM" onBack={() => {}} />);
+    expect(await screen.findByText("2nd, Premier League Men")).toBeTruthy();
+    expect([...container.querySelectorAll(".tp-stats dt")].map((x) => x.textContent)).toEqual(["W", "D", "L", "GF", "GA"]);
+    const row = screen.getByText("Wazalendo").closest(".tp-match");
+    expect(row).toHaveTextContent(/WazalendoSun 13 Dec(?: 2026)? · A3–1/);
+    expect(row.querySelector("img")).toHaveAttribute("src", "https://k/waza.png");
+    answer.now = null;
+  });
   it("leaves the rows as plain text when there is nowhere to open", async () => {
     render(<TeamProfile teamUrl="/t/butali" teamName="Butali Warriors" league="PLM" onBack={() => {}} />);
-    expect(await screen.findByText("vs Wazalendo")).toBeTruthy();
+    expect(await screen.findByText("Wazalendo")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Open head-to-head/ })).toBeNull();
   });
 });

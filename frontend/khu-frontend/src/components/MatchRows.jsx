@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { OpenVersusContext } from "../utils/navContext";
 import { teamKey } from "../hooks/useFavorites";
+import { pillLabel } from "./LeaguePills";
 import TeamLogo from "./TeamLogo";
 import { parseKhuDate, dayHeading, kickoff } from "../utils/khuDate";
 
@@ -12,6 +13,7 @@ import { parseKhuDate, dayHeading, kickoff } from "../utils/khuDate";
  * page for it. Sharing lives on the match page.
  */
 
+/** The mark beside a match that did not go as planned; the line under it says the rest (statusLine). */
 const STATUS_SHORT = {
   postponed: "PPD", rescheduled: "MOVED", suspended: "STOP", abandoned: "ABD", cancelled: "OFF", awarded: "AWD",
 };
@@ -19,6 +21,9 @@ const STATUS_WORD = {
   postponed: "postponed", rescheduled: "moved", suspended: "suspended", abandoned: "abandoned",
   cancelled: "cancelled", awarded: "awarded",
 };
+
+/** "Semi-final" out of KHU's own label of a game. Its other labels ("PLM Match Sheets 2023 ssn") say nothing to a fan. */
+export const roundOf = (m) => (/^(quarter|semi)?-?final$|^third place$/i.test(m.matchday || "") ? m.matchday : "");
 
 /** One plain-English line telling fans what happened to the match. */
 export function statusLine(match) {
@@ -138,8 +143,7 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
     off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? "live now" : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
   ].join(", ");
   const goals = (side) => { const names = formatScorers((m.scorers || []).filter((s) => s.team === side)); return names && <div className="mr-goals">{names}</div>; };
-  // "Final", "Semi-final · Multimedia University won 3-2 on shoot-outs". KHU's other labels ("PLM Match Sheets 2023 ssn") say nothing.
-  const round = [/^(quarter|semi)?-?final$|^third place$/i.test(m.matchday || "") ? m.matchday : "", m.score_note].filter(Boolean).join(" · ");
+  const round = [roundOf(m), m.score_note].filter(Boolean).join(" · "); // "Semi-final · Multimedia University won 3-2 on shoot-outs"
   const fav = (side) => Boolean(isFavorite && isFavorite(teamKey(m[`${side}_team_url`], m[`${side}_team`])));
 
   return (
@@ -202,12 +206,7 @@ export default function MatchRows({ matches, onOpenMatch, isFavorite, newestFirs
             </div>
             {day.leagues.map((lg) => (
               <div key={`${lg.code}|${lg.name}`} className="mr-lg">
-                {!oneLeague && (lg.code || lg.name) && (
-                  <div className="mr-lgh">
-                    {lg.code && <span className="mr-code">{lg.code}</span>}
-                    {lg.name && <span className="mr-lname">{lg.name}</span>}
-                  </div>
-                )}
+                {!oneLeague && (lg.name || lg.code) && <div className="mr-lgh"><span className="mr-lname">{lg.name || pillLabel("", lg.code)}</span></div>}
                 {lg.matches.map((m, i) => (
                   <MatchRow key={m.match_key || m.match_url || `${m.home_team}|${m.away_team}|${m.date}|${i}`} m={m}
                     onOpenMatch={onOpenMatch} openVersus={openVersus} isFavorite={isFavorite} />

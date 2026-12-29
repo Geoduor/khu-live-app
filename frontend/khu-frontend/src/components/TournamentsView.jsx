@@ -1,4 +1,4 @@
-import { ordinal } from "../utils/ordinal";
+import { stageLabel } from "../utils/stages";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { PinIcon, TrophyIcon } from "./Icons";
 import { getTournaments, getTournament, getTournamentMatch, peekTournaments } from "../api";
@@ -12,7 +12,7 @@ import { Lineups, Officials, Shootout } from "./GameDetail";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 import { daysBetween, parseDate, startsLabel, todayKey, weekdayRange } from "../utils/days";
 
-const STATUS_LABEL = { upcoming: "Upcoming", ongoing: "Live now", completed: "Completed" };
+const STATUS_LABEL = { upcoming: "Upcoming", ongoing: "On now", completed: "Finished" };
 
 function fmt(s, withYear) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
@@ -91,18 +91,7 @@ export function orderDivisions(names) {
 const SEP = " – ";
 const catOf = (stage) => (stage.includes(SEP) ? stage.split(SEP)[0] : "");
 const stageName = (stage) => (stage.includes(SEP) ? stage.split(SEP).slice(1).join(SEP) : stage);
-// Stage codes from FIH schedules ("SF", "9/12", "3/4") in words; other names as entered.
-export function stageLabel(name) {
-  const s = (name || "").trim();
-  if (/^sf$/i.test(s)) return "Semi-finals";
-  if (/^qf$/i.test(s)) return "Quarter-finals";
-  const m = s.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (m) {
-    const a = Number(m[1]), b = Number(m[2]);
-    return b === a + 1 ? `${ordinal(a)} place` : `${ordinal(a)}–${ordinal(b)} place`;
-  }
-  return s;
-}
+export { stageLabel };
 const hasScore = (m) => m.home_score != null && m.away_score != null;
 const dayKey = (s) => (s || "").slice(0, 10);
 const dayLabel = (s, opts = { weekday: "long", day: "numeric", month: "short" }) => {
@@ -146,14 +135,13 @@ export function buildPools(active, confDiv, groupTables, divGames) {
 
 const FlagIf = ({ name, size }) => (flagFor(name) ? <Flag name={name} size={size} /> : null);
 
-function ProgressRing({ played, total }) {
-  const pct = total ? Math.min(1, played / total) : 0;
-  const r = 15, c = 2 * Math.PI * r;
+/** How far a tournament is that is on now: a bar, and the same in words. */
+function Progress({ played, total }) {
   return (
-    <svg className="cx-ring" viewBox="0 0 36 36" aria-hidden="true">
-      <circle cx="18" cy="18" r={r} className="cx-ring-bg" />
-      <circle cx="18" cy="18" r={r} className="cx-ring-fg" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 18 18)" />
-    </svg>
+    <span className="cx-tprog">
+      <i aria-hidden="true"><b style={{ width: `${Math.min(100, (100 * played) / total)}%` }} /></i>
+      {played} of {total} games played
+    </span>
   );
 }
 
@@ -192,7 +180,7 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
       <div className="sec-head">
         <span className="sec-title">Tournaments</span>
       </div>
-      <div className="tour-note">Hosted tournaments and festivals — separate from league standings.</div>
+      <div className="tour-note">Cups and festivals. Their games do not count in the league tables.</div>
       {error ? (
         <ErrorState title="Could not load tournaments" message={error} />
       ) : list === null ? (
@@ -205,24 +193,20 @@ export default function TournamentsView({ selectedId: selectedProp, onSelect, de
             const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.start_date || "");
             const day = d ? +d[3] : "";
             const mon = d ? new Date(+d[1], +d[2] - 1, 1).toLocaleDateString("en-GB", { month: "short" }).toUpperCase() : "TBC";
-            const games = t.matches_total > 0;
             return (
               <button key={t.id} type="button" className={`cx-tcard cx-tcard-${st}`} onClick={() => setSelectedId(t.id)}>
                 <span className="cx-tdate" aria-hidden="true"><b>{day}</b><span>{mon}</span></span>
                 <span className="cx-tbody">
                   <span className="cx-tline">
-                    <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{st === "upcoming" ? startsLabel(t) : STATUS_LABEL[st] || t.status}</span>
-                    <span className="cx-tdates">{dateRange(t)}</span>
+                    {/* Colour only for what is coming or on: a finished cup says so in plain grey. */}
+                    {st !== "completed" && <span className={`cx-pill cx-pill-${st}`}>{st === "ongoing" && <i className="cx-dot" />}{st === "upcoming" ? startsLabel(t) : STATUS_LABEL[st] || t.status}</span>}
+                    <span className="cx-tdates">{st === "completed" && `${STATUS_LABEL.completed}, `}{dateRange(t)}</span>
                   </span>
                   <span className="cx-tname">{t.name}</span>
-                  {t.venue && <span className="cx-tvenue"><PinIcon size={12} />{t.venue}</span>}
+                  {st === "completed" && t.winners ? <span className="cx-twon"><TrophyIcon size={14} />{t.winners}</span>
+                    : t.venue && <span className="cx-tvenue"><PinIcon size={12} />{t.venue}</span>}
+                  {st === "ongoing" && t.matches_total > 0 && <Progress played={t.matches_played} total={t.matches_total} />}
                 </span>
-                {games && (
-                  <span className="cx-tprog" aria-label={`${t.matches_played} of ${t.matches_total} matches played`}>
-                    <ProgressRing played={t.matches_played} total={t.matches_total} />
-                    <span className="cx-tprog-n">{t.matches_played}<small>/{t.matches_total}</small></span>
-                  </span>
-                )}
               </button>
             );
           })}
@@ -486,7 +470,7 @@ function FormDots({ form }) {
 
 /** The opening card: what, when and where, and where things stand. */
 function Hero({ t, st, facts, live, champions }) {
-  const status = st === "upcoming" ? startsLabel(t) : st === "ongoing" ? (live > 0 ? `${live} ${live === 1 ? "game" : "games"} live` : "On now") : "Completed";
+  const status = st === "upcoming" ? startsLabel(t) : st === "ongoing" ? (live > 0 ? `${live} ${live === 1 ? "game" : "games"} live` : "On now") : "Finished";
   return (
     <header className={`tn-hero tn-hero-${st}`}>
       <div className={`tn-status tn-status-${st}`}>{st === "ongoing" && live > 0 && <i className="tn-dot" aria-hidden="true" />}{status}</div>
@@ -508,7 +492,7 @@ function Hero({ t, st, facts, live, champions }) {
             </div>
           ))}
         </div>
-      ) : facts.length > 0 && (
+      ) : facts.length > 1 && (
         <dl className="tn-facts">
           {facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
         </dl>
@@ -542,7 +526,7 @@ function PoolTable({ pool, formOf, pick, onShare }) {
             <tr key={r.team} className={`${(pick ? r.team === pick : isKenya(r.team)) ? "cx-row-ke" : ""}${r.played ? "" : " tn-zero"}`}>
               <td className="cx-tl"><span className="cx-tcell"><span className="cx-pos">{r.position}</span><FlagIf name={r.team} size="sm" /><span className="cx-tn">{r.team}</span></span></td>
               <td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td>
-              <td className={r.goal_diff > 0 ? "cx-gd-p" : r.goal_diff < 0 ? "cx-gd-n" : ""}>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
+              <td>{r.goal_diff > 0 ? `+${r.goal_diff}` : r.goal_diff}</td>
               <td className="cx-pts">{r.points}</td>
               {hasForm && <td className="cx-hide-xs"><FormDots form={formOf(pool.group, r.team)} /></td>}
             </tr>

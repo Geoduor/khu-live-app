@@ -46,7 +46,7 @@ Place an order from a phone with a Safaricom number. In sandbox the prompt is si
 
 ## Day to day
 
-- **Orders** list shows what to pack and where to deliver. Use *Preparing → Shipped → Delivered*.
-- **Cancel + refund** returns the stock and adds a "refund due" note. Refunds are sent from your M-Pesa portal by you (the app does not move money out).
+- **Orders** list shows what to pack and where to deliver. The red button is always the next step: *Start preparing → Mark as sent → Mark as delivered*. The buyer sees the same steps on the order's page.
+- **Cancel and refund** returns the stock and adds a "refund due" note. Refunds are sent from your M-Pesa portal by you (the app does not move money out).
 - **Settlement** per store is on the Shop tab; pay stores from the paybill/till on your agreed schedule.
 - Orders are included in the nightly backup (they contain personal data: protect the bucket).

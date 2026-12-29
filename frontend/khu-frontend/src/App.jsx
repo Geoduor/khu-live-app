@@ -526,7 +526,7 @@ function App() {
       {/* Bottom Nav */}
       <ScoreTicker live={live} results={results} fixtures={fixtures}
         onOpenMatch={tickerOpenMatch} onOpenTournament={tickerOpenTournament}
-        hidden={Boolean(overlay) || (tab === "tournaments" && Boolean(cups.tid))} />
+        hidden={Boolean(overlay) || (tab === "tournaments" && Boolean(cups.tid))} onlyLive={tab === "fixtures" || tab === "results"} />
       <nav className="bnav" aria-label="Main">
         {TABS.map(t => {
           const active = tab === t.id && !overlay;

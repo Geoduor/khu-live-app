@@ -1,8 +1,19 @@
 import { useEffect, useState } from "react";
 import { getTeamHistory, peekTeamHistory } from "../api";
 import ClubHonours from "./ClubHonours";
+import { pillLabel } from "./LeaguePills";
 import LoadingState from "./LoadingState";
+import TeamLogo from "./TeamLogo";
+import { useCrests } from "../hooks/useCrests";
 import { shortDate } from "../utils/khuDate";
+import { wdl } from "../utils/record";
+
+/** The league a team played a season in: the one of most of its games. */
+function leagueOf(matches) {
+  const n = {};
+  matches.forEach((m) => { const l = pillLabel(m.league, m.league_short); if (l) n[l] = (n[l] || 0) + 1; });
+  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || "";
+}
 
 /**
  * Every result of a team in every season we hold (this season plus the imported
@@ -13,6 +24,7 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
   const [data, setData] = useState(() => (teamName ? peekTeamHistory(teamName, league) : null));
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(null); // season shown open; null = the newest
+  const crest = useCrests();
 
   useEffect(() => {
     if (!teamName) return undefined;
@@ -49,13 +61,13 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
       </div>
       <ClubHonours teamName={teamName} data={data} league={league} onOpenVersus={onOpenVersus} />
       {seasons.map((s) => {
-        const isOpen = current === s.season;
+        const isOpen = current === s.season, main = leagueOf(s.matches);
+        const other = (m) => { const l = pillLabel(m.league, m.league_short); return l === main ? "" : l; }; // the play-offs, a cup
         return (
           <section key={s.season} className="th-season">
             <button type="button" className="th-season-h" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? "" : s.season)}>
               <span className="th-year">{s.season}</span>
-              <span className="th-rec">P{s.played} · W{s.won} D{s.drawn} L{s.lost}</span>
-              <span className="th-goals">{s.goals_for}–{s.goals_against}</span>
+              <span className="th-rec">{main && <b>{main}</b>}P{s.played} · {wdl(s)} · {s.goals_for}–{s.goals_against}</span>
               <span className="th-chev" aria-hidden="true">▾</span>
             </button>
             {isOpen && (
@@ -69,9 +81,10 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
                     aria-label={`${m.outcome === "W" ? "Won" : m.outcome === "L" ? "Lost" : "Drew"} ${m.goals_for}–${m.goals_against} ${m.home ? "at home to" : "away to"} ${m.opponent}, ${shortDate(m.date)}. Open every meeting.`}
                   >
                     <span className={`form-dot tp-outcome form-${m.outcome}`}>{m.outcome}</span>
+                    <TeamLogo src={crest(m.opponent)} name={m.opponent} className="tp-crest" />
                     <span className="tp-opp">
-                      <span className="tp-opp-name">{m.home ? "vs" : "at"} {m.opponent}</span>
-                      <span className="tp-opp-sub">{[shortDate(m.date), m.league_short, m.venue].filter(Boolean).join(" · ")}</span>
+                      <span className="tp-opp-name">{m.opponent}</span>
+                      <span className="tp-opp-sub">{[shortDate(m.date), m.home ? "H" : "A", m.venue, other(m)].filter(Boolean).join(" · ")}</span>
                     </span>
                     <span className="tp-score">{m.goals_for}–{m.goals_against}</span>
                   </button>

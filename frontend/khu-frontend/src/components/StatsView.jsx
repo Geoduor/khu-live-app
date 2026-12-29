@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStats, peekStats } from "../api";
 import { shortDate } from "../utils/khuDate";
+import { wdl } from "../utils/record";
 import { renderScorersCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
@@ -58,14 +59,14 @@ function CardCount({ player }) {
   );
 }
 
-const record = (r) => `points, ${r.won}W ${r.drawn}D ${r.lost}L`;
+// [name on the button, words under the value, words under the club]
 const CLUBS = {
-  attack: ["Scored", (r) => `${(r.value / r.games).toFixed(1)} a game`],
-  defence: ["Let in", (r) => `${(r.value / r.games).toFixed(1)} a game`],
+  attack: ["Goals for", (r) => `${(r.value / r.games).toFixed(1)} a game`],
+  defence: ["Goals against", (r) => `${(r.value / r.games).toFixed(1)} a game`],
   clean_sheets: ["Clean sheets", (r) => `in ${games(r.games)}`],
   unbeaten: ["Unbeaten", (r, now) => (r.on && now ? "still going" : "in a row")],
-  home: ["Home", record],
-  away: ["Away", record],
+  home: ["Home", () => "points", wdl],
+  away: ["Away", () => "points", wdl],
 };
 
 function Clubs({ teams, now, leagueShort, onOpenTeam }) {
@@ -75,7 +76,7 @@ function Clubs({ teams, now, leagueShort, onOpenTeam }) {
   if (!kind) return null;
   const rows = teams[kind].map((r) => ({
     key: r.team, value: r.value, ranked: true,
-    show: { logo: r.team_logo_url, name: r.team, sub: "", value: r.value, note: CLUBS[kind][1](r, now), onOpen: () => onOpenTeam(r.team_url, r.team, leagueShort) },
+    show: { logo: r.team_logo_url, name: r.team, sub: CLUBS[kind][2]?.(r) || "", value: r.value, note: CLUBS[kind][1](r, now), onOpen: () => onOpenTeam(r.team_url, r.team, leagueShort) },
   }));
   return (
     <Card title="Clubs" rows={rows} list={kind}>

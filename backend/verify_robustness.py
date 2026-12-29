@@ -216,7 +216,7 @@ m = main.build_team_profile_from_cache("Gorillas", "", "NLM-EZ")
 check("SLW Gorillas gets only SLW data", w["position"] == 2 and [r["opponent"] for r in w["recent_results"]] == ["Lady X"], str(w["recent_results"]))
 check("NLM-EZ Gorillas gets only NLM-EZ data", m["position"] == 5 and [r["opponent"] for r in m["recent_results"]] == ["Men Y"], str(m["recent_results"]))
 u = main.build_team_profile_from_cache("Gorillas", "https://kenyahockeyunion.org/t/gor-m")
-check("URL alone pins the right league", u["league_short"] == "NLM-EZ" and [r["opponent"] for r in u["recent_results"]] == ["Men Y"])
+check("URL alone pins the right league", (u["league_short"], u["league"]) == ("NLM-EZ", "National League Men — Eastern Zone") and [r["opponent"] for r in u["recent_results"]] == ["Men Y"])
 main.cache["standings"].clear(); main.cache["standings"].update(_saved[0]); main.cache["fixtures_results"] = _saved[1]
 
 print("10. Season snapshots are append-only; off-site backup")
