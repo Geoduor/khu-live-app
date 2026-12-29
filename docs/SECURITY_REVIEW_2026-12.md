@@ -8,6 +8,9 @@ the admin and agent pages, the hosting headers, and the third-party packages.
 the same change, each with a test in `backend/verify_security_dec2026.py`
 (plus the edge test in `edge/worker.test.mjs`).
 
+**A second review on 29 December 2026 found more, four of them serious.** All are
+fixed too: see [the end of this page](#second-review-29-december-2026).
+
 Severity scale: **Critical** (anyone can take over or steal data now) ·
 **High** (serious damage with little effort) · **Medium** (real damage, but
 needs a condition or effort) · **Low** (small impact or hard to use).
@@ -232,3 +235,189 @@ printed masked.
 Limit: a pattern scan only finds strings shaped like known secrets. A tool
 such as gitleaks also flags high-entropy strings in unusual formats; run
 `gitleaks git -v` from the repo root to add that check.
+
+## Second review, 29 December 2026
+
+The question this time: what would an experienced attacker do with only the app's
+address, or with one stolen agent login? Every attack was tried on a copy of the
+app on one computer, never on the live site. The times below come from there.
+
+**Result:** 4 high and 7 medium issues and a list of low ones, all fixed.
+Tests: `backend/verify_security_dec2026b.py` (45 of its checks fail on the code
+as it was before) and `edge/worker.test.mjs`.
+
+### 1. A picture address could send our server anywhere (High)
+
+**What it was:** the server fetches club crests from KHU's site, and first checks
+that the address is KHU's. The check and the program that makes the request read
+some addresses differently. In
+`http://127.0.0.1:8000\@www.kenyahockeyunion.org/wp-content/x.png` the check saw
+KHU, but the request went to `127.0.0.1`.
+
+**How an attacker would use it:** without a login, make our server call any
+machine it can reach, learn from the answers which ones exist, and show their own
+pictures from our address.
+
+**Fix:** both readings must name the same machine, and only the usual web ports
+are allowed. An address with a backslash, a line break or a user name in it is
+refused (`where_to`). File: `backend/scraper.py`.
+
+### 2. One request could stop the whole app (High)
+
+**What it was:** when a request does not have the right form, the web framework
+answers with a list of what is wrong. That answer repeated the whole request once
+for every mistake, and it was put together in the one place where everybody's
+requests are served.
+
+**How an attacker would use it:** send 0.9 MB of junk without a login. The app
+stood still for 10 to 19 seconds for everyone. Repeat, and it never comes back.
+
+**Fix:** the answer names the first 20 mistakes and repeats nothing. Fans can send
+128 KB at most (it was 1 MB). File: `backend/main.py`.
+
+### 3. The search-engine pages had no limit at all (High)
+
+**What it was:** the pages for Google (`/api/seo/...`) are kept at the edge, so
+they did not count against the limit per visitor. But a made-up option (`?x=1`)
+or a cookie skipped the kept copy, and then nothing counted the request.
+
+**How an attacker would use it:** one simple loop. The site map alone took the
+server two thirds of a second, so two requests a second kept it fully busy.
+
+**Fix:** options, cookies and logins are left out for these pages, so the kept
+copy always answers. What does reach the API is counted (`RL_SEO`, 300 a minute
+per address). Reading the same dates again and again was half of the work of the
+slowest pages; they are remembered now. A list of 900 results takes 59 ms where it
+took 458. Files: `edge/worker.js`, `edge/wrangler.toml`, `backend/scraper.py`,
+`backend/main.py`.
+
+### 4. Crests could fill the server's memory (High)
+
+**What it was:** up to 500 crests were kept in memory, of up to 2 MB each. That is
+1 GB, and the server has 512 MB. The same picture with `?x=1`, `?x=2` and so on
+counted as a new one every time.
+
+**How an attacker would use it:** ask for one big picture of KHU's again and again,
+with a different ending each time. 150 requests kept 315 MB. At the 120 a minute
+one visitor may send, the server would have run out of memory in about two minutes.
+
+**Fix:** 40 MB for all crests together. Pictures that are in none of our tables
+and lists are fetched 30 times a minute at most, for all visitors together.
+Crests wait for KHU in threads of their own. File: `backend/main.py`.
+
+### 5. Match pages held everybody up while KHU's site was slow (Medium)
+
+**What it was:** a match page is read from KHU's site when a fan opens it. While
+KHU is slow, or shows its "one moment" page, each of those waits holds one of the
+40 threads that serve everybody.
+
+**How an attacker would use it:** open 45 match pages at such a moment. The list of
+leagues then took 21 seconds for all other visitors.
+
+**Fix:** six match pages at once, 60 a minute, and none while KHU blocks us. A page
+that just failed is not asked for again for a minute. Everybody else gets the page
+of the last minute, or the game as it is in our own lists, at once.
+File: `backend/main.py`.
+
+### 6. Alerts could be sent to an attacker's machine (Medium)
+
+**What it was:** the same trick as in 1, in the sign-up for alerts.
+`https://evil.example\.push.apple.com/x` looked like Apple's address and led to
+`evil.example`.
+
+**Fix:** the same check (`where_to`). A key that no real phone can have is refused
+as well. File: `backend/main.py`.
+
+### 7. Agents' names could be read by anyone (Medium)
+
+**What it was:** each score carries the name of the person who typed it in. The app
+does not show it, but the data behind the app had it: in the results, a
+tournament's page, the match history and the match notices.
+
+**Fix:** only the admin and the agents get those names now. Backups still hold
+them. Files: `backend/main.py`, `backend/database.py`, `admin.html`, `agent.html`.
+
+### 8. A login written differently walked around the Worker's checks (Medium)
+
+**What it was:** `/api/admin/logi%6e` is the same address as `/api/admin/login` to
+the API, but not to the Worker. So its limit of 5 logins a minute and the human
+check (Turnstile) were both skipped, and the same for shop orders. The API's own
+limits still held: 5 tries per address, then the lockouts.
+
+**Fix:** the Worker reads the address the way the API does before it decides.
+File: `edge/worker.js`.
+
+### 9. Anyone could send 30 MB to a staff address (Medium)
+
+**What it was:** the size limit looked at the address, not at the login. All of the
+30 MB was read and gone through before the login was checked.
+
+**Fix:** 30 MB only with a valid admin login, 1 MB for agents, 128 KB for
+everybody else. The Worker stops reading at the same sizes.
+Files: `backend/main.py`, `edge/worker.js`.
+
+### 10. One pasted line could stop the app for 17 seconds (Medium)
+
+**What it was:** in "Paste results", a line with a letter, 5,990 spaces and another
+letter took 17 seconds to read, and nobody else was served in that time. It needs
+an agent's login. Audit 8 had tested long lines, but not this one.
+
+**Fix:** spaces are reduced to one, and a line is cut at 200 characters.
+File: `backend/tournament_ingest.py`.
+
+### 11. KHU's site, once hijacked, could steer or stop our server (Medium)
+
+**What it was:** the library that reads KHU's site (cloudscraper) still knew an old
+browser check of Cloudflare's. For any page that looked like that check, it did
+what the page said: it waited as long as the page named, and sent an answer to the
+address the page named. Our own code read pages of any length.
+
+**How an attacker would use it:** they need to take over KHU's site first. One page
+then makes our server send a request to any machine it can reach, past the checks
+of point 1, or keeps it waiting for hours. A score of 16,000 digits stopped the
+whole app for 15 seconds, and a page without end filled its memory.
+
+**Fix:** that part of the library is switched off (`khu_session`). Cloudflare gave
+the old check up years ago. Reading stops at 10 MB, and a page of more than
+100,000 tags is not taken apart (a list of 400 games has 14,000). Only the start of
+a score or a name is read. One way of reading KHU's league pages followed
+redirects to other sites; it stays on KHU's now.
+Files: `backend/scraper.py`, `backend/league_seasons.py`, `backend/past_seasons.py`.
+
+### 12. Smaller ones (Low)
+
+- Switching an agent off and on again brought a copied login back to life. Their
+  logins are now deleted when they are switched off.
+- Phone numbers of shop customers and the addresses of alerts stood in the server's
+  request log. They are masked now.
+- A flood of other visitors, or a shorter limit with the same name, could reset the
+  counter that stops password guessing.
+- A table we do not have yet was read from KHU again for every visitor who asked.
+- An odd letter in the payment address gave an error 500 instead of "not found".
+- A line break in a team's name could add a line to a calendar file.
+- A team's page for search engines repeated what a link had added to its address.
+
+### Checked again and found safe
+
+- `npm audit`: 0. `pip-audit`: nothing in the pinned packages. Pillow, which comes
+  along with the PDF reader, has one known flaw (CVE-2026-137940) and no fixed
+  version yet. It needs a program that does arithmetic on pictures, and the app
+  never uses Pillow itself.
+- Every line ever added to the repository was searched for keys and passwords
+  again. Only the retired key of July 2026 is there, as found on 18 December.
+- Every search pattern in the server's code (244 of them) was timed against text
+  made to slow it down. The slow ones that are left only get short texts, or
+  pages of FIH's and YouTube's.
+- All tests pass on Python 3.11.9, the version on Render (two of them only with
+  Windows' own way of writing dates, because this was a Windows computer). Those
+  that `AGENT.md` asks for on Postgres pass there too, and so does the new one.
+
+### Still open
+
+- On the other kept pages, `?x=1` or a cookie still skips the copy. Those requests
+  count against the 120 a minute per visitor, and each costs the API less now.
+- An agent's password cannot be changed. To replace one, switch the agent off and
+  make a new user name.
+- Points 3, 8 and 9 are in the Worker. A merge into `main` updates it too, because
+  Cloudflare builds it from there. If the check "Workers Builds: khu-edge" on `main`
+  fails, the old Worker stays: run `wrangler deploy` in `edge/` then.

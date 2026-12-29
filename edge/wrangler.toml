@@ -37,3 +37,10 @@ name = "RL_API"
 type = "ratelimit"
 namespace_id = "1003"
 simple = { limit = 120, period = 60 }
+
+# Search-engine pages the API has to make (copies kept here do not count). They all come from Vercel's few addresses.
+[[unsafe.bindings]]
+name = "RL_SEO"
+type = "ratelimit"
+namespace_id = "1004"
+simple = { limit = 300, period = 60 }

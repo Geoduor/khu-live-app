@@ -279,6 +279,8 @@ python verify_seo_tournaments.py   # search-engine pages: tournaments, latest re
 python verify_indexnow.py          # telling Bing about new and changed pages
 python verify_roundups.py          # weekly round-up: real-results text, drafts, publishing, article pages
 python verify_audit6.py            # security audit 6
+python verify_security_dec2026.py  # security review of December 2026
+python verify_security_dec2026b.py # the second one: each attack tried again
 cd .. && node edge/worker.test.mjs # Worker rate-limit keys, cache and retry (run from the repo root)
 cd frontend/khu-frontend && node sw.test.mjs   # service worker rules
 cd ../../backend

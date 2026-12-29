@@ -87,6 +87,33 @@ async function turnstileOk(request, env, ip) {
   } catch (e) { return false; }
 }
 
+// The most one request may carry, as in the API itself (backend/main.py, _body_limit).
+function bodyLimit(request, url) {
+  if (!url.pathname.startsWith("/api/admin/")) return 128 * 1024;
+  return request.headers.has("x-admin-token") ? 25 * 1024 * 1024 : 1024 * 1024; // backups and PDFs; an agent's photo
+}
+
+// The body, or null when it is bigger than that. Stops reading there: this Worker has 128 MB for everybody it serves.
+async function readBody(request, most) {
+  if (Number(request.headers.get("Content-Length") || 0) > most) return null;
+  if (!request.body) return new ArrayBuffer(0);
+  const parts = [], reader = request.body.getReader();
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts).arrayBuffer();
+    size += value.byteLength;
+    if (size > most) { reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+}
+
+// The path as the API reads it, or null if it cannot be read. To the API %6e is the letter n and %2F a slash, and a
+// double slash can become one on the way there. "/api/admin/logi%6e" was a login that no limit counted and no human
+// check stopped. The address itself is passed on as it came: the admin page writes a slash in a team's name as %2F.
+function plainPath(url) {
+  try { return decodeURIComponent(url.pathname).replace(/[\\/]+/g, "/"); } catch (e) { return null; }
+}
+
 function toBackend(request, env, url, ip, body) {
   const headers = new Headers(request.headers);
   for (const h of [...headers.keys()]) if (h.startsWith("x-edge-") || h.startsWith("cf-") || h === "x-forwarded-for" || h === "host") headers.delete(h);
@@ -313,7 +340,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const ip = request.headers.get("CF-Connecting-IP") || "";
-    if (!url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
+    const path = plainPath(url);
+    if (path === null || !url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (!env.BACKEND_URL || !env.EDGE_KEY) return reply(request, env, 503, "The app is being set up. Try again shortly.");
 
     if (url.pathname.startsWith(CALLBACK_PREFIX)) return handleCallback(request, env, url);
@@ -321,12 +349,21 @@ export default {
     if (!["GET", "HEAD", "POST", "DELETE", "OPTIONS"].includes(request.method)) return reply(request, env, 405, "Not allowed.");
 
     // Cheapest checks first: flood limits, then the human check, so bad traffic never costs Render anything.
-    if (request.method === "POST" && LOGIN_PATHS.has(url.pathname)) {
+    if (request.method === "POST" && LOGIN_PATHS.has(path)) {
       if (await limited(env.RL_LOGIN, ipKey(ip))) return reply(request, env, 429, "Too many login attempts. Wait a minute and try again.", { "Retry-After": "60" });
       if (!(await turnstileOk(request, env, ip))) return reply(request, env, 403, "Please complete the human check and try again.");
-    } else if (request.method === "POST" && url.pathname === "/api/shop/orders") {
+    } else if (request.method === "POST" && path === "/api/shop/orders") {
       if (await limited(env.RL_ORDER, ipKey(ip))) return reply(request, env, 429, "Too many orders from this connection. Wait a minute and try again.", { "Retry-After": "60" });
       if (!(await turnstileOk(request, env, ip))) return reply(request, env, 403, "Please complete the human check and try again.");
+    }
+    // Search-engine pages are the same for everybody, so options, cookies and logins are left out. With ?x=1 or a cookie
+    // the kept copy was skipped, the API had to draw the page again (up to half a second), and nothing counted that.
+    const seoPage = request.method === "GET" && url.pathname.startsWith("/api/seo/");
+    if (seoPage) {
+      url.search = "";
+      const headers = new Headers(request.headers);
+      for (const h of SECRET_HEADERS) headers.delete(h);
+      request = new Request(request, { headers });
     }
     // A copy kept here is answered first: it costs the API nothing, so it is not counted below.
     const store = globalThis.caches && globalThis.caches.default;
@@ -334,18 +371,19 @@ export default {
     const known = ttl ? await keptCopy(request, env, ctx, url, ip, ttl, store) : null;
     if (known && known.answer) return known.answer;
 
-    // Search-engine pages arrive through Vercel (one shared address for every crawler) and are cached
-    // here, so they skip the per-address flood limit; the backend renders them from memory.
-    const seoPage = request.method === "GET" && url.pathname.startsWith("/api/seo/");
-    if (request.method !== "OPTIONS" && !seoPage && (await limited(env.RL_API, ipKey(ip)))) {
+    // Everything that reaches the API is counted. Search-engine pages arrive through Vercel (one shared address for every
+    // crawler), so they have a limit of their own, far above what crawlers need. A browser's question (OPTIONS) whether it
+    // may send a request is counted apart from the requests.
+    const asks = request.method === "OPTIONS" ? "ask:" : "";
+    if (seoPage ? await limited(env.RL_SEO, ipKey(ip)) : await limited(env.RL_API, asks + ipKey(ip))) {
       return reply(request, env, 429, "Too many requests. Slow down and try again shortly.", { "Retry-After": "60" });
     }
 
     if (ttl) return cachedGet(request, env, ctx, url, ip, ttl, store, known);
 
     const hasBody = request.method === "POST" || request.method === "DELETE";
-    const body = hasBody ? await request.arrayBuffer() : undefined;
-    if (body && body.byteLength > 25 * 1024 * 1024) return reply(request, env, 413, "That upload is too large.");
+    const body = hasBody ? await readBody(request, bodyLimit(request, url)) : undefined;
+    if (body === null) return reply(request, env, 413, "That upload is too large.");
     const upstream = await fetch(toBackend(request, env, url, ip, body));
     if (store && request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS"
         && upstream.status < 400 && (url.pathname.startsWith("/api/admin/") || url.pathname.startsWith("/api/agent/"))) {
