@@ -19,6 +19,7 @@ const PAGES = [
   ["results", "Results", "results scores full time"],
   ["stats", "Top scorers and stats", "top scorers stats goals cards clean sheets"],
   ["review", "Season in numbers", "season in numbers review year wrapped statistics share pictures"],
+  ["eleven", "Pick your eleven", "pick your eleven team line-up lineup formation starting"],
   ["moves", "Transfers", "transfers moves new players"],
   ["champions", "League champions", "champions winners titles history"],
   ["umpires", "Kenyan umpires abroad", "umpires referees officials judges fih kabaso mulwa majimbo barasa"],

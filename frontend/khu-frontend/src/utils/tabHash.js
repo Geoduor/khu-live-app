@@ -15,6 +15,8 @@
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
 //   ...?o=search&q=<what was typed>                the search (this part of an address stays on the phone)
 //   ...?o=vs&a=<team>&b=<team>&l=<league code>     two teams' head-to-head
+//   ...?o=eleven&u=<khu url>&n=<name>&l=<league>   a club's players to pick an eleven from; &k=women: Kenya's
+//   ...?o=poster&w=results&l=<league code>         a weekend's results or fixtures as pictures (no league: all)
 //   ...?o=review&l=<league code>&n=<club>&s=<year>  a season in numbers (no club: the league's; no year: this season)
 // Home with nothing open keeps the clean address. Every part is checked against a
 // strict pattern (and team/match links must point at kenyahockeyunion.org), so a
@@ -26,12 +28,14 @@ const CAT_RE = /^[a-z]{1,20}$/;
 const VIEWS = ["matches", "tables", "scorers"];
 const TABLE_VIEWS = ["stats", "moves", "results"]; // besides the table itself
 export const KENYA_TEAMS = ["men", "women", "men-u21", "women-u21", "men-u18", "women-u18"];
+const ELEVENS = KENYA_TEAMS.slice(0, 4); // the under-18s play five-a-side
 const KENYA_VIEWS = ["tournaments", "records", "ranking"]; // besides what a team's page opens on
 export const KENYA_PAGES = ["umpires", "clubs"]; // pages that belong to no team
 const EVENT_RE = /^[A-Za-z0-9_.-]{1,90}$/;
 const GAME_RE = /^\d{1,8}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
+const LEAGUE_RE = /^[A-Za-z0-9_-]{1,60}$/; // a club's league, as its code or as the key of its page
 const SEASON_RE = /^\d{4}[A-Za-z0-9_-]{0,16}$/;
 const PLAIN = ["shop", "bracket", "news", "following"]; // pages on top of a tab that need nothing but their name
 const HOME = { tab: "home", league: null, past: null, view: "table", cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
@@ -63,11 +67,16 @@ function parseOverlay(q) {
     const l = p.get("l"), s = p.get("s") || "";
     return l && SHORT_RE.test(l) && (!s || /^\d{4}$/.test(s)) ? { type: "review", club: clean(p.get("n"), 80).trim(), league: l, season: s } : null;
   }
-  if (o === "team") {
+  if (o === "poster") {
+    const l = p.get("l") || "", w = p.get("w");
+    return ["results", "fixtures"].includes(w) && (!l || SHORT_RE.test(l)) ? { type: "poster", what: w, league: l } : null;
+  }
+  if (o === "eleven" && p.get("k")) return ELEVENS.includes(p.get("k")) ? { type: "eleven", side: p.get("k") } : null;
+  if (o === "team" || o === "eleven") {
     const u = p.get("u") ? khuUrl(p.get("u")) : "";
-    const name = clean(p.get("n"), 80), league = p.get("l") && KEY_RE.test(p.get("l")) ? p.get("l") : "";
+    const name = clean(p.get("n"), 80), league = p.get("l") && LEAGUE_RE.test(p.get("l")) ? p.get("l") : "";
     if (u === null || (!u && !name)) return null;
-    return { type: "team", url: u, name, league };
+    return { type: o, url: u, name, league };
   }
   return null;
 }
@@ -156,11 +165,16 @@ export function buildHash(place) {
     if (o.club) q.set("n", clean(o.club, 80));
     if (/^\d{4}$/.test(o.season || "")) q.set("s", o.season);
   }
-  else if (o && o.type === "team" && (khuUrl(o.url) || (!o.url && o.name))) {
-    q = new URLSearchParams({ o: "team" });
+  else if (o && o.type === "poster" && ["results", "fixtures"].includes(o.what)) {
+    q = new URLSearchParams({ o: "poster", w: o.what });
+    if (SHORT_RE.test(o.league || "")) q.set("l", o.league);
+  }
+  else if (o && o.type === "eleven" && ELEVENS.includes(o.side)) q = new URLSearchParams({ o: "eleven", k: o.side });
+  else if (o && ["team", "eleven"].includes(o.type) && (khuUrl(o.url) || (!o.url && o.name))) {
+    q = new URLSearchParams({ o: o.type });
     if (o.url) q.set("u", o.url);
     if (o.name) q.set("n", clean(o.name, 80));
-    if (o.league && KEY_RE.test(o.league)) q.set("l", o.league);
+    if (o.league && LEAGUE_RE.test(o.league)) q.set("l", o.league);
   }
   if (q) return `${path || "#/"}?${q.toString()}`;
   return path;

@@ -490,6 +490,7 @@ export function slug(s) {
   return String(s || "share").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 }
 
-export function shareText(line) {
-  return `${line}\nFollow Kenya hockey live: ${APP_URL}`;
+/** link: [what is said before the address, a page of the app as its "#/..."]. */
+export function shareText(line, [say, hash] = ["Follow Kenya hockey live", ""]) {
+  return `${line}\n${say}: ${APP_URL}${hash && `/${hash}`}`;
 }

@@ -15,6 +15,7 @@ import { wdl } from "../utils/record";
 import KenyaRanking, { RankingCard } from "./KenyaRanking";
 import KenyaRoad from "./KenyaRoad";
 import KenyaUmpires from "./KenyaUmpires";
+import { ElevenLink } from "./ReviewLink";
 import LoadingState from "./LoadingState";
 import { AlertButton, GroundLink } from "./MatchActions";
 
@@ -230,6 +231,7 @@ function Teams({ place, from, onPlace, onOpenPlayer, onOpenTournament, onMore })
       ) : (
         <>
           <Top data={shown} last={past[0]} onOpenTournament={onOpenTournament} onEvent={openEvent} />
+          {age !== "-u18" && <ElevenLink side={team}>{`Pick your ${shown.name} eleven`}</ElevenLink>}
           <div className="tv-tabs" role="tablist" aria-label={shown.name}>
             {tabs.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => onPlace({ cat: team, tid: null, view: k === tabs[0][0] ? null : k })}>{label}</button>)}
           </div>
