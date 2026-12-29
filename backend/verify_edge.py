@@ -28,6 +28,10 @@ print("Real visitor address")
 main._rate_hits.clear()
 codes = [c.get("/api/shop/stores", headers={**E, "x-edge-client-ip": "9.9.9.9"}).status_code for _ in range(125)]
 check("limits count each visitor separately by the address the Worker reports", codes.count(429) >= 1 and c.get("/api/shop/stores", headers={**E, "x-edge-client-ip": "8.8.8.8"}).status_code == 200, str(codes.count(429)))
+def answers(times, **extra):
+    main._rate_hits.clear()
+    return [c.get("/api/stats", headers={**E, "x-edge-client-ip": "76.76.21.9", **extra}).status_code for _ in range(times)].count(429)
+check("many visitors behind one address of the website get more", (answers(61), answers(180, **{"x-edge-shared": "1"}), answers(181, **{"x-edge-shared": "1"})) == (1, 0, 1))
 class R:  # a request that only claims to be the Worker
     headers = {"x-edge-key": "wrong", "x-edge-client-ip": "1.1.1.1", "x-forwarded-for": "5.5.5.5"}
     client = None

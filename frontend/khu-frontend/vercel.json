@@ -213,6 +213,10 @@
     {
       "source": "/seasons/:label",
       "destination": "https://khu-edge.geoduor.workers.dev/api/seo/seasons/:label"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://khu-edge.geoduor.workers.dev/site/api/:path*"
     }
   ]
 }

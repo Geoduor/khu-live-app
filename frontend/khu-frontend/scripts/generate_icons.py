@@ -18,7 +18,7 @@ Outputs
                          circle/squircle, so the crest stays inside the safe zone
     apple-touch-icon.png 180px, iOS home screen
     khu-crest-small.png  the crest for the top bar and the search pages: it is shown 32 to 64 px
-                         wide there, and khu-crest.png is 305 KB (the share cards need its size)
+                         wide there (92 px high on the share cards), and khu-crest.png is 305 KB
 """
 from pathlib import Path
 from PIL import Image

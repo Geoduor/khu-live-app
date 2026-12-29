@@ -220,6 +220,34 @@ check("odd search-engine addresses are not cached", state(await get("/api/seo/le
   check("a browser's question before a request is counted too, apart from the requests", codes.join() === "200,200,429,429" && (await call(env, "/api/health")).status === 200, codes.join(","));
 }
 
+{
+  // khulive.co.ke/api/... comes in as /site/api/... through Vercel's few addresses.
+  const env = mkEnv({ RL_SEO: counter(3), RL_API: counter(3) });
+  const ask = (path, init = {}) => worker.fetch(new Request("https://edge.test" + path, { ...init, headers: { "CF-Connecting-IP": "76.76.21.9", ...init.headers } }), env, ctx);
+  const n = () => Object.values(hits).reduce((a, b) => a + b, 0);
+  await get("/api/teams/all");
+  check("the website's way in and the direct one share one copy", state(await ask("/site/api/teams/all")) === "HIT" && hits["/api/teams/all"] === 1);
+  let before = n(); const refused = [];
+  for (const [path, init] of [
+    ["/site/api/admin/results/list"], ["/site/api/agent/me"], ["/site/api/shop/stores"], ["/site/api/shop/orders/123"], ["/site/api/health"], ["/site/api/ground"],
+    ["/site/api/push/favorites"], ["/site/api/players/0123456789ab/photo"], ["/site/api/seo/teams/butali"], ["/site/api/%61dmin/results/list"], ["/site/site/api/leagues"],
+    ["/site/api/admin/login", { method: "POST", body: "{}" }], ["/site/api/shop/orders", { method: "POST", body: "{}" }], ["/site/api/votes", { method: "POST", body: "{}" }],
+    ["/site/api/leagues", { method: "POST", body: "{}" }], ["/site/api/leagues", { method: "DELETE" }], ["/site/api/leagues", { method: "OPTIONS" }],
+    ["/site/api/shop/mpesa/callback/cb-secret", { method: "POST", body: "{}" }],
+  ]) refused.push([path, (await ask(path, init)).status]);
+  check("only reading what is kept for everybody comes through the website, nothing else reaches the API", refused.every(([, c]) => c === 404) && n() === before, refused.filter(([, c]) => c !== 404).join(" "));
+  const seen = [], real = globalThis.fetch;
+  globalThis.fetch = async (input, init) => { const q = new Request(input, init); seen.push([new URL(q.url).pathname, ...["x-edge-shared", "cookie", "x-admin-token", "x-forwarded-for"].map((h) => q.headers.get(h))]); return real(q); };
+  const first = await ask("/site/api/seasons", { headers: { cookie: "_ga=1", "x-admin-token": "t", "x-forwarded-for": "5.5.5.5" } });
+  check("...without the visitor's cookie, login or a made-up address", state(first) === "MISS" && JSON.stringify(seen) === '[["/api/seasons","1",null,null,null]]', JSON.stringify(seen));
+  await get("/api/seasons?direct=1", { "x-edge-shared": "1" }); await get("/api/health", { "x-edge-shared": "1" }); globalThis.fetch = real;
+  check("the API learns who came through the website's few addresses, and nobody else can say so", seen.slice(1).map((x) => x.slice(0, 2).join()).join(" ") === "/api/seasons, /api/health,", JSON.stringify(seen));
+  const codes = [];
+  for (const p of ["/site/api/team?name=s1", "/site/api/team?name=s2", "/site/api/team?name=s3", "/site/api/teams/all"]) codes.push((await ask(p)).status);
+  check("what the API has to answer is counted for the website, copies are not", codes.join() === "200,200,429,200", codes.join(","));
+  check("...apart from the search-engine pages and from the direct way in, which the app then takes", (await ask("/api/seo/teams/apart")).status === 200 && (await ask("/api/team?name=s3")).status === 200);
+}
+
 for (const [path, headers, why] of [
   ["/api/admin/results/list", {}, "admin pages"], ["/api/agent/me", {}, "agent pages"], ["/api/shop/orders/123", {}, "orders"],
   ["/api/shop/stores", {}, "the shop"], ["/api/push/favorites", {}, "push"], ["/api/health", {}, "the health check"],
@@ -234,12 +262,23 @@ const bp = hits["/api/leagues"] || 0;
 await worker.fetch(new Request("https://edge.test/api/leagues", { method: "POST", headers: { "CF-Connecting-IP": "1.1.1.1" }, body: "{}" }), cenv, ctx);
 check("POST requests are never answered from the cache", hits["/api/leagues"] === bp + 1 && state(await get("/api/leagues")) === "MISS");
 
-clock += 70_000; version = 2;
-let s1 = await get("/api/standings/all");
-check("an old copy is shown at once while a fresh one is fetched behind the scenes", state(s1) === "STALE" && (await s1.json()).v === 1);
+await get("/api/stats?old=1"); for (const p of ["/api/results", "/api/fixtures", "/api/standings/plm", "/api/team?name=old"]) await get(p);
+clock += 10 * 60_000; version = 2;
+let s1 = await get("/site/api/stats?old=1");
+check("opening a page: an old copy is shown at once while a fresh one is fetched behind the scenes", state(s1) === "STALE" && (await s1.json()).v === 1);
 await Promise.all(pending.splice(0));
-let s2 = await get("/api/standings/all");
+let s2 = await get("/site/api/stats?old=1");
 check("the next visitor gets the refreshed copy", state(s2) === "HIT" && (await s2.json()).v === 2);
+const opened = await Promise.all(["/api/results", "/api/fixtures", "/api/standings/plm", "/api/team?name=old"].map((p) => get("/site" + p)));
+check("...but never old results, fixtures, tables or teams", opened.every((r) => state(r) === "MISS") && (await opened[0].json()).v === 2, opened.map(state).join(","));
+clock += 44_000; version = 21;
+s2 = await get("/api/results");
+check("looking again: a copy just past its time is shown while a fresh one is fetched", state(s2) === "STALE" && (await s2.json()).v === 2);
+await Promise.all(pending.splice(0));
+check("...and kept from then on", state(await get("/api/results")) === "HIT");
+clock += 46_000; version = 22;
+s2 = await get("/api/results");
+check("results are never older than the 45 seconds between two looks of the app, so one just shown cannot disappear", state(s2) === "MISS" && (await s2.json()).v === 22);
 
 clock += 3 * 60_000;
 version = 3; await get("/api/live"); clock += 20_000; // live: 15s
@@ -294,6 +333,14 @@ check("a refused admin attempt does not throw the cache away", state(await get("
   nextHeaders = { "X-Edge-Refresh": "1" }; const over = await step(); nextHeaders = {}; clock += 1000;
   check("full time there: the next visit gets the new result and table", state(await get("/api/fixtures")) === "MISS" && !over.headers.has("x-edge-refresh"));
 }
+{
+  // The API is asked, an admin saves, and only then the answer comes: it may be from before.
+  const real = globalThis.fetch, save = () => worker.fetch(new Request("https://edge.test/api/admin/results/add", { method: "POST", headers: { "CF-Connecting-IP": "2.2.2.2", "x-admin-token": "t" }, body: "{}" }), cenv, ctx);
+  let answer; globalThis.fetch = (input, init) => (new URL(input.url).pathname === "/api/leagues" ? new Promise((ok) => { answer = () => ok(real(input, init)); }) : real(input, init));
+  const slow = get("/api/leagues?slow=1"); while (!answer) await new Promise((ok) => setTimeout(ok, 1));
+  clock += 1000; await save(); clock += 1000; answer(); await slow; globalThis.fetch = real;
+  check("an answer that was on its way while an admin saved is not kept as the new one", state(await get("/api/leagues?slow=1")) === "MISS");
+}
 
 console.log("Pages, pictures and the shared-address allowance");
 {
@@ -301,8 +348,8 @@ console.log("Pages, pictures and the shared-address allowance");
   const bodies = { "/api/seo/teams/butali": ["<!doctype html><h1>Butali</h1>", "text/html; charset=utf-8"],
     "/api/seo/sitemap.xml": ["<?xml version='1.0'?><urlset/>", "application/xml"],
     "/api/seo/llms.txt": ["# KHU Live\n", "text/plain; charset=utf-8"], "/api/seo/teams/plain": ["not html", "text/plain"],
-    "/api/logo": ["PNGDATA", "image/png"], "/api/yt-thumb/abcdefghijk.jpg": ["JPEGDATA", "image/jpeg"],
-    "/api/yt-thumb/svgsvgsvgsv.jpg": ["<svg onload=alert(1)>", "image/svg+xml"] };
+    "/api/logo": ["PNGDATA", "image/png"], "/api/news/pic/4746-0a1b2c3d-small.webp": ["WEBPDATA", "image/webp"], "/api/yt-thumb/abcdefghijk.jpg": ["JPEGDATA", "image/jpeg"],
+    "/api/yt-thumb/svgsvgsvgsv.jpg": ["<svg onload=alert(1)>", "image/svg+xml"], "/api/team": ["<script>alert(1)</script>", "text/html"] };
   const realFetch = globalThis.fetch; const seen = {};
   globalThis.fetch = async (input, init) => {
     const req = input instanceof Request ? input : new Request(input, init);
@@ -321,27 +368,38 @@ console.log("Pages, pictures and the shared-address allowance");
   check("the real XML sitemap is kept at the edge", state(x2) === "HIT" && x2.headers.get("content-type") === "application/xml");
   await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png"); const l2 = await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png");
   check("team crests are kept at the edge", state(l2) === "HIT" && seen["/api/logo"] === 1 && (await l2.text()) === "PNGDATA");
-  check("...and the phone keeps them a day, unable to run as a page",
-    l2.headers.get("cache-control") === "public, max-age=86400" && l2.headers.get("content-security-policy").includes("sandbox") && l2.headers.get("x-content-type-options") === "nosniff");
+  check("...and the phone keeps them a week, unable to run as a page",
+    l2.headers.get("cache-control") === "public, max-age=604800" && l2.headers.get("content-security-policy").includes("sandbox") && l2.headers.get("x-content-type-options") === "nosniff");
+  const day0 = clock; await get("/site/api/news/pic/4746-0a1b2c3d-small.webp"); clock += 20 * 86400_000;
+  const n2 = await get("/site/api/news/pic/4746-0a1b2c3d-small.webp"); clock = day0;
+  check("a picture of KHU's news is kept for weeks", state(n2) === "HIT" && n2.headers.get("content-type") === "image/webp" && seen["/api/news/pic/4746-0a1b2c3d-small.webp"] === 1);
   await get("/api/yt-thumb/abcdefghijk.jpg"); const y2 = await get("/api/yt-thumb/abcdefghijk.jpg");
   check("video thumbnails are kept at the edge", state(y2) === "HIT" && seen["/api/yt-thumb/abcdefghijk.jpg"] === 1);
   await get("/api/yt-thumb/svgsvgsvgsv.jpg"); await get("/api/yt-thumb/svgsvgsvgsv.jpg");
   check("an SVG (which can carry script) is never kept", seen["/api/yt-thumb/svgsvgsvgsv.jpg"] === 2);
-  await get("/api/standings/all?fresh=1"); clock += 25 * 60_000; version = 77;
-  const st = await get("/api/standings/all?fresh=1");
-  check("table data 25 minutes old is shown at once while a fresh copy is fetched", state(st) === "STALE");
+  const page = await get("/site/api/team?name=page"), svg = await get("/site/api/yt-thumb/svgsvgsvgsv.jpg");
+  check("nothing that could run as a page goes out under the website's own name", page.status === 404 && svg.status === 404 && !(await page.text()).includes("<") && !(await svg.text()).includes("<"));
+  await get("/site/api/stats?fresh=1"); clock += 25 * 60_000; version = 77;
+  const st = await get("/site/api/stats?fresh=1");
+  check("a season's numbers 25 minutes old are shown at once while a fresh copy is fetched", state(st) === "STALE");
   await Promise.all(pending.splice(0));
   check("pictures are still kept a day later", (clock += 23 * 3600_000, state(await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png"))) === "HIT");
 
-  // A burst of requests for one old copy starts only one refresh of the API.
-  await get("/api/standings/all?burst=1"); await Promise.all(pending.splice(0));
-  clock += 10 * 60_000;
-  const before = hits["/api/standings/all"] || 0;
-  const burst = await Promise.all(Array.from({ length: 25 }, () => get("/api/standings/all?burst=1")));
+  const saved = seen["/api/logo"]; clock += 1000;
+  await worker.fetch(new Request("https://edge.test/api/admin/results/add", { method: "POST", headers: { "CF-Connecting-IP": "2.2.2.2", "x-admin-token": "t" }, body: "{}" }), cenv, ctx); clock += 1000;
+  check("...also after an admin has saved a result", state(await get("/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2Fa.png")) === "HIT" && seen["/api/logo"] === saved);
+  const long = "/site/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org%2F" + "a".repeat(300);
+  check("a crest with a long address comes through the website too, an endless one does not", (await get(long)).status === 200 && (await get(long + "a".repeat(300))).status === 404);
+
+  // Everybody whose app is open looks again at the same list, all at about the same time.
+  await get("/api/results?burst=1"); await Promise.all(pending.splice(0));
+  clock += 40_000;
+  const before = hits["/api/results"] || 0;
+  const burst = await Promise.all(Array.from({ length: 25 }, () => get("/api/results?burst=1")));
   await Promise.all(pending.splice(0));
-  check("25 requests for one old copy start just one refresh of the API", burst.every((r) => state(r) === "STALE") && hits["/api/standings/all"] === before + 1, String(hits["/api/standings/all"] - before));
-  check("...and the next refresh can start once that one is done", (clock += 10 * 60_000, state(await get("/api/standings/all?burst=1"))) === "STALE"
-    && (await Promise.all(pending.splice(0)), hits["/api/standings/all"] === before + 2));
+  check("25 requests for a list just past its time start just one refresh of the API", burst.every((r) => state(r) === "STALE") && hits["/api/results"] === before + 1, String(hits["/api/results"] - before));
+  check("...and the next refresh can start once that one is done", (clock += 40_000, state(await get("/api/results?burst=1"))) === "STALE"
+    && (await Promise.all(pending.splice(0)), hits["/api/results"] === before + 2));
 
   // Many phones behind one mobile-network address: reading kept copies must not use up the allowance.
   const shared = mkEnv({ RL_API: counter(3) });
@@ -352,6 +410,12 @@ console.log("Pages, pictures and the shared-address allowance");
   const codes2 = [];
   for (let i = 0; i < 5; i += 1) codes2.push((await callS("/api/team?name=fresh" + i)).status);
   check("...but requests that reach the API still count", codes2.includes(429), codes2.join(","));
+  for (const p of ["/api/fixtures?last=1", "/api/live?last=1", "/api/match?url=last"]) await get(p);
+  clock += 5 * 60_000; const last = [];
+  for (const p of ["/api/fixtures?last=1", "/api/live?last=1", "/api/match?url=last", "/site/api/fixtures?last=1"]) last.push(await worker.fetch(new Request("https://edge.test" + p, { headers: { "CF-Connecting-IP": "41.90.1.1" } }), { ...shared, RL_SEO: counter(0) }, ctx));
+  check("over the limit: the last copy of a list, but never of a live score, and nothing old through the website", last.map((x) => x.status + (state(x) || "")).join() === "200STALE,429,429,429", last.map((x) => x.status + (state(x) || "")).join());
+  clock += 26 * 60_000;
+  check("...nor a copy of half an hour ago", (await callS("/api/fixtures?last=1")).status === 429);
   globalThis.fetch = realFetch;
 }
 

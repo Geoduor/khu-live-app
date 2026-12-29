@@ -10,10 +10,13 @@ const ITEMS = [
   P(4, "news", "Masters Delight", { image: "", cover: "" }),
 ];
 const api = vi.hoisted(() => ({}));
-vi.mock("../api", () => ({ getKhuNews: (...a) => api.getKhuNews(...a), peekKhuNews: () => api.kept, teamLogoUrl: (u) => `/logo?${u}` }));
+vi.mock("../api", () => ({
+  getKhuNews: (...a) => api.getKhuNews(...a), peekKhuNews: () => api.kept, teamLogoUrl: (u) => u && `/logo?${u}`, newsPictureUrl: (pic, size) => `/pic/${pic}-${size}`,
+  pictureAgain: (img) => api.again.push(img.getAttribute("src")) && false,
+}));
 import NewsView, { HomeNews } from "./KhuNews";
 
-beforeEach(() => { api.kept = null; api.getKhuNews = vi.fn(() => Promise.resolve({ items: ITEMS })); });
+beforeEach(() => { api.kept = null; api.again = []; api.getKhuNews = vi.fn(() => Promise.resolve({ items: ITEMS })); });
 const links = () => screen.getAllByRole("link");
 
 describe("the news page", () => {
@@ -36,6 +39,18 @@ describe("the news page", () => {
     expect(pics()).toEqual([`/logo?${K}/c1.jpg`, `/logo?${K}/i2.jpg`, `/logo?${K}/i3.jpg`, "icon"]);
     fireEvent.error(container.querySelectorAll("img")[1]);
     expect(pics()[1]).toBe("icon");
+  });
+  it("shows our own small copy of a picture where there is one, and KHU's when that does not load", async () => {
+    api.getKhuNews = () => Promise.resolve({ items: ITEMS.map((x) => (x.id < 3 ? { ...x, pic: `${x.id}-0a1b2c3d` } : x)) });
+    const { container } = render(<NewsView onBack={() => {}} />);
+    await screen.findByText("Eighth in the World");
+    const pics = () => [...container.querySelectorAll(".nw-pic")].map((p) => p.querySelector("img")?.getAttribute("src") || "icon");
+    expect(pics()).toEqual(["/pic/1-0a1b2c3d-cover", "/pic/2-0a1b2c3d-small", `/logo?${K}/i3.jpg`, "icon"]);
+    fireEvent.error(container.querySelectorAll("img")[0]);
+    expect(pics()[0]).toBe(`/logo?${K}/c1.jpg`);
+    fireEvent.error(container.querySelectorAll("img")[0]);
+    expect(pics()[0]).toBe("icon");
+    expect(api.again).toEqual(["/pic/1-0a1b2c3d-cover", `/logo?${K}/c1.jpg`]); // each first at the Worker's address
   });
   it("can show only the magazine or only the news", async () => {
     render(<NewsView onBack={() => {}} />);

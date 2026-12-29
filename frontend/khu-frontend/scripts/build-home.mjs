@@ -14,7 +14,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const at = (...p) => path.join(ROOT, ...p);
 const REFRESH_S = 600; // redraw at most every 10 minutes, and only while people are visiting
 
-// The address the app fetches scores from, out of the file that sets it for the browser.
+// The address the app fetches scores from, and whether its pictures come through the website, out of the file that sets both
+// for the browser.
 const browser = { window: {} };
 vm.runInNewContext(fs.readFileSync(at("public/edge-config.js"), "utf8"), browser);
 const apiBase = browser.window.KHU_EDGE?.apiBase || process.env.REACT_APP_API_URL || "https://khu-backend.onrender.com";
@@ -23,7 +24,7 @@ const apiBase = browser.window.KHU_EDGE?.apiBase || process.env.REACT_APP_API_UR
 await build({
   root: ROOT,
   logLevel: "warn",
-  define: { "process.env.REACT_APP_API_URL": JSON.stringify(apiBase), "process.env.NODE_ENV": JSON.stringify("production") },
+  define: { "process.env.REACT_APP_API_URL": JSON.stringify(apiBase), "process.env.REACT_APP_SITE_READS": JSON.stringify(browser.window.KHU_EDGE?.siteReads ? "1" : ""), "process.env.NODE_ENV": JSON.stringify("production") },
   ssr: { noExternal: true },
   build: {
     ssr: at("home/function.js"), outDir: at(".home"), emptyOutDir: true, copyPublicDir: false, target: "node22", minify: false,

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
-  teamLogoUrl: (u) => u, peekResults: () => ({ partial: true, results: [] }), getResults: () => Promise.resolve({ results: api.results }),
+  teamLogoUrl: (u) => u, peekResults: () => api.kept || { partial: true, results: [] }, getResults: () => Promise.resolve({ results: api.results }),
   peekFixtures: () => null, getFixtures: () => Promise.resolve({ fixtures: api.fixtures }),
 }));
 const drawn = vi.hoisted(() => ({ calls: [] }));
@@ -14,7 +14,7 @@ const leagues = [{ short: "PLM", name: "Premier League Men" }, { short: "SLW", n
 const g = (date, short, h, a) => ({ date, league_short: short, home_team: h, away_team: a, home_score: 2, away_score: 1, home_logo_url: "", away_logo_url: "" });
 beforeEach(() => {
   drawn.calls.length = 0; URL.createObjectURL = () => "blob:1"; URL.revokeObjectURL = () => {};
-  api.fixtures = [];
+  api.fixtures = []; api.kept = null;
   api.results = [g("13-12-2026 11:00", "PLM", "Otters", "Kites"), g("12-12-2026 11:00", "SLW", "Swans", "Pearls"), g("28-11-2026 11:00", "PLM", "Herons", "Otters")];
 });
 
@@ -26,6 +26,20 @@ describe("a weekend as pictures", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Weekend" }), { target: { value: "2026-11-23" } });
     expect(await screen.findByRole("button", { name: "Share the picture" })).toBeEnabled();
     expect(drawn.calls.at(-1).alt).toBe("Premier League Men, Sat 28 Nov 2026: Herons 2–1 Otters.");
+  });
+  it("opens with the phone's own copy, and draws again only when the fresh list says something else about that weekend", async () => {
+    const page = (l) => <WeekendPoster what="results" leagues={l} onChange={() => {}} onBack={() => {}} />;
+    api.kept = { results: structuredClone(api.results) };
+    api.results = [...api.results, g("07-11-2026 11:00", "PLM", "Kites", "Herons")]; // an older game that KHU added
+    const { rerender, unmount } = render(page(leagues));
+    await screen.findByRole("button", { name: "Share all 2 pictures" });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(3));
+    rerender(page(leagues.map((l) => ({ ...l }))));
+    expect(drawn.calls).toHaveLength(2);
+    unmount(); drawn.calls.length = 0;
+    api.results = [{ ...api.results[0], home_score: 5 }, ...api.results.slice(1)];
+    render(page(leagues));
+    await waitFor(() => expect(drawn.calls.at(-2)?.alt).toContain("Otters 5–1 Kites"));
   });
   it("shows one league's weekends only, and passes a tap on another league on", async () => {
     const change = vi.fn();

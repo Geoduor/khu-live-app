@@ -4,7 +4,8 @@ import react from "@vitejs/plugin-react";
 // Environment variables keep their old Create React App names (REACT_APP_API_URL,
 // REACT_APP_GA_ID, REACT_APP_PUBLIC_URL), so nothing has to change in Vercel and the
 // source (and the plain-Node tests that read it) keep using process.env.REACT_APP_*.
-const KNOWN = ["REACT_APP_API_URL", "REACT_APP_GA_ID", "REACT_APP_PUBLIC_URL"];
+// (REACT_APP_SITE_READS is only set by scripts/build-home.mjs, from public/edge-config.js.)
+const KNOWN = ["REACT_APP_API_URL", "REACT_APP_GA_ID", "REACT_APP_PUBLIC_URL", "REACT_APP_SITE_READS"];
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "REACT_APP_");

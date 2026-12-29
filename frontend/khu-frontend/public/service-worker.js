@@ -36,13 +36,16 @@
  * saved copy also opens with the scores of the last visit when there is no connection.
  * (v12) If the site answers with a server error, the saved page is shown instead of it.
  *
+ * (v14) The app first asks for data at this website's own /api/, later at the Worker's address (src/api.js). What it
+ * gets is saved under one name, or offline it would find the older of two copies.
+ *
  * We also bump CACHE_VERSION on every meaningful change to this file,
  * which forces old cache buckets to be deleted on activate — the
  * previous version never actually changed, so old caches never got
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v13"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v14"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count
@@ -92,9 +95,9 @@ self.addEventListener("activate", (event) => {
 
 // ── Fetch: route requests based on type ──
 // Only GET requests are cached (the Cache API rejects everything else).
-// Admin/agent calls, manual refresh and share-card logo data are never
-// cached: they're private, one-off, or large.
-const NEVER_CACHE = ["/api/admin/", "/api/agent/", "/api/push/", "/api/refresh", "/api/logo-data", "/api/live", "/api/shop/orders"];
+// Admin/agent calls, manual refresh and pictures are never cached here:
+// they're private, one-off, or kept by the browser itself for a week.
+const NEVER_CACHE = ["/api/admin/", "/api/agent/", "/api/push/", "/api/refresh", "/api/logo", "/api/yt-thumb/", "/api/news/pic/", "/api/live", "/api/shop/orders"];
 
 function offlineFallback(request) {
   return caches.match(request).then((hit) => hit || Response.error());
@@ -159,16 +162,19 @@ self.addEventListener("fetch", (event) => {
       return; // straight to the network, no service-worker involvement
     }
 
+    // The app asks at this website's own address first and then at the Worker's (src/api.js). The saved copy is for when
+    // the Worker does not answer either: given out at the first address, it would pass for a fresh answer.
+    const name = self.location.origin + url.pathname + url.search, firstTry = url.origin === self.location.origin;
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response.ok) {
             const clone = response.clone();
-            caches.open(DATA_CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
+            caches.open(DATA_CACHE_NAME).then((cache) => cache.put(name, clone)).catch(() => {});
           }
           return response;
         })
-        .catch(() => offlineFallback(request))
+        .catch(() => (firstTry ? Response.error() : offlineFallback(name)))
     );
     return;
   }

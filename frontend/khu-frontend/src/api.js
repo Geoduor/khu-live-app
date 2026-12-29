@@ -11,6 +11,11 @@ import { inPhoneTime } from "./utils/clock";
 // public/edge-config.js can point the app at the Cloudflare Worker without rebuilding (see docs/EDGE_SETUP.md).
 const EDGE = (typeof window !== "undefined" && window.KHU_EDGE) || {};
 export const API_BASE = EDGE.apiBase || process.env.REACT_APP_API_URL || "http://localhost:8000";
+// The Worker's own address is slow to reach from Kenya: its answers come from Europe, over a connection that first has to
+// be made. This website is near and connected already, and its /api/ leads to the same Worker (vercel.json). So pictures
+// come that way (picture), and whatever is public when it is first asked for (read). docs/EDGE_SETUP.md
+const VIA_SITE = Boolean(EDGE.siteReads || process.env.REACT_APP_SITE_READS);
+const picture = (path) => (VIA_SITE ? path : API_BASE + path);
 
 /**
  * teamLogoUrl — routes a KHU-hosted team logo through our own backend's
@@ -29,16 +34,55 @@ export const API_BASE = EDGE.apiBase || process.env.REACT_APP_API_URL || "http:/
 export function teamLogoUrl(rawUrl) {
   if (!rawUrl) return rawUrl;
   if (!rawUrl.includes("kenyahockeyunion.org")) return rawUrl;
-  return `${API_BASE}/api/logo?url=${encodeURIComponent(rawUrl)}`;
+  return picture(`/api/logo?url=${encodeURIComponent(rawUrl)}`);
 }
 
 /** The crest as it was uploaded to KHU's site, for a picture to share: larger, and not cut to a square. */
 export const fullLogoUrl = (rawUrl) => teamLogoUrl(String(rawUrl || "").replace(/-\d+x\d+(?=\.\w+$)/, ""));
 
+/** A picture of this website at the Worker's own address, for when it does not come; "" for any other picture. */
+export const pictureElsewhere = (src) => (VIA_SITE && String(src).startsWith("/api/") ? API_BASE + src : "");
+/** For <img onError>: tries that other address, once. False when there is nothing left to try. */
+export function pictureAgain(img) {
+  const other = pictureElsewhere(img.getAttribute("src"));
+  if (other) img.src = other;
+  return Boolean(other);
+}
+
 const api = axios.create({
   baseURL: API_BASE,
   timeout: 60000, // generous, for slow mobile connections
 });
+
+// ── Asking for what is public ──
+const SITE_TIMEOUT_MS = 20000;
+const SHARE_MS = 5000;       // on a weak connection an answer may never come: whoever looks later asks again
+const asked = new Set();     // what has come through the website since the app was opened
+const onTheWay = new Map();  // two parts of the app that want the same thing at once share one answer
+
+// The first time through the website, because somebody is waiting for it. After that straight from the Worker: the lists
+// are looked at again every 45 seconds without anybody waiting, and Vercel's plan has a limit on requests. Also when the
+// website's way fails or answers with a page instead of data.
+async function ask(key, path, params) {
+  const config = params ? { params } : undefined;
+  if (VIA_SITE && !asked.has(key)) {
+    asked.add(key);
+    try {
+      const { data } = await api.get(path, { ...config, baseURL: "", timeout: SITE_TIMEOUT_MS });
+      if (data && typeof data === "object") return data;
+    } catch { /* the Worker's own address then */ }
+  }
+  return (await api.get(path, config)).data;
+}
+
+function read(path, params) {
+  const key = lastKey(path, params), same = onTheWay.get(key);
+  if (same && Date.now() - same.at < SHARE_MS) return same.answer;
+  const mine = { at: Date.now() };
+  onTheWay.set(key, mine);
+  mine.answer = ask(key, path, params).finally(() => { if (onTheWay.get(key) === mine) onTheWay.delete(key); });
+  return mine.answer;
+}
 
 // ── The last good answer, shown instantly next time ──
 // Every page used to open on a spinner and wait for the network, even when the phone had seen the
@@ -116,9 +160,9 @@ function remember(key, data) {
 }
 
 /** GET that also keeps the answer for next time. `keep(data)` can refuse (e.g. a match still being played). */
-const kept = (path, params, keep) => api.get(path, params ? { params } : undefined).then((r) => {
-  if (!keep || keep(r.data)) remember(lastKey(path, params), r.data);
-  return r.data;
+const kept = (path, params, keep) => read(path, params).then((data) => {
+  if (!keep || keep(data)) remember(lastKey(path, params), data);
+  return data;
 });
 
 // ── Leagues ──
@@ -152,7 +196,7 @@ export const getFixtures = () => kept("/api/fixtures");
 export const peekFixtures = () => peek("/api/fixtures");
 export const getResults = () => kept("/api/results");
 export const peekResults = () => peek("/api/results");
-export const getLiveMatches = () => api.get("/api/live").then(({ data }) => ({ ...data, live: (data.live || []).map((m) => inPhoneTime(m, data.now)) }));
+export const getLiveMatches = () => read("/api/live").then((data) => ({ ...data, live: (data.live || []).map((m) => inPhoneTime(m, data.now)) }));
 export const getPlayoffBracket = () => kept("/api/playoffs/nlm");
 export const peekPlayoffBracket = () => peek("/api/playoffs/nlm");
 export const getTeamProfile = (url, name = "", league = "") => kept("/api/team", { url, name, league }, (d) => !d.live?.length);
@@ -175,8 +219,8 @@ export const peekStats = (league, season = "") => peek("/api/stats", { league, s
 // ── Tournaments (separate from league data) ──
 export const getTournaments = () => kept("/api/tournaments");
 export const peekTournaments = () => peek("/api/tournaments");
-export const getTournament = (id) => api.get(`/api/tournaments/${encodeURIComponent(id)}`).then(r => r.data);
-export const getTournamentMatch = (id, matchId) => api.get(`/api/tournaments/${encodeURIComponent(id)}/match/${encodeURIComponent(matchId)}`).then(r => r.data);
+export const getTournament = (id) => read(`/api/tournaments/${encodeURIComponent(id)}`);
+export const getTournamentMatch = (id, matchId) => read(`/api/tournaments/${encodeURIComponent(id)}/match/${encodeURIComponent(matchId)}`);
 
 // ── Kenya's national teams (backend: kenya.py) ──
 /** The six teams and what each plays next. Not kept while a game is on: a score is never shown from yesterday. */
@@ -200,7 +244,7 @@ export const sendVote = (game, answer, voter) => api.post("/api/votes", { game, 
 // ── Past matches archive + status notices ──
 export const getMatchHistory = (params = {}) => kept("/api/matches/history", params);
 export const peekMatchHistory = (params = {}) => peek("/api/matches/history", params);
-export const getMatchNotices = () => api.get("/api/match-notices").then(r => r.data);
+export const getMatchNotices = () => read("/api/match-notices");
 
 // ── A team's results in every season we hold, and two teams' past meetings ──
 export const getTeamHistory = (name, league = "") => kept("/api/teams/history", { name, league });
@@ -221,12 +265,14 @@ export const getLatestRoundup = () => kept("/api/roundups/latest");
 export const peekLatestRoundup = () => peek("/api/roundups/latest");
 export const getKhuNews = () => kept("/api/news");
 export const peekKhuNews = () => peek("/api/news");
+/** A post's picture as our server keeps it (`pic` in the list): "small", or "cover" for the first of the page. */
+export const newsPictureUrl = (pic, size) => picture(`/api/news/pic/${pic}-${size}.webp`);
 export const getOnThisDay = () => kept("/api/on-this-day");
 export const peekOnThisDay = () => peek("/api/on-this-day");
 export const getHighlights = () => kept("/api/highlights/latest");
 export const peekHighlights = () => peek("/api/highlights/latest");
 /** A video thumbnail served by our backend (".../api/yt-thumb/<id>.jpg"), so YouTube is only contacted on play. */
-export const ytThumbUrl = (id) => `${API_BASE}/api/yt-thumb/${encodeURIComponent(id)}.jpg`;
+export const ytThumbUrl = (id) => picture(`/api/yt-thumb/${encodeURIComponent(id)}.jpg`);
 
 // ── Players ──
 /** Players at a new club, for a season ("" = this one). */

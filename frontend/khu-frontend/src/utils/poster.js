@@ -1,4 +1,4 @@
-import { appLink, drawLogo, khuCrestUrl, loadImage, roundRect, toBlob, wrapLines } from "./shareCard";
+import { appLink, drawLogo, ensureFonts, khuCrestUrl, loadImage, roundRect, toBlob, wrapLines } from "./shareCard";
 
 /**
  * poster.js: the dark pictures made to be posted, such as a club's season in numbers. Behind them lies a hockey pitch in
@@ -70,11 +70,7 @@ export function box(ctx, x, y, w, h, fill = "rgba(255,255,255,.07)", r = 28) {
   ctx.fillStyle = fill; roundRect(ctx, x, y, w, h, r); ctx.fill();
 }
 
-async function fontsReady() {
-  try {
-    await Promise.all(["700 40px 'Barlow Condensed'", "800 40px 'Barlow Condensed'", "900 40px 'Barlow Condensed'", "600 40px Inter", "700 40px Inter"].map((f) => document.fonts.load(f)));
-  } catch { /* the phone's own fonts then */ }
-}
+const LOADED = ["700 40px 'Barlow Condensed'", "800 40px 'Barlow Condensed'", "900 40px 'Barlow Condensed'", "600 40px Inter", "700 40px Inter"];
 
 /** The first of some addresses that gives a picture. */
 async function firstImage(addresses) {
@@ -82,12 +78,17 @@ async function firstImage(addresses) {
   return null;
 }
 
+/** Asks for all crests of a set at once. The pictures are drawn one after the other, and each finds its own on the way. */
+export function fetchLogos(cards) {
+  cards.forEach(({ logos }) => Object.values(logos || {}).forEach(firstImage));
+}
+
 /**
- * One picture. draw(ctx, images): images are those of `logos` (by name: an address, or some to try), loaded. at/of: its
- * place in a set. plain: without the pitch behind it.
+ * One picture. draw(ctx, images): images are those of `logos` (by name: an address, or some to try), loaded. alt: what it
+ * says, in words. at/of: its place in a set. plain: without the pitch behind it.
  */
-export async function poster({ draw, logos = {}, height = H, at = 0, of = 1, plain = false }) {
-  await fontsReady();
+export async function poster({ draw, alt = "", logos = {}, height = H, at = 0, of = 1, plain = false }) {
+  await ensureFonts(alt, LOADED);
   const names = Object.keys(logos);
   const [crest, ...found] = await Promise.all([loadImage(khuCrestUrl()), ...names.map((n) => firstImage(logos[n]))]);
   const canvas = document.createElement("canvas");

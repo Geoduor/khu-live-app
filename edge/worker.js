@@ -6,10 +6,15 @@
  *   - tells the API the visitor's real address, signed with a secret key only this Worker and the API know.
  *   - keeps a short-lived copy of the PUBLIC read pages (table, fixtures, results...) so busy match days and
  *     slow moments on the API do not reach fans. Admin, agent, shop and push routes are never cached.
+ *   - answers those same public pages for khulive.co.ke/api/..., which phones in Kenya reach much faster (SITE below).
  * Setup: docs/EDGE_SETUP.md. Nothing here decides prices, stock or who is logged in: that stays on the API.
  */
 
 const LOGIN_PATHS = new Set(["/api/admin/login", "/api/agent/login"]);
+// khulive.co.ke/api/... arrives here as /site/api/... (vercel.json). To a phone in Kenya the website is near and already
+// connected, while this Worker's own address is answered from Europe. Only reading, and only what is kept for everybody
+// (CACHE_RULES), can come this way: Vercel stands in between, so this Worker cannot tell who is asking.
+const SITE = "/site";
 const CALLBACK_PREFIX = "/api/shop/mpesa/callback/";
 const MAX_CALLBACK_BYTES = 20000;
 const RETRY_PREFIX = "cb:";
@@ -114,11 +119,13 @@ function plainPath(url) {
   try { return decodeURIComponent(url.pathname).replace(/[\\/]+/g, "/"); } catch (e) { return null; }
 }
 
-function toBackend(request, env, url, ip, body) {
+// shared: the visitor came through Vercel, whose few addresses stand for everybody. The API's own limits allow for that.
+function toBackend(request, env, url, ip, body, shared = false) {
   const headers = new Headers(request.headers);
   for (const h of [...headers.keys()]) if (h.startsWith("x-edge-") || h.startsWith("cf-") || h === "x-forwarded-for" || h === "host") headers.delete(h);
   headers.set("x-edge-key", env.EDGE_KEY);
   headers.set("x-edge-client-ip", ip);
+  if (shared) headers.set("x-edge-shared", "1");
   const target = new URL(url.pathname + url.search, env.BACKEND_URL);
   return new Request(target, { method: request.method, headers, body, redirect: "manual" });
 }
@@ -180,16 +187,19 @@ async function retryPending(env, now = Date.now()) {
 
 // ── Short-lived cache for public read pages ───────────────────────────────
 // [fresh seconds] a copy younger than this is served without asking the API.
-// A copy older than that (but under STALE_OK_S) is still served at once while a new one is fetched behind the scenes.
+// The third value: for how many seconds more an older copy is still served at once, while a new one is fetched behind the scenes.
+//   LIVE  never: a fan must get the current score, not the one from whoever asked last (that made live scores minutes behind).
+//   SOON  just long enough that not every phone looking at that moment asks the API.
+//   none  STALE_OK_S for pictures and for somebody who opens a page (SITE, search-engine pages), SOON for later looks.
+// Results, fixtures and tables: the app looks again every 45 seconds, often in another place with other copies. None of
+// them gets older than that (30 + SOON), so what was just shown cannot change back.
 // If the API errors or is unreachable, a copy up to ERROR_OK_S old is served instead of an error.
-// A third value of LIVE means: never show an old copy while refreshing — a fan opening the app must
-// get the current score, not the one from whoever asked last (that made live scores minutes behind).
-const LIVE = true;
+const LIVE = 0, SOON = 15;
 const CACHE_RULES = [
   [/^\/api\/live$/, 10, LIVE],
   [/^\/api\/match$/, 15, LIVE],
-  [/^\/api\/(fixtures|results|match-notices|team|matches\/history|matches\/h2h|teams\/history|teams\/all|standings\/all|leagues|playoffs\/nlm)$/, 60],
-  [/^\/api\/standings\/[A-Za-z0-9_-]+$/, 60],
+  [/^\/api\/(match-notices|team|matches\/history|matches\/h2h|teams\/history|teams\/all|standings\/all|leagues|playoffs\/nlm|players\/[0-9a-f]{12})$/, 60, SOON],
+  [/^\/api\/(fixtures|results|standings\/[A-Za-z0-9_-]+)$/, 30, SOON],     // every table but standings/all, which is above
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre
   [/^\/api\/(tournaments|seasons|seasons\/[^/]+|history\/honours|sponsors\/active|stats|players\/top-scorers|players\/moves)$/, 120],
@@ -200,18 +210,26 @@ const CACHE_RULES = [
   [/^\/api\/search\/index$/, 600],                          // the list the app searches on the phone
   [/^\/api\/seo\/sitemap\.xml$/, 900],
   [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools
-  [/^\/api\/logo$/, 86400],                                  // team crests (fetched from KHU by the API)
+  [/^\/api\/logo(-data)?$/, 86400],                          // team crests (fetched from KHU by the API); as text for the pictures fans share
+  [/^\/api\/news\/pic\/\d{1,9}-[0-9a-f]{8}-(small|cover)\.webp$/, 2592000],   // the pictures of KHU's posts: a new picture has a new address
   [/^\/api\/yt-thumb\/[A-Za-z0-9_-]{11}\.jpg$/, 86400],     // video thumbnails for the home screen
 ];
-const STALE_OK_S = 1800;      // serve-and-refresh window beyond "fresh" (never for LIVE rules)
+const STALE_OK_S = 1800;      // serve-and-refresh window beyond "fresh" (see the third value above)
 const ERROR_OK_S = 3600;      // serve an old copy if the API is failing
 const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 const EPOCH_KEY = "https://edge.internal/epoch";
 const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "x-score-key", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
 
+// The same question from nobody in particular: without a login or a cookie.
+function anonymous(request) {
+  const headers = new Headers(request.headers);
+  for (const h of SECRET_HEADERS) headers.delete(h);
+  return new Request(request, { headers });
+}
+
 function freshSeconds(request, url) {
   if (request.method !== "GET") return 0;
-  if (url.search.length > 200) return 0;
+  if (url.search.length > (url.pathname.startsWith("/api/logo") ? 500 : 200)) return 0; // a crest's address on KHU's site can be long
   for (const h of SECRET_HEADERS) if (request.headers.has(h)) return 0;
   for (const [re, ttl] of CACHE_RULES) if (re.test(url.pathname)) return ttl;
   return 0;
@@ -219,7 +237,7 @@ function freshSeconds(request, url) {
 
 // What may be kept: the API's JSON everywhere; the search-engine pages' HTML and the sitemap's XML
 // under /api/seo/ (and llms.txt's plain text); plain pictures (no SVG, which can carry script) for crests and video thumbnails.
-const IMAGE_PATH = /^\/api\/(logo$|yt-thumb\/)/;
+const IMAGE_PATH = /^\/api\/(logo$|yt-thumb\/|news\/pic\/)/;
 function storable(url, type) {
   const t = type.toLowerCase();
   if (t.includes("application/json")) return true;
@@ -229,9 +247,14 @@ function storable(url, type) {
   return false;
 }
 
-function isLive(url) {
-  return CACHE_RULES.some(([re, , live]) => live && re.test(url.pathname));
+// For how many seconds beyond "fresh" a copy of this page may still be served.
+function mayBeOld(url, opening) {
+  const rule = CACHE_RULES.find(([re]) => re.test(url.pathname));
+  return rule[2] ?? (opening || IMAGE_PATH.test(url.pathname) ? STALE_OK_S : SOON);
 }
+
+// How old a kept copy is, in seconds.
+const ageOf = (copy) => (Date.now() - Number(copy.headers.get("x-edge-cached-at") || 0)) / 1000;
 
 function cacheKey(url) {
   const params = [...url.searchParams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -257,8 +280,8 @@ function withCors(request, env, copy, state, url) {
   for (const k of [...h.keys()]) if (k.startsWith("access-control-") || k === "vary" || k === "x-edge-cached-at" || k === "set-cookie") h.delete(k);
   for (const [k, v] of Object.entries(corsHeaders(request, env))) h.set(k, v);
   if (url && IMAGE_PATH.test(url.pathname)) {
-    // Pictures never change at an address: let the phone keep them a day, and they can never run as a page.
-    h.set("Cache-Control", "public, max-age=86400");
+    // Pictures never change at an address: let the phone keep them a week, and they can never run as a page.
+    h.set("Cache-Control", "public, max-age=604800");
     h.set("Content-Security-Policy", "default-src 'none'; sandbox");
   } else if (url && url.pathname.startsWith("/api/seo/")) {
     h.set("Cache-Control", "public, max-age=300");
@@ -270,8 +293,9 @@ function withCors(request, env, copy, state, url) {
   return new Response(copy.body, { status: copy.status, headers: h });
 }
 
-async function fetchAndStore(request, env, url, ip, store, key, ttl = 0) {
-  const upstream = await fetch(toBackend(request, env, url, ip, undefined));
+async function fetchAndStore(request, env, url, ip, store, key, ttl = 0, shared = false) {
+  const asked = Date.now(); // a copy counts from here: what an admin saves while the API is answering may not be in it
+  const upstream = await fetch(toBackend(request, env, url, ip, undefined, shared));
   const type = upstream.headers.get("content-type") || "";
   const cc = (upstream.headers.get("cache-control") || "").toLowerCase();
   const cacheable = upstream.status === 200 && storable(url, type) && !upstream.headers.has("set-cookie")
@@ -280,7 +304,7 @@ async function fetchAndStore(request, env, url, ip, store, key, ttl = 0) {
   const bytes = await upstream.arrayBuffer();
   if (bytes.byteLength > MAX_CACHED_BYTES) return { upstream: new Response(bytes, upstream), stored: null };
   const keep = Math.max(ERROR_OK_S, ttl + STALE_OK_S);
-  const headers = new Headers({ "Content-Type": type, "x-edge-cached-at": String(Date.now()), "Cache-Control": `max-age=${keep}` });
+  const headers = new Headers({ "Content-Type": type, "x-edge-cached-at": String(asked), "Cache-Control": `max-age=${keep}` });
   const copy = new Response(bytes, { status: 200, headers });
   try { await store.put(key, copy.clone()); } catch (e) { /* a failed save must never break the page */ }
   return { upstream: null, stored: copy };
@@ -295,43 +319,39 @@ async function fetchAndStore(request, env, url, ip, store, key, ttl = 0) {
 const REFRESH_GAP_MS = 10_000;
 const lastRefresh = new Map();
 
-async function keptCopy(request, env, ctx, url, ip, ttl, store) {
+async function keptCopy(request, env, ctx, url, ip, ttl, store, shared) {
   const key = cacheKey(url);
   const hit = await store.match(key).catch(() => null);
   if (!hit) return { hit: null, answer: null };
-  const at = Number(hit.headers.get("x-edge-cached-at") || 0);
-  const age = (Date.now() - at) / 1000;
-  const edited = at < (await lastWriteTime(store));
+  const age = ageOf(hit);
+  // An admin's save changes no picture: another picture has another address.
+  const edited = !IMAGE_PATH.test(url.pathname) && Number(hit.headers.get("x-edge-cached-at") || 0) < (await lastWriteTime(store));
   if (!edited && age < ttl) return { hit, answer: withCors(request, env, hit, "HIT", url) };
-  if (!edited && age < ttl + STALE_OK_S && !isLive(url)) {
+  if (!edited && age < ttl + mayBeOld(url, shared)) {
     const now = Date.now();
     if (ctx && ctx.waitUntil && !(now - (lastRefresh.get(key.url) || 0) < REFRESH_GAP_MS)) {
       lastRefresh.set(key.url, now);
       if (lastRefresh.size > 2000) lastRefresh.delete(lastRefresh.keys().next().value);
-      ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key, ttl).catch(() => {}));
+      ctx.waitUntil(fetchAndStore(request, env, url, ip, store, key, ttl, shared).catch(() => {}));
     }
     return { hit, answer: withCors(request, env, hit, "STALE", url) };
   }
-  return { hit, answer: null };
+  return { hit, answer: null, edited };
 }
 
-async function cachedGet(request, env, ctx, url, ip, ttl, store, known) {
+async function cachedGet(request, env, url, ip, ttl, store, hit, shared) {
   const key = cacheKey(url);
-  const { hit, answer } = known || (await keptCopy(request, env, ctx, url, ip, ttl, store));
-  if (answer) return answer;
   try {
-    const { upstream, stored } = await fetchAndStore(request, env, url, ip, store, key, ttl);
+    const { upstream, stored } = await fetchAndStore(request, env, url, ip, store, key, ttl, shared);
     if (stored) return withCors(request, env, stored, "MISS", url);
-    if (upstream.status >= 500 && hit && (Date.now() - Number(hit.headers.get("x-edge-cached-at") || 0)) / 1000 < ERROR_OK_S) {
-      return withCors(request, env, hit, "STALE-ERROR", url);
-    }
+    if (upstream.status >= 500 && hit && ageOf(hit) < ERROR_OK_S) return withCors(request, env, hit, "STALE-ERROR", url);
     const out = new Response(upstream.body, upstream);
     scrub(out.headers);
     out.headers.set("X-Content-Type-Options", "nosniff");
     out.headers.set("X-Edge-Cache", "BYPASS");
     return out;
   } catch (e) {
-    if (hit && (Date.now() - Number(hit.headers.get("x-edge-cached-at") || 0)) / 1000 < ERROR_OK_S) return withCors(request, env, hit, "STALE-ERROR", url);
+    if (hit && ageOf(hit) < ERROR_OK_S) return withCors(request, env, hit, "STALE-ERROR", url);
     throw e;
   }
 }
@@ -340,6 +360,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const ip = request.headers.get("CF-Connecting-IP") || "";
+    const viaSite = url.pathname.startsWith(`${SITE}/api/`);
+    if (viaSite) {
+      url.pathname = url.pathname.slice(SITE.length);
+      request = anonymous(request);
+      // The search-engine pages have addresses of their own on the website, and one is enough.
+      if (!freshSeconds(request, url) || url.pathname.startsWith("/api/seo/")) return reply(request, env, 404, "Not found.");
+    }
     const path = plainPath(url);
     if (path === null || !url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (!env.BACKEND_URL || !env.EDGE_KEY) return reply(request, env, 503, "The app is being set up. Try again shortly.");
@@ -361,25 +388,32 @@ export default {
     const seoPage = request.method === "GET" && url.pathname.startsWith("/api/seo/");
     if (seoPage) {
       url.search = "";
-      const headers = new Headers(request.headers);
-      for (const h of SECRET_HEADERS) headers.delete(h);
-      request = new Request(request, { headers });
+      request = anonymous(request);
     }
+    const shared = viaSite || seoPage; // these came through Vercel
     // A copy kept here is answered first: it costs the API nothing, so it is not counted below.
     const store = globalThis.caches && globalThis.caches.default;
     const ttl = store ? freshSeconds(request, url) : 0;
-    const known = ttl ? await keptCopy(request, env, ctx, url, ip, ttl, store) : null;
+    const known = ttl ? await keptCopy(request, env, ctx, url, ip, ttl, store, shared) : null;
     if (known && known.answer) return known.answer;
 
-    // Everything that reaches the API is counted. Search-engine pages arrive through Vercel (one shared address for every
-    // crawler), so they have a limit of their own, far above what crawlers need. A browser's question (OPTIONS) whether it
-    // may send a request is counted apart from the requests.
+    // Everything that reaches the API is counted. Search-engine pages and the website's /api/ arrive through Vercel (a few
+    // addresses for everybody), so each has a limit of its own, far above what crawlers and fans need; the app comes here
+    // directly when that is used up. A browser's question (OPTIONS) whether it may send a request is counted apart.
     const asks = request.method === "OPTIONS" ? "ask:" : "";
-    if (seoPage ? await limited(env.RL_SEO, ipKey(ip)) : await limited(env.RL_API, asks + ipKey(ip))) {
+    if (shared ? await limited(env.RL_SEO, (viaSite ? "site:" : "") + ipKey(ip)) : await limited(env.RL_API, asks + ipKey(ip))) {
+      // Rather the last copy than nothing: in Kenya's mobile networks many phones share one address. But no live score, and
+      // no data for the website's way in: the app then asks here directly and gets the current answer.
+      const { hit, edited } = known || {};
+      if (hit && (IMAGE_PATH.test(url.pathname) || (!viaSite && !edited && mayBeOld(url, shared) && ageOf(hit) < ttl + STALE_OK_S))) return withCors(request, env, hit, "STALE", url);
       return reply(request, env, 429, "Too many requests. Slow down and try again shortly.", { "Retry-After": "60" });
     }
 
-    if (ttl) return cachedGet(request, env, ctx, url, ip, ttl, store, known);
+    if (ttl) {
+      const answer = await cachedGet(request, env, url, ip, ttl, store, known.hit, shared);
+      // Under the website's own name only data and plain pictures go out, never something a browser could run as a page.
+      return viaSite && !storable(url, answer.headers.get("content-type") || "") ? reply(request, env, 404, "Not found.") : answer;
+    }
 
     const hasBody = request.method === "POST" || request.method === "DELETE";
     const body = hasBody ? await readBody(request, bodyLimit(request, url)) : undefined;

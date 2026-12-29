@@ -44,9 +44,14 @@ export function register() {
       // ── Reload the page ONCE when the new service worker takes control ──
       // This is what actually delivers the update to the user without
       // them needing to manually refresh at all, let alone hard-refresh.
+      // Not on a first visit: there the service worker is the first one, and
+      // the page is new already. It used to load twice for every new visitor.
+      let hadOne = Boolean(navigator.serviceWorker.controller);
       let hasReloaded = false;
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hasReloaded) return;
+        const first = !hadOne;
+        hadOne = true;
+        if (first || hasReloaded) return;
         hasReloaded = true;
         window.location.reload();
       });

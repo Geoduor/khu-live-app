@@ -210,7 +210,9 @@ direct browser loading was unreliable (suspected hotlink protection,
 though this couldn't be conclusively proven from the dev sandbox, whose
 own network restrictions produced a similar-looking failure). The
 backend fetches server-side (proven to work — that's how the scraper
-functions at all) and streams the image back under the app's own domain.
+functions at all) and streams the image back under the app's own domain
+(`khulive.co.ke/api/...`, see "The way through the website" in
+`docs/EDGE_SETUP.md`; the Worker's own address is slow to reach from Kenya).
 `TeamLogo.jsx` falls back to a generated initials avatar when no logo is
 available — never a broken-image icon.
 
@@ -258,7 +260,9 @@ same form: the entry is kept because it carries scorers. Tested in
   committed (password hashes, public repo).
 - Share cards are canvas-generated client-side (`src/utils/shareCard.js`).
   Every card must keep the app name and "Unofficial Fan App" line.
-  Logos load via `/api/logo` with `crossOrigin="anonymous"`.
+  Logos load with `loadImage`, PNGs are made with `toBlob`, both of that file.
+  Never use the canvas's own `toBlob`: in Chrome it waits for a moment when
+  nothing on the page moves, seconds for every picture.
 - FIH-covered tournaments fill themselves: `fih_feed.py` (scores + live, 20 s),
   `match_centre.py` (scorers/cards, 30 s), `yt_highlights.py` (videos, 10 min).
   All writes go through `tournament_ingest.py` rules — never overwrite a score
@@ -273,7 +277,9 @@ same form: the entry is kept because it carries scorers. Tested in
   (`past_data/africa_clubs.json`, with its source) and the panels on FIH's list of umpires, a PDF (`panel` in `past_data/officials.json`).
 - Fan votes (`fan_votes.py`) store no phone number, name, address or unscrambled id. Keep it so, and never present them as odds.
 - Live data must not be served stale: in `edge/worker.js` live routes carry the
-  `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint.
+  `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint. Every new
+  public read needs a rule there, and `read` or `kept` in `src/api.js`: without
+  them it cannot come through the website, which is the fast way.
 - Match-centre data comes from FIH's provider (Sportradar). Keep it light and
   credited; `MATCH_CENTRE_ENABLED=0` stops it at once if anyone objects.
 - The frontend builds with Vite (`npm run build`) and tests with Vitest

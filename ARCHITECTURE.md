@@ -24,7 +24,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 ```
 
 - **Frontend**: React 19 PWA built with Vite (tests: Vitest), deployed on Vercel. `frontend/khu-frontend/`.
-- **Edge**: optional Cloudflare Worker (`edge/worker.js`, see `docs/EDGE_SETUP.md`) — rate limits, Turnstile, M-Pesa callback relay, short cache of public pages.
+- **Edge**: optional Cloudflare Worker (`edge/worker.js`, see `docs/EDGE_SETUP.md`) — rate limits, Turnstile, M-Pesa callback relay, short cache of public pages. The website passes its own `/api/` on to it, for pictures and the first look at public data: phones in Kenya reach the website much faster.
 - **Backend**: FastAPI + BeautifulSoup, deployed on Render (paid instance), with data in Supabase Postgres when `DATABASE_URL` is set.
   `backend/`.
 - **Data sources**: KHU's live site (scraped), KHU's own published PDF
@@ -244,6 +244,12 @@ own domain, with a small in-memory cache. When no logo is available at
 all, `TeamLogo.jsx` falls back to a generated initials avatar rather than
 a broken-image icon.
 
+The pictures of KHU's news are large (up to 700 KB) and took 2 to 25
+seconds each through that proxy. So the server fetches each one once and
+keeps two small WebP copies, cut to the shapes the app shows
+(`khu_news.py`: `cut`, `keep_pictures`; `GET /api/news/pic/...`). Until a
+copy is there, the app shows KHU's own.
+
 ## 8. Manual data entry & agents
 
 Two admin surfaces, both static HTML files served alongside the React
@@ -287,9 +293,13 @@ the API (agents).
 cost. Cards are 1080×1350 (result) or a variable-height table image,
 include the app name and the "Unofficial Fan App" line, and are shared
 through the Web Share API with files (`navigator.canShare({files})`),
-falling back to a download. Team logos come through the `/api/logo`
-proxy with `crossOrigin="anonymous"` so the canvas isn't tainted; initials
-are drawn when a logo is missing.
+falling back to a download. Team logos come from the website's own
+`/api/logo`, so the canvas isn't tainted (from the Worker's address they
+need `crossOrigin="anonymous"`), and each is loaded once for a whole set of
+pictures (`loadImage`); initials are drawn when a logo is missing. The PNG
+is made with `toDataURL` (`toBlob` in `shareCard.js`): Chrome's own
+`canvas.toBlob` waits until nothing on the page moves, up to 4 seconds a
+picture on a phone, and the score ticker always moves.
 
 ### International tournaments: FIH feed, match centre, highlights
 
@@ -323,7 +333,10 @@ Worker never serves an old copy of the tournament page, the match centre,
 `/api/live` or `/api/match` (copies are kept 5–15 s and refetched straight
 away once older). When a game scored at the ground is over, the API sends
 `X-Edge-Refresh` and the Worker fetches the results and tables again. The app
-asks for `/api/live` every 15 s while a game is on. The Cups page refreshes every 10 s while a game is live
+asks for `/api/live` every 15 s while a game is on. Only its first look at a
+page goes through the website (`docs/EDGE_SETUP.md`); later ones go straight to the
+Worker. Results, fixtures and tables are never more than 45 s old, the time
+between two looks, so what was just shown cannot change back. The Cups page refreshes every 10 s while a game is live
 (20 s otherwise); the ticker does the same. Worst case behind FIH is about
 30–35 s.
 
@@ -332,7 +345,7 @@ asks for `/api/live` every 15 s while a game is on. The Cups page refreshes ever
 | Path | Responsibility |
 |---|---|
 | `src/App.jsx` | Main app shell, all views (Home, Table, Fixtures, Results, Cups), navigation |
-| `src/api.js` | Backend API client, including the logo-proxy URL rewriter |
+| `src/api.js` | Backend API client: the logo-proxy URL rewriter, the last good answer kept on the phone (`kept`), and the way through the website for pictures and the first look at public data (`read`) |
 | `src/components/` | `MatchRows` (compact match rows grouped by day and league; a match that did not go as planned has a mark, PPD, MOVED, STOP, ABD, OFF or AWD, and a line that says the rest), `MatchDetail` (match page), `HomeView`, `HighlightsCarousel`, `HeadToHead`, `TeamHistory`, `TopScorers`, `ShopView`, `LeagueTable`, `TeamProfile` (with Squad), `PlayerProfile`, `PastMatches`, `CupsTab`, `SeasonsView`, `SponsorSlot`, `TeamLogo`, `TournamentsView` (tournament list, detail page, match sheet, highlights player), `ScoreTicker`, `Flag`, `ConsentBanner`, `ShareButton`, `PlayoffBracket`, `InstallBanner`, etc. |
 | `src/utils/` | `shareCard.js` — canvas share-image generation; `poster.js` — the dark pictures with the pitch behind them, `seasonReview.js` and `reviewCards.js` — a season in numbers, `weekendCards.js` — a weekend's results or fixtures, `eleven.js` and `elevenCard.js` — a team somebody picks (`PictureSet` shows and shares them); `ground.js` and `hooks/useGround.js` — a game scored on this phone, also without a connection, `clock.js` — the quarter and minute of a live game; `tabHash.js` — the screen kept in the address; `flags.js` — bundled national flags; `consent.js`, `ga.js`, `adsense.js` — cookie consent and Google scripts |
 | `src/hooks/` | `useTheme`, `useFavorites`, `usePushNotifications`, `useInstallPrompt`, `useDiffedStandings` |
