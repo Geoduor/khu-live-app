@@ -27,9 +27,20 @@ _DIV_ORDER = {"men": 0, "women": 1, "ladies": 1, "boys": 2, "girls": 3}
 _WHOSE = {"men": "men's", "women": "women's", "ladies": "ladies'", "boys": "boys'", "girls": "girls'"}
 _NEXT_ROUND = {"Quarter-final": "Semi-final", "Semi-final": "Final"}
 _TEAM_LINE = re.compile(r"^\s*Teams\s*[—–-]\s*(.+?):\s*(.+)$")
-# Who runs it, the way the admin writes it in the description: "run by the African Hockey Federation", "Hosted by Twinkle Hockey Club".
-_RUN_BY = re.compile(r"\b(?i:run|hosted|organi[sz]ed) by (?i:the )?([A-Z][\w'’&-]*(?: (?:of |and |for |the |& )?[A-Z][\w'’&-]*)*)")
-_SITES = {"African Hockey Federation": "https://africahockey.org/", "Kenya Hockey Union": "https://www.kenyahockeyunion.org/"}
+# Who runs a tournament, as its description says it: "Hosted by Twinkle Hockey Club." or "Africa's championship, run by the African
+# Hockey Federation, ...". Google repeats the name, so only a clear one counts: said of this tournament, not of an earlier one or of
+# the ground, and a name that says what it is (a club, a union, a school), not a town, a country or a person.
+_SENTENCE = re.compile(r"\n|(?<=[.!?])(?<!\b(?:St|Dr|Mt|Fr)\.)\s+")
+_EARLIER = re.compile(r"\b(?:last|previous|earlier|former)\b", re.I)
+_EVENT = r"\b(?i:tournament|festival|fest|championships?|competition|event|edition|cup|games|it)(?:\W+20\d\d)?\W+(?:(?:is|will be) )?"
+_DAY = "(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December"
+_WORD = rf"(?!(?:{_DAY})\b)(?:(?:St|Dr|Mt|Fr)\.|[A-Z][\w'’&-]*)"
+_RUN_BY = re.compile(rf"(?:^\W*|{_EVENT})(?i:run|hosted|organi[sz]ed) by (?i:the )?({_WORD}(?: (?:of |and |for |the |& )?{_WORD})*)(?!\.?\w)")
+_BODY = re.compile(r"\b(?:Club|Union|Federation|Association|Foundation|Academy|School|College|University|Institute|County|Committee|Council|"
+                   r"Ministry|Trust|Society|Hockey|Sports|Police|Army|HC|SC)\b")
+_SHORT = {"KHU": "Kenya Hockey Union", "FIH": "International Hockey Federation (FIH)"}
+_SITES = {"International Hockey Federation (FIH)": "https://www.fih.hockey/", "African Hockey Federation": "https://africahockey.org/",
+          "Kenya Hockey Union": "https://www.kenyahockeyunion.org/"}
 e = sp.e
 
 
@@ -164,16 +175,19 @@ def phase(t: dict, matches: list, today: date) -> str:
     return "ongoing"
 
 
+def real_teams(names) -> list:
+    """Each team once, A to Z. "Winner QF1" and "TBC" are not teams."""
+    out = {}
+    for n in names:
+        if n.strip() and not is_placeholder_team(n):
+            out.setdefault(n.strip().lower(), n.strip())
+    return sorted(out.values(), key=str.lower)
+
+
 def teams_in(matches: list, div: str) -> list:
     """Real team names in a division (pool games when there are any), A to Z."""
     mine = [m for m in matches if not is_exhibition(m) and split_stage(m)[0] == div]
-    pools = [m for m in mine if is_pool(m)]
-    names = {}
-    for m in pools or mine:
-        for n in (m["home_team"], m["away_team"]):
-            if n.strip() and not is_placeholder_team(n):
-                names.setdefault(n.strip().lower(), n.strip())
-    return sorted(names.values(), key=str.lower)
+    return real_teams(n for m in [m for m in mine if is_pool(m)] or mine for n in (m["home_team"], m["away_team"]))
 
 
 def _whose(div: str) -> str:
@@ -372,15 +386,19 @@ def scorers_html(scorers: list, div: str, limit: int = 10) -> str:
 
 # ── one tournament ───────────────────────────────────────────────────────────
 def organiser(t: dict) -> dict:
-    """schema.org's organizer of a tournament, or {} when nobody has said who runs it."""
-    if re.match(r"FIH\b", t.get("name") or ""):
-        return {"@type": "SportsOrganization", "name": "International Hockey Federation (FIH)", "url": "https://www.fih.hockey/"}
-    m = _RUN_BY.search(t.get("description") or "")
-    return {"@type": "SportsOrganization", "name": m[1], **({"url": _SITES[m[1]]} if m[1] in _SITES else {})} if m else {}
+    """schema.org's organizer of a tournament, or {} when nobody has clearly said who runs it."""
+    name, year = "FIH" if re.match(r"FIH\b", t.get("name") or "") else "", (t.get("start_date") or "")[:4]
+    for s in [] if name else _SENTENCE.split(t.get("description") or ""):
+        m = _RUN_BY.search(s)
+        if m and (m[1] in _SHORT or _BODY.search(m[1])) and not _EARLIER.search(s) and set(re.findall(r"\b(?:19|20)\d\d\b", s)) <= {year}:
+            name = m[1]
+            break
+    name = _SHORT.get(name, name)
+    return {"@type": "SportsOrganization", "name": name, **({"url": _SITES[name]} if name in _SITES else {})} if name else {}
 
 
-def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: date, others: list = None, national: bool = False) -> dict:
-    """Keyword arguments for seo_pages.page(). others: [(id, tournament)] to link at the bottom. national: Kenya plays in it."""
+def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: date, others: list = None) -> dict:
+    """Keyword arguments for seo_pages.page(). others: [(id, tournament)] to link at the bottom."""
     path, full, when, venue = f"/tournaments/{t['id']}", full_name(t), date_range(t, matches), (t.get("venue") or "").strip()
     st = phase(t, matches, today)
     divs = divisions(matches)
@@ -429,7 +447,7 @@ def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: 
 
     counts = [(len(teams_in(matches, d)), d) for d in divs]
     counts = [(n, d) for n, d in counts if n]
-    total = sum(n for n, _ in counts) or sum(len(ts) for n, ts in pools if not _EXHIBITION.search(n))
+    total = sum(n for n, _ in counts) or sum(len(real_teams(ts)) for n, ts in pools if not _EXHIBITION.search(n))
     if place and st != "upcoming":  # an upcoming event's page opens with this very question
         faq.append((f"When and where {'was' if st == 'completed' else 'is'} the {full}?",
                     f"The {full} {'was played' if st == 'completed' else 'is'} on {place}."))
@@ -469,8 +487,8 @@ def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: 
         ev.update(startDate=s.isoformat(), endDate=(en or s).isoformat())
     if venue:
         ev["location"] = {"@type": "Place", "name": venue, "address": venue}
-    names = sorted({n for d in divs for n in teams_in(matches, d)} or {n for p, ts in pools if not _EXHIBITION.search(p) for n in ts}, key=str.lower)[:60]
-    teams = [{"@type": "SportsTeam", "name": n} for n in names or (["Kenya"] if national else [])]
+    names = real_teams([n for d in divs for n in teams_in(matches, d)] or [n for p, ts in pools if not _EXHIBITION.search(p) for n in ts])
+    teams = [{"@type": "SportsTeam", "name": n} for n in names[:60]]
     if teams:
         ev.update(competitor=teams, performer=teams)
     if organiser(t):
@@ -484,7 +502,8 @@ def tournament_page(t: dict, matches: list, tables: list, scorers: list, today: 
         title += " | KHU Live"
     return dict(path=path, title=title, description=desc.strip(), h1=f"{full}: {ending.replace('&', 'and')}",
                 crumbs=[("KHU Live", "/"), ("Tournaments", "/tournaments/"), (t.get("name") or full, path)], body="".join(body),
-                jsonld=[ev], app_link=f"/#/tournaments/t/{t['id']}", kicker=" · ".join(x for x in (when, venue) if x), lead=lead,
+                jsonld=[ev] if s and venue else [],  # Google takes no event without a day and a place
+                app_link=f"/#/tournaments/t/{t['id']}", kicker=" · ".join(x for x in (when, venue) if x), lead=lead,
                 chips=chips or None, faq=faq or None, source="Scores come from the tournament's organisers, FIH and KHU Live's scorers.")
 
 
@@ -524,7 +543,7 @@ def results_page(results: list, fixtures: list, parse, leagues: dict, team_slugs
 
     def info(m):
         short = (m.get("league_short") or "").upper()
-        return leagues.get(short, (99, short or "Other games", ""))
+        return leagues.get(short, (99, m.get("league") or short or "Other games", ""))
 
     def row(d, m):
         o = outcome(m)
@@ -561,7 +580,7 @@ def results_page(results: list, fixtures: list, parse, leagues: dict, team_slugs
     if not shown:
         body.append(_qa("What are the latest Kenya hockey results?", "No results have been recorded yet this season."))
     nxt = [(parse(m.get("date", "")), m) for m in fixtures]
-    nxt = [(d, m) for d, m in nxt if d.year >= 2000 and d.date() >= today]
+    nxt = [(d, m) for d, m in nxt if d.year >= 2000 and d.date() >= today and not sp.off(m)]
     if nxt:
         d, m = nxt[0]
         rows = [{**row(x, g), "label": f"{x:%a} {x.day} {x:%b}"} for x, g in nxt[:5]]
@@ -606,9 +625,9 @@ def fixtures_page(fixtures: list, parse, leagues: dict, team_slugs: dict, tourna
     games. A game with no ground says so; nothing is filled in."""
     ahead, off = [], []
     for m in fixtures:
-        d, status = parse(m.get("date", "")), (m.get("status_info") or {}).get("status") or ""
-        if status in ("postponed", "cancelled", "abandoned", "suspended"):
-            off.append((d, m, status))
+        d = parse(m.get("date", ""))
+        if sp.off(m):
+            off.append((d, m, sp.off(m)))
         elif d.year >= 2000 and d.date() >= today:
             ahead.append((d, m))
     ahead.sort(key=lambda x: x[0])

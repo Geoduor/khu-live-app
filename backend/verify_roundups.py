@@ -33,6 +33,7 @@ results = [
     {"date": "05-12-2026 09:00", "home_team": "No", "away_team": "Score", "home_score": None, "away_score": None, "league_short": "PLM"},
 ]
 fixtures = [{"date": "12-12-2026 15:00", "home_team": "Kenya Police", "away_team": "Wazalendo", "league_short": "PLM", "venue": "City Park"},
+            {"date": "12-12-2026 17:00", "home_team": "Sailors", "away_team": "Parkroad", "league_short": "PLM", "venue": "City Park", "status_info": {"status": "postponed"}},
             {"date": "30-12-2026 15:00", "home_team": "Far", "away_team": "Away", "league_short": "PLM"}]
 leagues = [("PLM", "Premier League Men", PLM), ("PLW", "Premier League Women", PLW)]
 
@@ -46,7 +47,7 @@ check("big win written as one", any("6–0" in s and "Sailors" in s for s in plm
 check("table sentence with the gap", plm["table_sentence"] == "Butali Warriors lead the table on 25 points, 3 points clear of Kenya Police.")
 check("level at the top", d["sections"][1]["table_sentence"].startswith("Blazers and Sliders are level at the top on 28 points"))
 check("a draw is a draw", any("2–2" in s and "Blazers" in s for s in d["sections"][1]["sentences"]))
-check("coming up: only next week's fixtures", [m["home_team"] for m in plm["next"]] == ["Kenya Police"])
+check("coming up: only next week's fixtures, without the postponed one", [m["home_team"] for m in plm["next"]] == ["Kenya Police"])
 check("every number in the text comes from the results", all(re.findall(r"\d+–\d+", s)[0] in {"3–1", "6–0", "2–1", "2–2", "1–2"}
       for sec in d["sections"] for s in sec["sentences"] if re.findall(r"\d+–\d+", s)))
 check("same input, same words (rebuilds read the same)", rup.build(WS, results, fixtures, leagues, pdate) == d)

@@ -58,8 +58,11 @@ def current_year(leagues: dict) -> str:
 
 
 def _iso(dt) -> str:
+    """A start or an end for schema.org. A day without a time stays a day: midnight would be a time nobody gave."""
     if not dt or dt == datetime.min:
         return ""
+    if not (dt.hour or dt.minute):
+        return dt.date().isoformat()
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=EAT)
     return dt.isoformat()
@@ -126,7 +129,7 @@ p{margin:0 0 12px}.lead{color:var(--muted)}
 .story{font-size:16.5px;line-height:1.65}
 .mg{list-style:none;padding:0;margin:0 0 6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
 .mc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
-.mc-when{font-size:11.5px;color:var(--muted);font-weight:700;letter-spacing:.02em;margin-bottom:6px;text-transform:uppercase}
+.mc-when{font-size:11.5px;color:var(--muted);font-weight:700;letter-spacing:.02em;margin-bottom:6px;text-transform:uppercase}.mc-when b{color:var(--ink)}
 .mc-row{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:9px;padding:3px 0;font-size:14.5px;color:var(--muted)}
 .mc-row.win{color:var(--ink);font-weight:800}.mc-row.draw{color:var(--ink);font-weight:600}
 .mc-row .sc{font-weight:900;font-size:17px;font-variant-numeric:tabular-nums;min-width:18px;text-align:right}
@@ -174,7 +177,7 @@ def page(*, path: str, title: str, description: str, h1: str, crumbs: list, body
     crumb_ld = {"@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": i + 1, "name": name, "item": SITE + href}
         for i, (name, href) in enumerate(crumbs)]}
-    graph = [crumb_ld] + (jsonld or [])
+    graph = [crumb_ld] + [x for x in jsonld or [] if x]
     # AI answer tools quote pages that say plainly who wrote them, when their facts were true, and answer questions directly.
     upd = _as_eat(updated)
     if not noindex:
@@ -352,6 +355,12 @@ def _short_when(dt, raw: str) -> str:
     return s
 
 
+def off(m: dict) -> str:
+    """What stopped a game from being played on its day: "postponed", "cancelled", "abandoned" or "suspended". Else ""."""
+    status = (m.get("status_info") or {}).get("status")
+    return status if status in ("postponed", "cancelled", "abandoned", "suspended") else ""
+
+
 def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
                  logos: dict = None, api_base: str = "") -> str:
     """Results or fixtures as small score cards (winner in bold, crest beside each team)."""
@@ -363,7 +372,9 @@ def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
         dt = parse_date(m.get("date", ""))
         hs, as_ = m.get("home_score"), m.get("away_score")
         scored = results and hs is not None and as_ is not None
-        when = " · ".join(x for x in (_short_when(dt, m.get("date", "")), m.get("venue", "")) if x)
+        when = e(" · ".join(x for x in (_short_when(dt, m.get("date", "")), m.get("venue", "")) if x))
+        if off(m) and not results:  # a game played later may still carry the notice of its first day
+            when = f"<b>{off(m).capitalize()}</b> · {when}"
 
         def team(n):
             s = team_slugs.get(n)
@@ -377,7 +388,7 @@ def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
                 sc = e(mine)
             logo = logo_img(m.get(f"{'home' if n == m.get('home_team') else 'away'}_logo_url") or logos.get(n, ""), api_base, n)
             return f'<div class="mc-row {cls}">{logo}<span>{team(n)}</span><span class="sc">{sc}</span></div>'
-        out.append(f'<li class="mc"><div class="mc-when">{e(when)}</div>'
+        out.append(f'<li class="mc"><div class="mc-when">{when}</div>'
                    f'{row(m.get("home_team", ""), hs, as_)}{row(m.get("away_team", ""), as_, hs)}</li>')
     out.append("</ul>")
     return "".join(out)
@@ -387,17 +398,24 @@ def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
 # description, picture, organiser, performers and `offers`. The last is the price at the gate, which nobody has told us.
 PICTURE = SITE + "/og-logo.png"
 SLOT = timedelta(minutes=90)  # KHU's fixture lists put a game on a ground every hour and a half
+# A notice on a game, in schema.org's words. The game keeps its day, as Google asks: that is how Google knows which one it was.
+_NOTICE = {"postponed": "EventPostponed", "suspended": "EventPostponed", "cancelled": "EventCancelled", "abandoned": "EventCancelled",
+           "rescheduled": "EventRescheduled"}
 
 
 def event_ld(m: dict, parse_date, league_name: str) -> dict:
+    """One game to come, or {} while its day is not known: Google takes no event without one."""
     dt, venue = parse_date(m.get("date", "")), m.get("venue") or ""
+    if not _iso(dt):
+        return {}
     teams = [{"@type": "SportsTeam", "name": m.get(k, "")} for k in ("home_team", "away_team")]
     home, away = (x["name"] for x in teams)
-    place = ", ".join(x for x in (_nice_date(dt), venue) if x)
+    about = ", ".join(x for x in (_nice_date(dt), venue, off(m)) if x)
     ev = {"@type": "SportsEvent", "name": f"{home} vs {away}",
-          "description": f"{home} against {away} in the {league_name}{f': {place}' if place else ''}. Live score, table and past meetings on KHU Live.",
-          "image": [PICTURE], "sport": "Field hockey", "startDate": _iso(dt), "endDate": _iso(dt + SLOT) if _iso(dt) and (dt.hour or dt.minute) else "",
-          "eventStatus": "https://schema.org/EventScheduled",
+          "description": f"{home} against {away} in the {league_name}: {about}. Live score, table and past meetings on KHU Live.",
+          "image": [PICTURE], "sport": "Field hockey", "startDate": _iso(dt), "endDate": _iso(dt + SLOT) if dt.hour or dt.minute else "",
+          "previousStartDate": _iso(parse_date(m.get("original_date") or "")),  # only a game with a new day has one
+          "eventStatus": "https://schema.org/" + _NOTICE.get((m.get("status_info") or {}).get("status"), "EventScheduled"),
           "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
           "homeTeam": teams[0], "awayTeam": teams[1], "competitor": teams, "performer": teams,
           "location": {"@type": "Place", "name": venue or "Kenya",

@@ -150,6 +150,34 @@ check("llms.txt: plain text summary with leaders and links", r.status_code == 20
 check("404 page has no quick answers, byline or update stamp", "Quick answers" not in c.get("/api/seo/teams/nobody").text
       and 'class="updated"' not in c.get("/api/seo/teams/nobody").text)
 
+# Games that are off or moved, and games without a time or a day: readers and Google hear the same.
+fx = lambda away, day: {"date": day, "home_team": "Butali Warriors", "away_team": away, "league_short": "PLM", "venue": "City Park"}
+kept, games = main.cache["fixtures_results"]["fixtures"], [fx("Wazalendo", "10-01-2099 14:00"), fx("Strathmore", "11-01-2099 14:00"), fx("Parkroad", "12-01-2099 14:00"),
+                                                           fx("Kenya Police", "13-01-2099"), fx("Greensharks", "")]
+main.cache["fixtures_results"]["fixtures"] = games
+for m, status, new_day in zip(games, ("postponed", "cancelled", "rescheduled"), ("", "", "20-01-2099 16:00")):
+    db.set_match_status(main._match_key(m), status, new_date=new_day)
+main._status_changed()
+for path in ("leagues/premier-league-men", "teams/butali-warriors"):
+    t = c.get(f"/api/seo/{path}").text
+    told = {g["awayTeam"]["name"]: g for g in ld_of(t)["@graph"] if g["@type"] == "SportsEvent"}
+    check(f"{path}: the next match is one that goes ahead, the soonest", "Butali Warriors v Kenya Police on Tue 13 Jan 2099 at City Park." in t)
+    check(f"{path}: a postponed and a cancelled game say so to readers", "<b>Postponed</b> · Sat 10 Jan · 14:00 · City Park" in t and "<b>Cancelled</b> · Sun 11 Jan" in t and t.count('class="mc-when"><b>') == 2)
+    check(f"{path}: ...and to Google, on the day they were meant for", [(told[x]["eventStatus"].split("/")[-1], told[x]["startDate"]) for x in ("Wazalendo", "Strathmore")]
+          == [("EventPostponed", "2099-01-10T14:00:00+03:00"), ("EventCancelled", "2099-01-11T14:00:00+03:00")] and "City Park, postponed." in told["Wazalendo"]["description"])
+    check(f"{path}: a game with a new day tells Google both days", (told["Parkroad"]["eventStatus"].split("/")[-1], told["Parkroad"]["startDate"], told["Parkroad"]["previousStartDate"])
+          == ("EventRescheduled", "2099-01-20T16:00:00+03:00", "2099-01-12T14:00:00+03:00") and "previousStartDate" not in told["Wazalendo"])
+    check(f"{path}: no made-up midnight for a game without a time, and no event without a day", told["Kenya Police"]["startDate"] == "2099-01-13" and "endDate" not in told["Kenya Police"]
+          and told["Kenya Police"]["eventStatus"].endswith("/EventScheduled") and "Greensharks" not in told and "Greensharks" in t)
+playoffs, main.PLAYOFFS = main.PLAYOFFS, {}  # they are fixtures too, and sooner than these
+t = c.get("/api/seo/results").text
+main.PLAYOFFS = playoffs
+check("results page: the next match is one that goes ahead too", "Butali Warriors v Kenya Police (Premier League Men) on Tue 13 Jan 2099." in t and "Wazalendo" not in t and "Strathmore" not in t)
+for m in games[:3]:
+    db.clear_match_status(main._match_key(m), "test")
+main._status_changed()
+main.cache["fixtures_results"]["fixtures"] = kept
+
 # The Leagues page: the top of every table, the National League's zones together.
 t = c.get("/api/seo/leagues").text
 check("leagues page: team names are escaped", "Sailors &lt;b&gt;XI&lt;/b&gt;" in t and "Sailors <b>" not in t)

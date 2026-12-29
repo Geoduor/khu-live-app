@@ -6393,8 +6393,11 @@ def _seo_matches():
         fix = get_fixtures()["fixtures"]
     except HTTPException:
         fix = []
-    fix = [m for m in fix if isinstance(m, dict) and m.get("home_team")]
-    return res, fix
+
+    def day(m):  # a game may have been given a new day; one without a day comes last
+        d = _parse_match_date(m.get("date", ""))
+        return d == datetime.min, d
+    return res, sorted((m for m in fix if isinstance(m, dict) and m.get("home_team")), key=day)
 
 
 def _seo_not_found(what: str):
@@ -6502,7 +6505,8 @@ def seo_league(league_slug: str):
     else:
         lead += "."
     latest = f"The latest was {_seo_said(res[0], True)}." if res else f"No {name} results have been recorded yet this season."
-    upcoming = f"Next up: {_seo_said(fix[0], False)}." if fix else f"No {name} matches are scheduled right now."
+    nxt = next((m for m in fix if not _seo.off(m)), None)
+    upcoming = f"Next up: {_seo_said(nxt, False)}." if nxt else f"No {name} matches are scheduled right now."
     body = (_seo.qa(f"Who is top of the {name} table?", lead, _seo.table_html(rows, team_slugs, SEO_API_BASE))
             + _seo.qa(f"What are the latest {name} results?", latest, _seo_mh(res, team_slugs, True) if res else "")
             + _seo.qa(f"When is the next {name} match?", upcoming, _seo_mh(fix, team_slugs, False) if fix else "")
@@ -6583,7 +6587,7 @@ def seo_team(team_slug: str):
     where = f"{name} are {pos} with {r.get('points')} points from {r.get('played')} games."
     if not pos:
         lead = where = f"{name} play in the {t['league']}. The {year} season has not started yet."
-    nxt = fix[0] if fix else None
+    nxt = next((m for m in fix if not _seo.off(m)), None)
     if nxt:
         opp = nxt["away_team"] if team_loose_key(nxt.get("home_team", "")) == me else nxt["home_team"]
         lead += f" Next match: against {opp}, {_seo._nice_date(_parse_match_date(nxt.get('date', ''))) or nxt.get('date', '')}."
@@ -6730,7 +6734,7 @@ def seo_tournament(tournament_id: str):
         return _seo_not_found("Tournament")
     others = [t for t, _ in _seo_tournaments() if t["id"] != tournament_id][:5]
     kw = _seot.tournament_page(detail["tournament"], detail["matches"], detail["group_tables"], detail.get("top_scorers") or [],
-                               _seo_today(), others, _kenya.national(detail["tournament"], detail["matches"]))
+                               _seo_today(), others)
     # While it is on, the page is as fresh as this moment; once it is over, no made-up "updated" time.
     if _seot.phase(detail["tournament"], detail["matches"], _seo_today()) == "ongoing":
         kw["updated"] = datetime.now(timezone.utc)
