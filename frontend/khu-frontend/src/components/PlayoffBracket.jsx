@@ -8,7 +8,7 @@ import TeamLogo from "./TeamLogo";
 /**
  * The National League play-offs: the first two of each zone, Eastern against Central and Western against Southern,
  * then semi-finals and final. Who plays, when and where is KHU's season calendar; the clubs are those that are first
- * and second in their zones now. KHU publishes no scores of these games, so none are shown and the page says so.
+ * and second in their zones now. We have no scores of these games, so none are shown and the page says so.
  */
 function Game({ game, onOpenTeam }) {
   const [day, time] = friendlyDate(game.date).split(" · ");
@@ -60,7 +60,7 @@ export default function PlayoffBracket({ onBack, onOpenTeam }) {
       ) : (
         <>
           <p className="bracket-note">
-            {passed && "These dates have passed, but KHU's website shows no results or new dates yet. "}
+            {passed && "These dates have passed, and we have no results or new dates from KHU yet. "}
             The clubs shown are first and second in their zones now.
           </p>
           {[["Quarter-finals", data.quarter_finals], ["Semi-finals", data.semi_finals], ["Third place", [data.third_place]], ["Final", [data.final]]].map(([name, games]) => (

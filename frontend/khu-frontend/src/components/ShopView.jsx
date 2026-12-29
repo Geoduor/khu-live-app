@@ -130,6 +130,7 @@ function OrderPage({ order, note, onAgain, onRetry }) {
   const items = order.items || [];
   const under = order.status === "pending_payment" ? "Check your phone and enter your M-Pesa PIN. This page updates by itself."
     : order.status === "cancelled" ? "Your refund is being arranged."
+      : order.status === "expired" ? "M-Pesa has not told us about a payment. If you entered your PIN, wait for its message before you try again."
       : st.again ? whyNotPaid(order.failure_reason)
         : order.status === "paid" ? "The store is getting your order ready."
           : order.status !== "delivered" && order.delivery_note ? `Delivery: ${order.delivery_note}` : "";
@@ -216,16 +217,22 @@ export default function ShopView({ onBack }) {
   useEffect(() => { loadStores(); }, [loadStores]);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
+  const toLine = (p, qty) => ({ name: p.name, brand: p.brand, price: p.price, image: (p.images || [])[0] || "", qty });
+  /** The bag stays on this phone, perhaps for weeks: its names, prices and pictures as the store has them now. */
+  const freshen = (d) => setCart((c) => (c.storeId !== d.store.store_id ? c : {
+    ...c, lines: Object.fromEntries(Object.entries(c.lines).map(([id, l]) => { const p = (d.products || []).find((x) => x.product_id === id); return [id, p ? toLine(p, l.qty) : l]; })),
+  }));
+  useEffect(() => { if (Object.keys(cart.lines).length) getShopStore(cart.storeId).then(freshen).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const openStore = (id) => {
     setScreen("store"); setStore(null); setProducts([]); setError(false);
-    getShopStore(id).then((d) => { setStore(d.store); setProducts(d.products || []); setPaymentsReady(!!d.payments_ready); }).catch(() => setError(true));
+    getShopStore(id).then((d) => { setStore(d.store); setProducts(d.products || []); setPaymentsReady(!!d.payments_ready); freshen(d); }).catch(() => setError(true));
   };
 
   const lineCount = Object.values(cart.lines).reduce((n, l) => n + l.qty, 0);
   const subtotal = Object.values(cart.lines).reduce((n, l) => n + l.qty * l.price, 0);
   const cartStoreId = cart.storeId;
 
-  const toLine = (p, qty) => ({ name: p.name, brand: p.brand, price: p.price, image: (p.images || [])[0] || "", qty });
   const addToBag = (p) => {
     if (cartStoreId && cartStoreId !== p.store_id && lineCount > 0 && !window.confirm("Your bag has items from another store. Start a new bag with this item?")) return;
     setCart((c) => {
@@ -256,15 +263,16 @@ export default function ShopView({ onBack }) {
   const startPolling = (o, phone) => {
     if (timer.current) clearInterval(timer.current);
     let tries = 0;
-    timer.current = setInterval(async () => {
+    const mine = setInterval(async () => {
       tries += 1;
       try {
         const st = await getShopOrder(o.order_id, phone);
-        setOrder({ ...st, phone });
         keep(st);
-        if (st.status !== "pending_payment" || tries > 40) { clearInterval(timer.current); timer.current = null; }
+        if (watched.current === o.order_id) setOrder({ ...st, phone }); // an answer can come when another order is open
+        if (st.status !== "pending_payment" || tries > 40) { clearInterval(mine); if (timer.current === mine) timer.current = null; }
       } catch (e) { /* keep trying; the payment may still arrive */ }
     }, 4000);
+    timer.current = mine;
   };
 
   const placeOrder = async () => {
@@ -318,23 +326,31 @@ export default function ShopView({ onBack }) {
       setOrder({ ...st, phone: o.phone });
       if (st.status === "pending_payment") startPolling(o, o.phone);
     }).catch(() => {
-      if (watched.current === o.order_id) setOrder((cur) => (cur && cur.loading ? { ...cur, loading: false, missing: true } : cur));
+      if (watched.current !== o.order_id) return;
+      if (known?.status === "pending_payment") startPolling(o, o.phone); // its page says that it updates by itself
+      else setOrder((cur) => (cur && cur.loading ? { ...cur, loading: false, missing: true } : cur));
     });
   };
 
-  /** A payment that failed: the same products go back into the bag, at today's price, without what is sold out by now. */
+  /** No payment: the same products go back into the bag, at today's price, without what is sold out by now. */
   const orderAgain = async () => {
-    if (lineCount > 0 && !window.confirm("Your bag has other items. Put this order in the bag instead?")) return;
     setAgainNote("");
     try {
+      const now = await getShopOrder(order.order_id, order.phone); // it may have been paid after all: nobody pays twice
+      keep(now);
+      if (watched.current !== order.order_id) return;
+      if (!orderState(now.status).again) { setOrder({ ...now, phone: order.phone }); return; }
       const d = await getShopStore(order.store_id);
+      if (watched.current !== order.order_id) return;
       const lines = {};
       order.items.forEach((i) => { const p = d.products.find((x) => x.product_id === i.product_id && x.in_stock); if (p) lines[p.product_id] = toLine(p, i.qty); });
+      const left = order.items.length - Object.keys(lines).length;
+      if (left === order.items.length) { setAgainNote(left === 1 ? "This product is sold out now." : "These products are sold out now."); return; }
+      if (lineCount > 0 && !window.confirm("Your bag has other items. Put this order in the bag instead?")) return;
       setStore(d.store); setProducts(d.products); setPaymentsReady(!!d.payments_ready);
       setCart({ storeId: d.store.store_id, lines });
-      const left = order.items.length - Object.keys(lines).length;
       setBagNote(left ? `${left === 1 ? "One product of this order is" : `${left} products of this order are`} sold out now.` : "");
-      setScreen(Object.keys(lines).length ? "bag" : "store");
+      setScreen("bag");
     } catch (e) {
       setAgainNote(e?.response?.status === 404 ? "This store is not open now." : "Could not open the store. Check your connection and try again.");
     }

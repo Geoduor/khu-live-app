@@ -31,7 +31,7 @@ describe("The National League play-offs", () => {
   it("says so when the dates have passed and there is still no result", () => {
     on(2026, 11, 29);
     render(<PlayoffBracket onBack={() => {}} onOpenTeam={() => {}} />);
-    expect(screen.getByText(/These dates have passed, but KHU's website shows no results or new dates yet/)).toBeInTheDocument();
+    expect(screen.getByText(/These dates have passed, and we have no results or new dates from KHU yet/)).toBeInTheDocument();
   });
   it("still on the day of the final it says nothing of the kind", () => {
     on(2026, 10, 29);

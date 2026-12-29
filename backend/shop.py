@@ -13,7 +13,7 @@ import json
 import re
 import secrets
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import database as db
 import playerprofiles as _pp
@@ -497,6 +497,8 @@ def _order_public(r) -> dict:
 def _order_for_customer(conn, r) -> dict:
     """What the buyer sees: the order, a picture of each product, and how to reach the store (also once it is hidden)."""
     d = _order_public(r)
+    # Stored in the server's own time, UTC on Render: an order of 01:10 at night belongs to that day in Kenya.
+    d["created_at"] = datetime.fromisoformat(r["created_at"]).astimezone(timezone(timedelta(hours=3))).strftime("%Y-%m-%dT%H:%M")
     s = conn.execute("SELECT whatsapp, delivery_note FROM shop_stores WHERE store_id = ?", (r["store_id"],)).fetchone()
     d.update({"store_id": r["store_id"], "store_whatsapp": (s["whatsapp"] or "") if s else "", "delivery_note": (s["delivery_note"] or "") if s else ""})
     for i in d["items"]:

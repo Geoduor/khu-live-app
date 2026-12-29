@@ -5,6 +5,7 @@ describe("an order in plain words", () => {
     expect(["paid", "processing", "shipped", "delivered"].map((s) => STEPS[orderState(s).step - 1])).toEqual(STEPS);
     expect(["pending_payment", "failed", "expired"].every((s) => orderState(s).act)).toBe(true);
     expect(["paid", "processing", "shipped", "delivered", "cancelled"].some((s) => orderState(s).act)).toBe(false);
+    expect(orderState("expired").title).toBe("No payment received yet"); // never "did not go through": it can still arrive
     expect(orderState("something new").title).toBe("Checking…");
   });
   it("is called by its first product, never by its code", () => {

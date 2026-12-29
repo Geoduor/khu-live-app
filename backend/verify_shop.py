@@ -125,6 +125,11 @@ check("a repeated or contradicting callback cannot undo a payment", st(o["order_
 check("no personal details in the customer's view", "phone" not in got and "address" not in got and "customer_name" not in got)
 check("the buyer sees a picture of each product and how to reach the store", {i["product_id"]: i["image"] for i in got["items"]} == {p1: iid, p2: ""}
       and got["store_id"] == sid and got["store_whatsapp"] == "254712345678", str(got)[:300])
+_c = db.get_connection(); _was = _c.execute("SELECT created_at FROM shop_orders WHERE order_id = ?", (o["order_id"],)).fetchone()["created_at"]
+_night = __import__("datetime").datetime.fromisoformat("2026-12-28T22:10:49+00:00").astimezone().replace(tzinfo=None).isoformat()  # as this server writes it
+_c.execute("UPDATE shop_orders SET created_at = ? WHERE order_id = ?", (_night, o["order_id"])); _c.commit()
+check("the buyer's order has the day it was in Kenya", st(o["order_id"]).json()["created_at"] == "2026-12-29T01:10", st(o["order_id"]).json()["created_at"])
+_c.execute("UPDATE shop_orders SET created_at = ? WHERE order_id = ?", (_was, o["order_id"])); _c.commit(); _c.close()
 check("order can only be seen with the right phone", st(o["order_id"], "0799999999").status_code == 404 and st("KHU-NOPE12").status_code == 404)
 
 print("6. Payment fails or never happens")
