@@ -11,6 +11,7 @@ Strategy (matches how ESPN/SofaScore/FotMob handle unreliable upstream sources):
 """
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Header, Query, Response, Request, BackgroundTasks
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ from typing import Optional, List
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
+import asyncio
 import collections
 import difflib
 import functools
@@ -33,7 +35,7 @@ import tempfile
 import copy
 import time
 import threading
-import cloudscraper
+from concurrent.futures import ThreadPoolExecutor
 
 from scraper import (
     scrape_league_calendar,
@@ -49,6 +51,8 @@ from scraper import (
     get_last_challenge_info,
     safe_get,
     is_allowed_khu_url,
+    khu_session,
+    where_to,
     LEAGUES,
     LEAGUE_DISPLAY_ORDER,
     HEADERS as SCRAPER_HEADERS,
@@ -100,10 +104,8 @@ def _season_of(m: dict) -> str:
         return lg.get("year") or day[:4]
     return min(lg["before"] if day < (lg.get("since") or "") else lg["year"], day[:4])
 
-# Cloudflare-resistant scraper session for fetching from kenyahockeyunion.org
-_KHU_SCRAPER = cloudscraper.create_scraper(
-    browser={"browser": "chrome", "platform": "windows", "mobile": False}
-)
+# Session for fetching pictures and news from kenyahockeyunion.org
+_KHU_SCRAPER = khu_session()
 
 # Shared-secret gate for the PDF-upload admin endpoint. Set this in
 # your .env / Render environment — never hardcode a real value here.
@@ -216,7 +218,7 @@ _RATE_MAX_KEYS = 20000
 def _rate_limit(request: Request, bucket: str, limit: int, window_seconds: int = 60):
     """Raise 429 if this client already made `limit` calls to `bucket` in the window."""
     now = time.time()
-    key = (bucket, _client_ip(request))
+    key = (bucket, window_seconds, _client_ip(request))
     hits = [t for t in _rate_hits.get(key, []) if now - t < window_seconds]
     if len(hits) >= limit:
         _rate_hits[key] = hits
@@ -224,8 +226,8 @@ def _rate_limit(request: Request, bucket: str, limit: int, window_seconds: int =
                             headers={"Retry-After": str(window_seconds)})
     hits.append(now)
     _rate_hits[key] = hits
-    if len(_rate_hits) > _RATE_MAX_KEYS:  # never grow without bound
-        for k in [k for k, v in _rate_hits.items() if not v or now - v[-1] > window_seconds][:5000]:
+    if len(_rate_hits) > _RATE_MAX_KEYS:  # never grow without bound. Each counter goes when its own window is over
+        for k in [k for k, v in list(_rate_hits.items()) if not v or now - v[-1] > k[1]][:5000]:
             _rate_hits.pop(k, None)
         while len(_rate_hits) > _RATE_MAX_KEYS:
             _rate_hits.pop(next(iter(_rate_hits)))
@@ -442,8 +444,18 @@ async def _security_headers(request: Request, call_next):
 
 # ── Request size limits (before anything is read into memory) ──
 # Without these, anyone could POST a gigabyte to a public address and exhaust the server's memory or CPU.
-PUBLIC_BODY_LIMIT = 1 * 1024 * 1024        # fans: orders, push sign-ups, analytics
-ADMIN_BODY_LIMIT = 30 * 1024 * 1024        # admin/agent: backups, PDFs, photos
+PUBLIC_BODY_LIMIT = 128 * 1024             # fans: orders, votes, analytics, push sign-ups (the longest lists of teams and matches are about 50 KB)
+STAFF_BODY_LIMIT = 1 * 1024 * 1024         # agents: results, player photos (at most 420,000 characters)
+ADMIN_BODY_LIMIT = 30 * 1024 * 1024        # a signed-in admin: backups, PDFs
+
+
+def _body_limit(scope) -> int:
+    """How much this request may carry. The address alone used to decide, so a stranger could send 30 MB to any
+    /api/admin/ address, and all of it was read and parsed before anybody looked at the login."""
+    if not scope.get("path", "").startswith("/api/admin"):
+        return PUBLIC_BODY_LIMIT
+    token = next((v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"x-admin-token"), "")
+    return ADMIN_BODY_LIMIT if _is_admin(token) else STAFF_BODY_LIMIT
 
 
 class _BodyLimitMiddleware:
@@ -455,8 +467,7 @@ class _BodyLimitMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
             return await self.app(scope, receive, send)
-        path = scope.get("path", "")
-        limit = ADMIN_BODY_LIMIT if path.startswith("/api/admin") else PUBLIC_BODY_LIMIT
+        limit = _body_limit(scope)
 
         async def refuse():
             body = b'{"detail":"That request is too large."}'
@@ -498,6 +509,14 @@ class _BodyLimitMiddleware:
 
 
 app.add_middleware(_BodyLimitMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def _refused_request(request: Request, exc: RequestValidationError):
+    """422: what is wrong with a request, without repeating it. FastAPI's own answer repeats the whole request once for
+    every mistake in it, and works on that where everybody's requests are served: a single 0.9 MB of junk, with no
+    login, stopped the whole app for 10 to 19 seconds."""
+    return JSONResponse(status_code=422, content={"detail": [{"type": x["type"], "loc": list(x["loc"]), "msg": x["msg"]} for x in exc.errors()[:20]]})
 
 # CORS origins: locally we allow everything for convenience. In production
 # (Render), set ALLOWED_ORIGINS to your real Vercel URL(s), comma-separated,
@@ -735,6 +754,7 @@ def merge_manual_results_into_scraped(scraped_results: list, manual_results: lis
             continue
         entry = dict(r)
         entry.pop("match_key", None)  # internal admin-UI field, not part of the match schema
+        entry.pop("entered_by", None)  # the agent's own name: for the staff pages, which read it from the stored result
         entry.setdefault("matchday", "")
         entry.setdefault("home_team_url", "")
         entry.setdefault("home_logo_url", "")
@@ -764,10 +784,9 @@ def _normalize_team_name(name: str) -> str:
     here. Deliberately simple otherwise (no fuzzy matching) so we only
     ever backfill a logo when we're confident it's the same team, never
     a guess."""
-    n = (name or "").strip().lower()
+    n = " ".join((name or "").lower().split())  # first, so that the search below never meets a long row of spaces
     n = n.replace("\u2013", "-").replace("\u2014", "-")  # en-dash, em-dash -> hyphen
-    n = re.sub(r"\s*-\s*", "-", n)  # "usiu - a" -> "usiu-a"
-    return " ".join(n.split())
+    return re.sub(r" ?- ?", "-", n)  # "usiu - a" -> "usiu-a"
 
 
 # Known cases where KHU's OWN SITE displays a different name for the
@@ -2426,6 +2445,8 @@ def load_from_cache_on_boot():
         _pristine_standings[key] = copy.deepcopy(data.get("standings", []))
     cached_fr = db.load_fixtures_results()
     if cached_fr:
+        for m in cached_fr.get("results") or []:
+            m.pop("entered_by", None)  # a copy saved before these names were left out of the public lists
         add_match_sheets(cached_fr)
         cache["fixtures_results"] = cached_fr
 
@@ -2591,8 +2612,46 @@ def health(strict: str = ""):
 # server directly for images at all.
 _LOGO_CACHE: dict = {}  # url -> (content_bytes, content_type) — small in-memory cache
 _LOGO_CACHE_MAX_ENTRIES = 500
+# All of them together. The count alone was no limit: one 2 MB picture, asked for with ?x=1, ?x=2 and so on, is a new
+# address every time, and 500 of those would have needed 1 GB, twice what the server has.
+_LOGO_CACHE_MAX_BYTES = 40 * 1024 * 1024
 _LOGO_FAILED: dict = {}  # url -> time of last failed fetch (so repeated bad requests never reach KHU)
 _LOGO_FAIL_SECONDS = 600
+_logo_lock = threading.Lock()
+
+
+class _Turns:
+    """How often visitors can make this server ask KHU's site for something: so many at once, so many a minute, all
+    visitors together. Every request waits for KHU in one of the 40 threads that serve everybody, and that can be a
+    minute or more when KHU's site is slow or shows its "one moment" page. One visitor opening 45 match pages made the
+    list of leagues take 21 seconds for all others. And KHU blocks our address when it is asked too much."""
+
+    def __init__(self, at_once: int, a_minute: int):
+        self._free, self._a_minute = threading.BoundedSemaphore(at_once), a_minute
+        self._lock, self._given = threading.Lock(), collections.deque()
+
+    def take(self) -> bool:
+        """True: go ahead, and call done() afterwards. False: do without. Never waits."""
+        if not self._free.acquire(blocking=False):
+            return False
+        with self._lock:
+            now = time.time()
+            while self._given and now - self._given[0] >= 60:
+                self._given.popleft()
+            if len(self._given) < self._a_minute:
+                self._given.append(now)
+                return True
+        self._free.release()
+        return False
+
+    def done(self):
+        self._free.release()
+
+
+# Crests wait for KHU in threads of their own, so that slow ones hold up nothing but each other.
+_LOGO_THREADS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="logo")
+# For addresses that are in none of our tables and lists: old clubs, news pictures, and whatever a stranger makes up.
+_LOGO_TURNS = _Turns(at_once=4, a_minute=30)
 
 
 def _is_khu_image_url(url: str) -> bool:
@@ -2619,32 +2678,48 @@ _LOGO_TYPES = ("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"
 
 def _remember_logo_failure(url: str):
     if len(_LOGO_FAILED) >= _LOGO_CACHE_MAX_ENTRIES:
-        _LOGO_FAILED.pop(next(iter(_LOGO_FAILED)))
+        _LOGO_FAILED.pop(next(iter(_LOGO_FAILED)), None)
     _LOGO_FAILED[url] = time.time()
+
+
+def _is_our_logo(url: str) -> bool:
+    """Whether a picture's address is in the tables, the match lists or our record of clubs."""
+    fr = cache.get("fixtures_results") or {}
+    return (any(r.get("team_logo_url") == url for t in list(cache["standings"].values()) for r in t.get("standings") or [])
+            or any(url in (m.get("home_logo_url"), m.get("away_logo_url")) for key in ("results", "fixtures", "live") for m in fr.get(key) or [])
+            or any(_pdata.badge(club) == url for club in _pdata.clubs()))
 
 
 def _fetch_logo(url: str):
     """Fetch (and cache) a KHU-hosted logo. Returns (bytes, content_type)."""
-    if not _is_khu_logo_url(url):
-        raise HTTPException(status_code=400, detail="Only kenyahockeyunion.org image URLs are allowed.")
-
-    if url in _LOGO_CACHE:
-        return _LOGO_CACHE[url]
     if time.time() - _LOGO_FAILED.get(url, 0) < _LOGO_FAIL_SECONDS:  # a bad address is not retried against KHU for a while
         raise HTTPException(status_code=404, detail="Could not fetch logo image.")
+    kept = _LOGO_CACHE.get(url)  # another visitor may have fetched it while this one waited
+    if kept or _is_our_logo(url):
+        return kept or _download_logo(url)
+    if not _LOGO_TURNS.take():
+        raise HTTPException(status_code=503, detail="Too many pictures at once. Please try again in a minute.", headers={"Retry-After": "60"})
+    try:
+        return _download_logo(url)
+    finally:
+        _LOGO_TURNS.done()
 
+
+def _download_logo(url: str):
     try:
         resp = safe_get(_KHU_SCRAPER, url, headers=SCRAPER_HEADERS, timeout=10, stream=True)
         resp.raise_for_status()
         declared = int(resp.headers.get("Content-Length") or 0)
         if declared > _LOGO_MAX_BYTES:
             resp.close()
+            _remember_logo_failure(url)
             raise HTTPException(status_code=413, detail="Image too large.")
         body = b""
         for chunk in resp.iter_content(65536):
             body += chunk
             if len(body) > _LOGO_MAX_BYTES:
                 resp.close()
+                _remember_logo_failure(url)
                 raise HTTPException(status_code=413, detail="Image too large.")
     except HTTPException:
         raise
@@ -2659,23 +2734,31 @@ def _fetch_logo(url: str):
         raise HTTPException(status_code=415, detail="URL did not return a supported image.")
 
     # Simple bounded in-memory cache — logos rarely change, no need to
-    # re-fetch from KHU on every single page load. Evict oldest entry
+    # re-fetch from KHU on every single page load. Evict the oldest entries
     # if we hit the cap, rather than growing unbounded.
-    if len(_LOGO_CACHE) >= _LOGO_CACHE_MAX_ENTRIES:
-        _LOGO_CACHE.pop(next(iter(_LOGO_CACHE)))
-    _LOGO_CACHE[url] = (body, content_type)
+    with _logo_lock:
+        _LOGO_CACHE[url] = (body, content_type)
+        size = sum(len(kept) for kept, _ in _LOGO_CACHE.values())
+        while len(_LOGO_CACHE) > _LOGO_CACHE_MAX_ENTRIES or size > _LOGO_CACHE_MAX_BYTES:
+            size -= len(_LOGO_CACHE.pop(next(iter(_LOGO_CACHE)))[0])
     return body, content_type
 
 
+async def _logo(url: str, request: Request):
+    _rate_limit(request, "logo", 240, 60)
+    if not _is_khu_logo_url(url):
+        raise HTTPException(status_code=400, detail="Only kenyahockeyunion.org image URLs are allowed.")
+    return _LOGO_CACHE.get(url) or await asyncio.get_running_loop().run_in_executor(_LOGO_THREADS, _fetch_logo, url)
+
+
 @app.get("/api/logo")
-def proxy_logo(url: str, request: Request):
+async def proxy_logo(url: str, request: Request):
     """
     Fetch a team logo server-side and stream it back. Only allows URLs
     on kenyahockeyunion.org's own domain — this is NOT a general-purpose
     open proxy, just a narrow fix for one specific image-loading problem.
     """
-    _rate_limit(request, "logo", 240, 60)
-    content, content_type = _fetch_logo(url)
+    content, content_type = await _logo(url, request)
     return Response(content=content, media_type=content_type, headers={
         "Cache-Control": "public, max-age=86400",
         "X-Content-Type-Options": "nosniff",
@@ -2684,15 +2767,14 @@ def proxy_logo(url: str, request: Request):
 
 
 @app.get("/api/logo-data")
-def proxy_logo_data(url: str, request: Request):
+async def proxy_logo_data(url: str, request: Request):
     """
     Same logo, but as a JSON data URL. Used by the share-card generator:
     a data URL can always be drawn onto a canvas and exported, with none
     of the cross-origin image/caching pitfalls of a plain <img> load.
     """
     import base64
-    _rate_limit(request, "logo", 240, 60)
-    content, content_type = _fetch_logo(url)
+    content, content_type = await _logo(url, request)
     return {"data_url": f"data:{content_type};base64,{base64.b64encode(content).decode('ascii')}"}
 
 
@@ -2792,10 +2874,11 @@ _status_cache = {"at": 0.0, "data": {}}
 
 
 def _statuses() -> dict:
-    """Match statuses, re-read from the database at most every 20 seconds."""
+    """Match statuses, re-read from the database at most every 20 seconds. Without the name of who set each one: they
+    go out to everybody."""
     if time.time() - _status_cache["at"] > 20:
         try:
-            _status_cache["data"] = db.load_match_statuses()
+            _status_cache["data"] = {k: {f: v for f, v in s.items() if f != "updated_by"} for k, s in db.load_match_statuses().items()}
         except Exception as e:  # noqa: BLE001
             logger.error(f"Could not load match statuses: {type(e).__name__}")
         _status_cache["at"] = time.time()
@@ -2926,7 +3009,13 @@ def get_fixtures():
 
 
 @app.get("/api/results")
-def get_results():
+def results_list():
+    # Sent as it is. FastAPI would first go through every value of this, by far the biggest list there is, and that took
+    # four times as long as all the rest: one visitor asking for it again and again could keep the server busy.
+    return JSONResponse(get_results())
+
+
+def get_results() -> dict:
     data = cache.get("fixtures_results")
     if not data:
         raise HTTPException(status_code=503, detail="No results data available yet — try again shortly.")
@@ -3101,6 +3190,19 @@ def search_index(request: Request):
     return _search_list(int(time.time() // 300))
 
 
+def _khu_blocks_us() -> bool:
+    """The circuit breaker is open: KHU's site keeps refusing us. No visitor may make us ask it again, that can keep the
+    block going."""
+    try:
+        return db.get_circuit_state().get("state") == "OPEN"
+    except Exception as e:  # noqa: BLE001 - our own database is away, which says nothing about KHU
+        logger.warning("Circuit breaker state not read: %s", type(e).__name__)
+        return False
+
+
+_table_asked: dict = {}  # league key -> when a visitor last made us read its table
+
+
 @app.get("/api/standings/{league_key}")
 def get_standings(league_key: str):
     if league_key not in LEAGUES:
@@ -3112,9 +3214,12 @@ def get_standings(league_key: str):
     data = cache["standings"].get(league_key)
 
     if not data:
-        # Nothing cached at all yet — try one synchronous scrape right now
-        logger.info(f"No cache for {league_key} — scraping live on demand...")
-        refresh_standings_for(league_key)
+        # Nothing cached at all yet — try one synchronous scrape right now. One, not one for every visitor who asks:
+        # each holds a thread for up to a minute, and a refresh that is running brings this table anyway.
+        if time.time() - _table_asked.get(league_key, 0) > 300 and not _refresh_lock.locked() and not _khu_blocks_us():
+            _table_asked[league_key] = time.time()
+            logger.info(f"No cache for {league_key} — scraping live on demand...")
+            refresh_standings_for(league_key)
         data = cache["standings"].get(league_key)
         if not data:
             raise HTTPException(status_code=503, detail="Could not fetch standings — KHU site may be down.")
@@ -3133,9 +3238,8 @@ def manual_refresh(x_admin_token: str = Header(default="")):
 
     Rate-limited to 1 per 5 minutes (and one scrape at a time) so nobody can hammer KHU.
     """
-    # When KHU is blocking us (circuit breaker open), a visitor's tap must not force another scrape: that can
-    # keep the block going. Only the admin may override it.
-    if db.get_circuit_state().get("state") == "OPEN" and not _is_admin(x_admin_token):
+    # Only the admin may override it.
+    if _khu_blocks_us() and not _is_admin(x_admin_token):
         raise HTTPException(status_code=503, detail="KHU's site is limiting us right now, so we are waiting before trying again. "
                                                     "The scores refresh by themselves as soon as it allows.")
     if not db.can_manual_refresh(min_interval_seconds=300):
@@ -4438,11 +4542,14 @@ def shop_product(product_id: str, request: Request):
 
 
 class _HideCallbackSecret(logging.Filter):
-    """The M-Pesa callback URL contains a secret; never let it reach the request log."""
+    """The M-Pesa callback URL contains a secret; never let it reach the request log. Nor a customer's phone number, or
+    the address that alerts to a phone are sent to, which is all it takes to change what that phone follows."""
+    HIDE = re.compile(r"(/api/shop/mpesa/callback/|[?&](?:phone|endpoint)=)[^\s?&\"]+", re.I)
+
     def filter(self, record):
         try:
             if isinstance(record.args, tuple):
-                record.args = tuple(re.sub(r"(/api/shop/mpesa/callback/)[^\s?\"]+", r"\1***", a) if isinstance(a, str) else a for a in record.args)
+                record.args = tuple(self.HIDE.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args)
         except Exception:  # noqa: BLE001
             pass
         return True
@@ -4549,7 +4656,7 @@ async def shop_mpesa_callback(secret: str, request: Request, background: Backgro
     Safaricom does not sign these reports, so the secret address is all that shows where one came from. A report is
     therefore never believed on its word: Safaricom is asked about that payment request after we answer (it expects
     an answer within seconds), and only its own answer marks an order paid or failed."""
-    if not _mpesa.callback_secret() or not hmac.compare_digest(secret, _mpesa.callback_secret()):
+    if not _mpesa.callback_secret() or not hmac.compare_digest(secret.encode("utf-8"), _mpesa.callback_secret().encode("utf-8")):
         raise HTTPException(status_code=404, detail="Not found.")
     try:
         raw = await request.body()
@@ -4741,7 +4848,7 @@ def admin_reactivate_agent(username: str, x_admin_token: str = Header(default=""
 def agent_login(payload: AgentLoginInput, request: Request):
     """
     Public endpoint — an agent logs in with their username/password and
-    gets back a session token (valid 30 days) to use as the
+    gets back a session token (valid 3 days) to use as the
     x-agent-token header on every subsequent write. Deliberately gives
     the same error for "no such user" and "wrong password" so a login
     attempt can't be used to discover valid usernames.
@@ -4760,7 +4867,7 @@ def agent_login(payload: AgentLoginInput, request: Request):
 @app.post("/api/agent/logout", status_code=204)
 def agent_logout(request: Request, x_agent_token: str = Header(default="")):
     """End an agent session on the SERVER. Before this, 'Log out' only forgot the token in the browser, so a token copied
-    from a shared phone kept working for its full 30 days."""
+    from a shared phone kept working until it ran out."""
     _rate_limit(request, "agent-logout", 30, 60)
     db.revoke_agent_session(x_agent_token)
     return Response(status_code=204)
@@ -4849,8 +4956,17 @@ def list_tournaments():
 
 
 @app.get("/api/tournaments/{tournament_id}")
-def get_tournament_detail(tournament_id: str):
-    """Public: one tournament with matches, stages and computed group tables."""
+def get_tournament_detail(tournament_id: str, x_admin_token: str = Header(default=""), x_agent_token: str = Header(default="")):
+    """Public: one tournament with matches, stages and computed group tables. Who entered a score (an agent's own name)
+    is told to the admin and the agents only."""
+    detail = _tournament_detail(tournament_id)
+    if not _is_admin(x_admin_token) and not db.verify_agent_session(x_agent_token):
+        for m in detail["matches"]:
+            m.pop("entered_by", None)
+    return detail
+
+
+def _tournament_detail(tournament_id: str) -> dict:
     t = db.get_tournament(tournament_id)
     if not t:
         raise HTTPException(status_code=404, detail="Tournament not found.")
@@ -6420,7 +6536,9 @@ def seo_teams_index():
 @app.get("/api/seo/teams/{team_slug}")
 def seo_team(team_slug: str):
     teams = _seo_teams()
-    t = teams.get(re.sub(r"[^a-z0-9-]", "", team_slug.lower())[:90])
+    # The cleaned name from here on: the page names its own address for search engines, and must not repeat what a link added
+    team_slug = re.sub(r"[^a-z0-9-]", "", team_slug.lower())[:90]
+    t = teams.get(team_slug)
     if not t:
         return _seo_not_found("Team")
     team_slugs = {x["name"]: s for s, x in teams.items()}
@@ -6583,7 +6701,7 @@ def seo_tournament(tournament_id: str):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", tournament_id or ""):
         return _seo_not_found("Tournament")
     try:
-        detail = get_tournament_detail(tournament_id)
+        detail = _tournament_detail(tournament_id)
     except HTTPException:
         return _seo_not_found("Tournament")
     others = [t for t, _ in _seo_tournaments() if t["id"] != tournament_id][:5]
@@ -7370,25 +7488,24 @@ _PUSH_HOST_SUFFIXES = ("push.services.mozilla.com", "notify.windows.com", "push.
 
 def _valid_push_endpoint(endpoint: str) -> bool:
     """Only real browser push services. Without this, anyone could register
-    an arbitrary URL and make this server POST to it on every notification."""
-    try:
-        from urllib.parse import urlparse
-        u = urlparse(endpoint or "")
-        host = (u.hostname or "").lower()
-        return u.scheme == "https" and not u.username and not u.password and (u.port in (None, 443)) and (
-            host in _PUSH_EXACT_HOSTS or any(host.endswith("." + suf) for suf in _PUSH_HOST_SUFFIXES))
-    except Exception:
-        return False
+    an arbitrary URL and make this server POST to it on every notification.
+    where_to, not urlparse: "https://evil.example\\.push.apple.com/x" ends like Apple's address but leads to evil.example."""
+    scheme, host, port = where_to(endpoint) or ("", "", None)
+    return scheme == "https" and port in (None, 443) and " " not in endpoint and (
+        host in _PUSH_EXACT_HOSTS or any(host.endswith("." + suf) for suf in _PUSH_HOST_SUFFIXES))
 
 
 def _valid_push_keys(keys) -> bool:
-    """Real browsers always send a 65-byte P-256 public key and a 16-byte auth secret. Refusing anything else makes
-    stuffing the subscriber list with junk much harder."""
+    """Real browsers always send a 65-byte P-256 public key and a 16-byte auth secret. Refusing anything else, also 65
+    bytes that are no point on that curve (no alert can ever be sent to those), makes stuffing the subscriber list
+    with junk much harder."""
     import base64
+    from cryptography.hazmat.primitives.asymmetric import ec
     def raw(s):
         return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
     try:
         p, a = raw(keys.p256dh), raw(keys.auth)
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), p)
         return len(p) == 65 and p[0] == 4 and len(a) == 16
     except Exception:  # noqa: BLE001
         return False
@@ -7480,7 +7597,7 @@ _PROFILE_CACHE_MAX = 300
 def _cache_put(store: dict, key, value):
     """Bounded insert — keys come from the URL query, so never grow forever."""
     if key not in store and len(store) >= _PROFILE_CACHE_MAX:
-        store.pop(next(iter(store)))
+        store.pop(next(iter(store)), None)
     store[key] = value
 _team_cache = {}   # team_url -> (data, fetched_at)
 _match_cache = {}  # match_url -> (data, fetched_at)
@@ -7543,10 +7660,11 @@ def _saved_match(url: str):
     return _with_sheet({**out, "date": f"{g['date']} {g['time']}".strip(), "score_note": g["note"], "matchday": "", "state": "FT", "is_live": False})
 
 
-def _known_match_urls() -> set:
+def _listed_match(url: str):
+    """The game with this page at KHU as our own lists have it, or None."""
     fr = cache.get("fixtures_results") or {}
-    return {m.get("match_url") for key in ("results", "fixtures", "live")
-            for m in (fr.get(key) or []) if m.get("match_url")}
+    return next(({**m, "is_live": key == "live"} for key in ("live", "results", "fixtures") for m in fr.get(key) or []
+                 if m.get("match_url") == url), None)
 
 
 def _enrich_match_detail(data: dict, url: str) -> dict:
@@ -7694,27 +7812,51 @@ def _match_page(url: str) -> dict:
     # Only fetch pages we already know are matches (from the cached fixtures/
     # results). Otherwise anyone could use this endpoint to make our server
     # request any URL on KHU's site, over and over.
-    if url not in _known_match_urls():
+    listed = _listed_match(url)
+    if not listed:
         saved = _saved_match(url)
         if not saved:
             raise HTTPException(status_code=404, detail="Unknown match.")
         return saved
 
-    cached = _match_cache.get(url)
-    # Live matches should never be served from cache — always fetch fresh
-    if cached and (time.time() - cached[1]) < _match_cache_ttl(cached[0]) and not cached[0].get("is_live"):
-        return _enrich_match_detail(cached[0], url)
+    data, at = _match_cache.get(url) or (None, 0)
+    age = time.time() - at
+    # A live match is fetched again after seconds: everybody who opens it in between gets the same page. While somebody
+    # else fetches it, the last one: our own lists can be two minutes behind, and the score would jump back and forth.
+    if not data or age >= (LIVE_MATCH_TTL if data.get("is_live") else _match_cache_ttl(data)):
+        data = _ask_match_page(url) or (data if age < MATCH_RETRY_SECONDS else None)
+    if data:
+        return _enrich_match_detail(data, url)
+    # No page from KHU: a played game is in our own record, and any other is in our lists
+    return (None if listed["is_live"] else _saved_match(url)) or _enrich_match_detail(listed, url)
 
-    data = scrape_match_detail(url)
-    if data.get("error"):  # KHU's site does not answer: a played game is in our own record
-        saved = _saved_match(url)
-        if saved:
-            return saved
-    else:
+
+_MATCH_TURNS = _Turns(at_once=6, a_minute=60)
+_match_asked: dict = {}         # match_url -> when a fetch began that has not brought its page (yet)
+MATCH_RETRY_SECONDS = 60        # that long nobody else makes us fetch the same page
+
+
+def _ask_match_page(url: str):
+    """The match's page, fetched from KHU now, or None: KHU does not give it, it is being fetched or just failed, KHU
+    is blocking us, or visitors have asked for enough pages for now."""
+    if time.time() - _match_asked.get(url, 0) < MATCH_RETRY_SECONDS or _khu_blocks_us() or not _MATCH_TURNS.take():
+        return None
+    try:
+        _cache_put(_match_asked, url, time.time())
+        data = scrape_match_detail(url)
+        if data.get("error"):
+            return None
         _cache_put(_match_cache, url, (data, time.time()))
-    return _enrich_match_detail(data, url)
+        _match_asked.pop(url, None)
+        return data
+    except Exception as e:  # noqa: BLE001 - a page we cannot make sense of must not keep the game from opening
+        logger.error("Match page not read: %s: %s", type(e).__name__, str(e)[:200])
+        return None
+    finally:
+        _MATCH_TURNS.done()
 
 
+LIVE_MATCH_TTL = 15             # seconds, as long as the Worker keeps it
 FINISHED_MATCH_TTL = 6 * 3600   # a finished match's page never changes; keep it far longer than an upcoming one
 MATCH_WARM_RESULTS = 16         # newest results whose pages are fetched ahead of time
 MATCH_WARM_FIXTURES = 8         # and the next fixtures

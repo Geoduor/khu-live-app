@@ -59,7 +59,9 @@ def parse_pasted(text: str, default_gender: str = None):
     rows, problems = [], []
     section = GENDERS.get((default_gender or "").lower())
     for raw in (text or "").splitlines()[:200]:
-        line = raw.strip()
+        # One space between words, and never a very long line: how long the patterns below take grows with the cube of
+        # the spaces in a line, and a single line with 6,000 of them stopped the whole server for 17 seconds.
+        line = " ".join(raw.split())[:200]
         if not line:
             continue
         hm = _HEADER.match(line)

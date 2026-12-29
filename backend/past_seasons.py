@@ -294,7 +294,7 @@ def parse_table(table) -> list:
             continue
         gf, ga = _int(cell("goals_for")), _int(cell("goals_against"))
         if (gf is None or ga is None) and "diff" in cols:
-            m = re.search(r"(\d+)\s*[-:]\s*(\d+)", cell("diff"))
+            m = sc.score_in(cell("diff"))
             if m:
                 gf, ga = int(m.group(1)), int(m.group(2))
         gd = _int(cell("goal_diff"))
@@ -399,7 +399,7 @@ def season_name_on_team_page(soup, sid: int) -> str:
 # ── turning rows into the app's match records ────────────────────────────────
 def build_match(row: dict, short: str, league_name: str, year, sid: int) -> dict:
     text = row.get("score_text", "") or ""
-    m = re.search(r"(\d+)\s*[-:]\s*(\d+)", text)
+    m = sc.score_in(text)
     hs, as_ = (int(m.group(1)), int(m.group(2))) if m else (None, None)
     if hs is not None and (hs > 99 or as_ > 99):
         hs = as_ = None

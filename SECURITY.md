@@ -95,7 +95,7 @@ Method: every one of the 101 API routes checked for an authorisation call in its
 
 | # | Weakness | Severity | Fix |
 |---|---|---|---|
-| 1 | Anyone could send a huge request (60 MB tested) to a public address; the server read and parsed all of it before any check, a cheap way to exhaust memory and CPU | Medium | Body limits before anything is read: 1 MB for fans, 30 MB for admin/agent, also for chunked uploads with no declared size (413) |
+| 1 | Anyone could send a huge request (60 MB tested) to a public address; the server read and parsed all of it before any check, a cheap way to exhaust memory and CPU | Medium | Body limits before anything is read: 1 MB for fans, 30 MB for admin/agent, also for chunked uploads with no declared size (413). Since 29 December 2026: 128 KB for fans, 1 MB for agents, 30 MB only with an admin login |
 | 2 | Anyone could stuff the push-notification list with junk subscriptions (fake keys), crowding out real fans | Low | Subscription keys must have the real browser format (65-byte public key, 16-byte secret) |
 | 3 | Anyone could inflate a sponsor's views and clicks (60 a minute from one connection) | Low | Per visitor and sponsor: at most 3 clicks and 40 views counted per hour |
 
@@ -115,13 +115,13 @@ Method: attacker's-eye review of everything added since the last audit, plus a r
 | 3 | The page cache kept live match details for 60 seconds, longer than the app's own 15-second rule for live matches. | Low | Match details are cached for 15 seconds, the same as live scores. |
 
 Checked and found safe (attacker view):
-- **Cache poisoning:** the cache key is the full address with options sorted, so two different questions never share an answer. None of the cached pages changes with who is asking (none reads a login token, cookie or header). Requests carrying a token, cookie or Authorization header are never cached or served from the cache. Only successful JSON answers are stored; 404s, errors and anything marked `no-store` are not.
+- **Cache poisoning:** the cache key is the full address with options sorted, so two different questions never share an answer. Only one cached page changes with who is asking: a tournament's own page tells the admin and the agents who entered a score (since 29 December 2026). Requests carrying a token, cookie or Authorization header are never cached or served from the cache. Only successful JSON answers are stored; 404s, errors and anything marked `no-store` are not.
 - **Cross-site reads of cached copies:** the stored copy carries no CORS permission; permission is added per request, only for our own sites.
 - **Forging the "someone saved a change" signal:** it is only set after a successful admin or agent write through the Worker, and its storage address is not reachable by any visitor request.
 - **Match corrections:** admin-only (401 without the token, tested on set, list, delete and export); agents cannot use them; replacement teams must exist in the league table; text is shown with `textContent` only.
 
 Accepted risks, your decision:
-- A visitor can add random options (`?x=1`, `?x=2`, ...) to a cached address to skip the cache. That costs no more than having no cache, and the per-visitor rate limits still apply. I did not restrict which options are allowed, because forgetting one real option would show fans the wrong data.
+- A visitor can add random options (`?x=1`, `?x=2`, ...) to a cached address to skip the cache. That costs no more than having no cache, and the per-visitor rate limits still apply. I did not restrict which options are allowed, because forgetting one real option would show fans the wrong data. (The search-engine pages had no such limit. Since 29 December 2026 they ignore options and cookies.)
 - Cached pages can be up to 2 minutes old for fans (15 seconds for live data), and up to an hour old if Render is failing.
 
 ## Audit 4 (November 2026) — shop attacked as a buyer, a forger and a snooper
@@ -165,7 +165,7 @@ Checked and found safe (attacker view): admin session signing and expiry (consta
 Still open — your decision (not changed, because each is a trade-off or needs a deliberate choice):
 - **Locking out the real admin.** Thirty wrong passwords in 15 minutes lock admin sign-in for everyone, so an attacker can keep you out of the login page (not out of a session you already hold, which lasts 8 hours). The Worker's per-visitor limit and Turnstile make it costly; keep Turnstile switched on.
 - **Admin sessions cannot be ended one at a time.** They are signed, not stored. To end all of them, change `ADMIN_TOKEN` on Render.
-- **Agent tokens live in the phone's `localStorage` for up to 30 days** (now revocable with Log out). If agents share phones, shorten the lifetime (`timedelta(days=30)` in `database.py`).
+- **Agent logins** were kept in the phone's `localStorage` for 30 days. Changed in December 2026: they live in the tab only and last 3 days.
 - **Restore trusts a backup file.** Only an admin can restore, and corrections are re-checked, but shop rows (prices, image types, order status) and season data are loaded as they come. Keep backup files private and only restore files you made. The bucket's own access keys (`BACKUP_S3_*`) are the thing to protect.
 - **The admin and agent pages allow inline scripts** (`'unsafe-inline'` in their security policy) because the pages are single files. Nothing injects markup today (no `innerHTML`); moving the script to its own file would let that be tightened.
 - **Turnstile is off until `TURNSTILE_SECRET` is set** in the Worker (by design, documented in `docs/EDGE_SETUP.md`).
@@ -195,6 +195,10 @@ Still open:
 
 Google Analytics and Google AdSense now load **only after the visitor taps Accept** (`src/utils/consent.js`). Before a choice, after Decline, and for browsers sending Do Not Track / Global Privacy Control, no request goes to Google. Revoking after Accept removes Google's cookies and reloads the app. AdSense also needs `REACT_APP_ADSENSE_ID` (public Publisher ID) set in Vercel; without it nothing ad-related loads. Site ownership is shown with a meta tag and `public/ads.txt` (no script, no cookies). The public pages' security policy was widened for Google's ad domains (script, frame, image and connect sources, each limited to named Google hosts); the admin, agent and shop-checkout pages carry no ads. This was tested with stubbed Google responses only: after approval, check the browser console on a real ad page for any blocked address and tell the developer.
 
+## Reviews of December 2026
+
+Both are written up in [docs/SECURITY_REVIEW_2026-12.md](docs/SECURITY_REVIEW_2026-12.md). The second one (29 December) tried the app as an experienced attacker would. It found 4 high and 7 medium issues, all fixed: a picture address that sent our server to other machines, one request that stopped the whole app, search-engine pages without a limit, crests that filled the memory, match pages that held everybody up, alerts sent to an attacker's address, agents' names in public data, a login that walked around the Worker, 30 MB without a login, a pasted line that took 17 seconds, and pages of a hijacked KHU site that could steer or stop our server.
+
 ## Since audit 8 (10–12 December 2026)
 
 New outside sources were added after audit 8, built with the same rules (checked by their own tests):
@@ -212,7 +216,7 @@ Scope: `POST /api/admin/tournaments/{id}/paste-results` and `tournament_ingest.p
 |---|---|---|---|
 | 1 | Info | Paste without a token, a wrong token, or a deactivated agent's token. | 401. Same check as every other score write. |
 | 2 | Info | Use paste to change a final score, create a fake game, or invent a team. | Refused. Paste only fills empty scores of games that already exist; it never overwrites, never creates games or teams. Stricter than the single-score editor. |
-| 3 | Info | Slow-regex attack: one huge line built to make the parser hang (6,000 characters of spaces/digits/dashes). | Each case parses in about a millisecond. Text is capped at 6,000 characters and 200 lines. |
+| 3 | Info | Slow-regex attack: one huge line built to make the parser hang (6,000 characters of spaces/digits/dashes). | Each case parses in about a millisecond. Text is capped at 6,000 characters and 200 lines. **Not enough:** a line with 5,990 spaces between two letters took 17 seconds. Fixed on 29 December 2026. |
 | 4 | Info | Put HTML or script in a pasted line so it runs in the admin page. | The report is shown with text nodes only (never `innerHTML`); a browser test confirms no element is created. |
 | 5 | **Low — fixed** | Hammer the endpoint with a stolen agent token to load the server. | Now rate-limited to 30 calls a minute per address (429 after that). |
 | 6 | **Low — fixed** | Paste a 6,000-letter "team name" so it is echoed back in the report. | The echoed name is now cut to 40 characters. |
@@ -252,10 +256,10 @@ Settings that must stay as they are:
 1. Ruleset "Protect main" is **Active**, and its bypass list contains only the owner (Repository admin).
 2. His role is **Write**, never Maintain or Admin (Admin could switch the ruleset off).
 3. `CODEOWNERS` has `* @Geoduor`, so every file needs the owner's approval. Only the owner may be a code owner.
-4. There are **no GitHub Actions workflows** in the repository. Any new file under `.github/workflows/` is a red flag. In Settings → Actions → General keep "Require approval for all outside collaborators" and set Workflow permissions to **Read repository contents**.
+4. There is **one GitHub Actions workflow**, `.github/workflows/ci.yml`. It only runs the tests, has read-only rights and uses no secrets. Any other file under `.github/workflows/`, or a change to this one, is a red flag. In Settings → Actions → General keep "Require approval for all outside collaborators" and set Workflow permissions to **Read repository contents**.
 5. Render: Pull Request Previews **Disabled**; auto-deploy tracks `main` only.
 6. Vercel: the `khu-live-app` project holds one variable (`REACT_APP_API_URL`, the public backend address). Do not add secrets to it. Other Vercel projects (`buddy`, `off-pitch`) are separate and not reachable from this repository.
-7. The Cloudflare Worker is deployed by hand with `wrangler deploy`; nothing a contributor pushes reaches it.
+7. Cloudflare builds and deploys the Worker from `main` at every merge (Workers Builds). Builds for all other branches must be **off** (Cloudflare → `khu-edge` → Settings → Build → Branch control): such a build runs the branch's own code with a key that may change the Worker.
 8. Secret scanning and push protection are on (free for public repositories).
 9. Uptime monitor on `/api/health?strict=1` (docs/MONITORING.md) so a stalled scraper is noticed within minutes.
 

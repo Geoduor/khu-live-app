@@ -35,7 +35,9 @@ def parse_feed(text: str) -> list:
     """The seasons in KHU's feed, newest first: [{sid, name, url, year, short}]. Only those of a league and a year we
     can tell from the name; a test league or a cup is left out."""
     out = []
-    for item in re.findall(r"<item>(.*?)</item>", text or "", re.S):
+    # Cut apart by hand and kept short: a search from every <item> to the end of a hostile feed took minutes
+    for item in (text or "").split("<item>")[1:101]:
+        item = item.split("</item>")[0][:4000]  # name, address and number are at the start; the text of the post follows
         def field(tag):
             m = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", item, re.S)
             return html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m.group(1), flags=re.S)).strip() if m else ""

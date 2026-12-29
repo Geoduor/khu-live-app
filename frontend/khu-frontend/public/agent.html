@@ -815,7 +815,8 @@
     const id = $('trTournament').value;
     if (!id) return;
     try {
-      const res = await fetch(`${apiBase()}/api/tournaments/${encodeURIComponent(id)}`);
+      // With the login: only staff are told who saved each score.
+      const res = await fetch(`${apiBase()}/api/tournaments/${encodeURIComponent(id)}`, { headers: { 'x-agent-token': agentToken() } });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Could not load fixtures.');
       TR_DATA = data;

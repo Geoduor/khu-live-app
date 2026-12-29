@@ -46,6 +46,8 @@ wrangler deploy
 
 Wrangler prints the Worker address, like `https://khu-edge.YOURNAME.workers.dev`. Check `BACKEND_URL` and `ALLOWED_ORIGINS` in `edge/wrangler.toml` match your Render and Vercel addresses.
 
+That is for the first time. Since the Worker is connected to this repository (Worker → Settings → Build), a merge into `main` deploys it.
+
 ## 4. Point the app at the Worker
 
 Edit `frontend/khu-frontend/public/edge-config.js`:
@@ -83,6 +85,7 @@ After you redeploy the Worker (`cd edge && wrangler deploy`) it keeps a short-li
 Render do not reach fans.
 
 - Lifetimes: live data (a tournament page 5 seconds, a game's match centre 10, `/api/live` 10, `/api/match` 15) is never shown from an old copy — once older than that it is fetched fresh at once, so fans see live scores within seconds. Everything else lives 1 to 2 minutes, and a slightly older copy is shown at once while a new one is fetched behind the scenes. If Render errors or is down, a copy up to an hour old is shown instead of an error.
+- Search-engine pages (`/api/seo/...`) are the same for everybody: options, cookies and logins are ignored for them. Those the API has to draw count against a limit of their own (`RL_SEO` in `edge/wrangler.toml`, 300 a minute per address), because they all come through Vercel's few addresses.
 - Never cached: admin, agent, shop, push, health, any request carrying a login token, any non-GET request, any answer that is not a successful JSON page, anything Render marks `no-store`.
 - When an admin or agent saves something through the Worker, copies made before that are ignored in that Cloudflare location, so you see your own change straight away. Fans in another location may see the old copy for up to the lifetime above.
 - Each answer carries an `X-Edge-Cache` header: `HIT`, `MISS`, `STALE`, `STALE-ERROR` or `BYPASS`. Check it in the browser's Network tab. To turn the cache off, remove the `cachedGet` branch in `edge/worker.js` and redeploy.
@@ -100,5 +103,5 @@ It does not decide prices, stock or who is logged in. That stays on the API. If 
 
 ## Testing the code
 
-- Worker: `cd edge && node worker.test.mjs` (23 checks, no setup).
+- Worker: `cd edge && node worker.test.mjs` (no setup).
 - API side: `cd backend && python verify_edge.py`.

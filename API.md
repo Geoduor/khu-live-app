@@ -125,11 +125,11 @@ Same pattern as manual results (`set`, `list`, `DELETE .../{stat_key}`, `export-
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/admin/team-stats/set` | admin or agent | Correct fields on one team's standings row (only the fields sent change) |
-| GET | `/api/admin/team-stats/list` | admin or agent | Every team-stat correction stored |
+| POST | `/api/admin/team-stats/set` | admin only | Correct fields on one team's standings row (only the fields sent change) |
+| GET | `/api/admin/team-stats/list` | admin only | Every team-stat correction stored |
 | GET | `/api/admin/team-stats/export-seed` | admin only | Export for permanent persistence |
-| POST | `/api/admin/player-stats/set` | admin or agent | Set one player's season stat line (replaces the previous line) |
-| GET | `/api/admin/player-stats/list` | admin or agent | Every player stat line, with `stat_key` for deletion |
+| POST | `/api/admin/player-stats/set` | admin only | Set one player's season stat line (replaces the previous line) |
+| GET | `/api/admin/player-stats/list` | admin only | Every player stat line, with `stat_key` for deletion |
 | GET | `/api/admin/player-stats/export-seed` | admin only | Export for permanent persistence |
 
 ## Admin — match corrections (fix KHU's mistakes, our app only)
@@ -244,7 +244,7 @@ Public endpoint (no token needed to call it — it *issues* the token).
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/agent/logout` | Header `x-agent-token`. Ends that session on the server (204). Rate limited |
-| POST | `/api/agent/login` | Body: `{username, password}`. Returns `{token, display_name}` on success. Token is valid 30 days, used as `x-agent-token` on subsequent requests |
+| POST | `/api/agent/login` | Body: `{username, password}`. Returns `{token, display_name}` on success. Token is valid 3 days, used as `x-agent-token` on subsequent requests |
 
 ---
 
@@ -277,7 +277,10 @@ All error responses follow FastAPI's default shape: `{"detail": "message"}`.
 - `GET /api/match` only serves matches already in our fixtures/results; others return 404.
 - `/api/admin/team-stats/*` and `/api/admin/player-stats/*` are admin-only; agents can add/list/delete results.
 - `POST /api/refresh` is limited to once per 5 minutes.
-- Request bodies have length/range limits (422 when exceeded).
+- Request bodies have length/range limits (422 when exceeded). A 422 lists the first 20 mistakes as `{type, loc, msg}`; it does not repeat the request.
+- A request may carry 128 KB; on `/api/admin/*` 1 MB, and 30 MB with a valid `x-admin-token` (413 when exceeded).
+- Who entered a score or a notice is only told to staff: `/api/tournaments/{id}` has `entered_by` when a valid `x-admin-token` or `x-agent-token` is sent, no other public route has it.
+- `/api/logo` and `/api/logo-data` answer 503 with `Retry-After` when too many pictures that are in none of our tables are asked for.
 
 
 ## Paste tournament results (admin or agent)
