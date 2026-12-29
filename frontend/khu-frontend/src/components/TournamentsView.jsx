@@ -1,4 +1,4 @@
-import { ordinal } from "../utils/ordinal";
+import { stageLabel } from "../utils/stages";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { PinIcon, TrophyIcon } from "./Icons";
 import { getTournaments, getTournament, getTournamentMatch, peekTournaments } from "../api";
@@ -91,18 +91,7 @@ export function orderDivisions(names) {
 const SEP = " – ";
 const catOf = (stage) => (stage.includes(SEP) ? stage.split(SEP)[0] : "");
 const stageName = (stage) => (stage.includes(SEP) ? stage.split(SEP).slice(1).join(SEP) : stage);
-// Stage codes from FIH schedules ("SF", "9/12", "3/4") in words; other names as entered.
-export function stageLabel(name) {
-  const s = (name || "").trim();
-  if (/^sf$/i.test(s)) return "Semi-finals";
-  if (/^qf$/i.test(s)) return "Quarter-finals";
-  const m = s.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (m) {
-    const a = Number(m[1]), b = Number(m[2]);
-    return b === a + 1 ? `${ordinal(a)} place` : `${ordinal(a)}–${ordinal(b)} place`;
-  }
-  return s;
-}
+export { stageLabel };
 const hasScore = (m) => m.home_score != null && m.away_score != null;
 const dayKey = (s) => (s || "").slice(0, 10);
 const dayLabel = (s, opts = { weekday: "long", day: "numeric", month: "short" }) => {

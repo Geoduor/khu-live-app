@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { getTournaments, getTournament } from "../api";
 import Flag from "./Flag";
 import { roundOf } from "./MatchRows";
-import { stageLabel } from "./TournamentsView";
 import { flagFor } from "../utils/flags";
 import { friendlyDate, isoDay, kickoff, parseKhuDate } from "../utils/khuDate";
+import { stageLabel } from "../utils/stages";
 
 /**
  * ScoreTicker — a small floating card (like fih.hockey's) that rotates through games,

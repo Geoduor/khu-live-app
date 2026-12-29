@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, within, waitFor, act } from "@testing-library/react";
 
 const STORE = { store_id: "s1", name: "Pitchside Gear", tagline: "Kit", delivery_fee: 300, delivery_note: "Nairobi same day", has_logo: false, whatsapp: "254700000000", product_count: 2 };
 const PRODUCTS = [
@@ -135,5 +135,103 @@ describe("My orders", () => {
     fireEvent.click(screen.getByText("Order KHU-7QX4MP").closest("button"));
     expect(await screen.findByRole("heading", { name: "Could not check this order" })).toBeInTheDocument();
     expect(main()).toEqual(["Try again"]);
+  });
+});
+
+describe("Money: slow answers, late payments and old prices", () => {
+  const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const state = () => document.querySelector(".shop-h").textContent;
+  const named = (order_id, status, name = "Hockey stick") => ({ ...ORDER, order_id, status, items: [{ ...ORDER.items[0], name }] });
+  const press = async (name) => { fireEvent.click(screen.getByRole("button", { name })); await pass(); };
+  const orders = async () => { render(<ShopView onBack={() => {}} />); await pass(); await press("My orders"); };
+  const open = async (name) => { fireEvent.click(screen.getByText(name).closest("button")); await pass(); };
+  const bag = () => JSON.parse(localStorage.getItem("khu_cart"));
+  const inBag = (id, price, qty) => localStorage.setItem("khu_cart", JSON.stringify({ storeId: "s1", lines: { [id]: { name: "From before", price, image: "", qty } } }));
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("after paying, the page says so by itself", async () => {
+    localStorage.setItem("khu_shop_me", JSON.stringify({ name: "Amina", phone: "0712345678", town: "Kisumu", address: "Milimani" }));
+    inBag("p1", 8500, 1);
+    let status = "pending_payment";
+    api.order = vi.fn((id) => Promise.resolve(named(id, status)));
+    render(<ShopView onBack={() => {}} />);
+    await pass();
+    await press(/^View bag/);
+    await press("Checkout");
+    await press(/^Pay KES/);
+    expect(state()).toBe("Waiting for your payment");
+    await pass(4000);
+    expect(state()).toBe("Waiting for your payment");
+    status = "paid";
+    await pass(4000);
+    expect(state()).toBe("Paid");
+    const asked = api.order.mock.calls.length;
+    await pass(20000);
+    expect(api.order.mock.calls.length).toBe(asked); // and it stops asking
+  });
+
+  it("a late answer about one order never lands on the page of another", async () => {
+    remember("KHU-AAA111", "KHU-BBB222");
+    let late, slow = false;
+    api.order = vi.fn((id) => (id === "KHU-BBB222" ? Promise.resolve(named(id, "shipped", "Match ball")) : slow ? new Promise((ok) => { late = ok; }) : Promise.resolve(named(id, "pending_payment"))));
+    await orders();
+    await open("Hockey stick");
+    slow = true;
+    await pass(4000);
+    await press("← Back");
+    await open("Match ball");
+    late(named("KHU-AAA111", "failed"));
+    await pass();
+    expect(state()).toBe("On the way");
+  });
+
+  it("'Try again' first asks whether the order was paid after all", async () => {
+    remember("KHU-AAA111");
+    let status = "expired";
+    api.order = vi.fn((id) => Promise.resolve(named(id, status)));
+    await orders();
+    await open("Hockey stick");
+    expect(state()).toBe("No payment received yet");
+    expect(screen.getByText(/If you entered your PIN, wait for its message/)).toBeInTheDocument();
+    status = "paid";
+    await press("Try again");
+    expect(state()).toBe("Paid");
+    expect(bag().lines).toEqual({});
+  });
+
+  it("the bag has the store's price of today, also when nobody opens the store", async () => {
+    inBag("p1", 8000, 2);
+    render(<ShopView onBack={() => {}} />);
+    await pass();
+    expect(screen.getByRole("button", { name: /^View bag/ })).toHaveTextContent("KES 17,000");
+    expect(bag().lines.p1).toMatchObject({ name: "Hockey stick", price: 8500, qty: 2 });
+  });
+
+  it("an order that waits for its payment keeps asking, also after a lost connection", async () => {
+    remember("KHU-AAA111");
+    let answer = (id) => Promise.resolve(named(id, "pending_payment"));
+    api.order = vi.fn((id) => answer(id));
+    await orders();
+    answer = () => Promise.reject(new Error("offline"));
+    await open("Hockey stick");
+    expect(screen.getByText(/This page updates by itself/)).toBeInTheDocument();
+    answer = (id) => Promise.resolve(named(id, "paid"));
+    await pass(4000);
+    expect(state()).toBe("Paid");
+  });
+
+  it("'Try again' leaves the bag alone when all of the order is sold out", async () => {
+    remember("KHU-AAA111");
+    inBag("p2", 950, 3);
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    api.order = vi.fn((id) => Promise.resolve(named(id, "failed")));
+    api.store = vi.fn(() => Promise.resolve({ store: STORE, products: [{ ...PRODUCTS[0], in_stock: false }, PRODUCTS[1]], payments_ready: true }));
+    await orders();
+    await open("Hockey stick");
+    await press("Try again");
+    expect(screen.getByRole("alert")).toHaveTextContent("This product is sold out now.");
+    expect(ask).not.toHaveBeenCalled();
+    expect(bag().lines.p2.qty).toBe(3);
   });
 });

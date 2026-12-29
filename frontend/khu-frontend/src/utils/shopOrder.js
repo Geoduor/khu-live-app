@@ -11,7 +11,7 @@ const STATES = {
   shipped: { title: "On the way", step: 3 },
   delivered: { title: "Delivered", step: 4 },
   failed: { title: "Payment did not go through", step: 0, act: true, again: true },
-  expired: { title: "Payment did not go through", step: 0, act: true, again: true },
+  expired: { title: "No payment received yet", step: 0, act: true, again: true }, // we do not know: a late one still counts
   cancelled: { title: "Cancelled", step: 0 },
 };
 export const orderState = (status) => STATES[status] || { title: "Checking…", step: 0 };
