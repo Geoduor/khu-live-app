@@ -20,7 +20,6 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import asyncio
-import base64
 import collections
 import difflib
 import functools
@@ -66,7 +65,6 @@ import tournament_ingest as ti
 import fih_feed
 import fan_votes
 import predictions as _pred
-import club_pages as _clubs
 import news_push
 import weather as _weather
 import ground as _ground
@@ -458,7 +456,7 @@ async def _security_headers(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if request.url.path.startswith(("/api/admin", "/api/ground")) or request.headers.get("x-player") or request.headers.get("x-club-key") or request.url.path.endswith("login"):
+    if request.url.path.startswith(("/api/admin", "/api/ground")) or request.headers.get("x-player") or request.url.path.endswith("login"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -472,12 +470,10 @@ ADMIN_BODY_LIMIT = 30 * 1024 * 1024        # a signed-in admin: backups, PDFs
 def _body_limit(scope) -> int:
     """How much this request may carry. The address alone used to decide, so a stranger could send 30 MB to any
     /api/admin/ address, and all of it was read and parsed before anybody looked at the login."""
-    path, header = scope.get("path", ""), lambda name: next((v.decode("latin-1") for k, v in scope.get("headers", []) if k == name), "")
-    if path.startswith("/api/club/"):  # a photo, from somebody who has the key of a club
-        return STAFF_BODY_LIMIT if _clubs.find(db, header(b"x-club-key")) else PUBLIC_BODY_LIMIT
-    if not path.startswith("/api/admin"):
+    if not scope.get("path", "").startswith("/api/admin"):
         return PUBLIC_BODY_LIMIT
-    return ADMIN_BODY_LIMIT if _is_admin(header(b"x-admin-token")) else STAFF_BODY_LIMIT
+    token = next((v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"x-admin-token"), "")
+    return ADMIN_BODY_LIMIT if _is_admin(token) else STAFF_BODY_LIMIT
 
 
 class _BodyLimitMiddleware:
@@ -565,7 +561,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=False,  # auth uses headers, never cookies
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "x-admin-token", "x-agent-token", "x-turnstile-token", "x-score-key", "x-player", "x-club-key"],
+    allow_headers=["Content-Type", "x-admin-token", "x-agent-token", "x-turnstile-token", "x-score-key", "x-player"],
 )
 
 # ── In-memory mirror of the DB cache, for fast reads ──
@@ -4552,12 +4548,7 @@ def _squads(team_name: str, league_short: str = "") -> tuple:
     """(this season's players, players of earlier seasons) of a club. This season's are those on KHU's list, anyone
     added by hand and anyone with a goal recorded. Each says the `season` KHU last listed them for the club, and, when
     KHU's lists show it, the club they came `from` this season or the club they are `now_at`."""
-    return tuple([p for p, _ in part] for part in _squads_with_records(team_name, league_short))
-
-
-def _squads_with_records(team_name: str, league_short: str = "") -> tuple:
-    """The same, each player with the record behind them at this club, which is where something new about them is kept."""
-    by_hand, recs = _pp.added_by_hand() - _pp.completed_by_club(), _player_records()
+    by_hand, recs = _pp.added_by_hand(), _player_records()
     pairs, others = _club_players(team_name, league_short, recs)
     season = _year_of(league_short or (pairs[0][0]["short"] if pairs else ""))
     has_list = any(seen["season"] == season for seen, _ in pairs)
@@ -4574,9 +4565,9 @@ def _squads_with_records(team_name: str, league_short: str = "") -> tuple:
             elif went and seen["season"] != season:
                 p["now_at"] = went
         here = p["season"] == season or rec["goals"] or (added and "now_at" not in p) or not (seen or has_list)
-        (now if here else before).append((p, mine[0] if mine else _listed_record(seen["short"], seen["club"], seen["name"], None)))
-    now.sort(key=lambda x: (x[0]["jersey"] is None, x[0]["jersey"] or 0, x[0]["player_name"].lower()))
-    before.sort(key=lambda x: (-int(x[0]["season"] or 0), x[0]["player_name"].lower()))
+        (now if here else before).append(p)
+    now.sort(key=lambda p: (p["jersey"] is None, p["jersey"] or 0, p["player_name"].lower()))
+    before.sort(key=lambda p: (-int(p["season"] or 0), p["player_name"].lower()))
     return now, before
 
 
@@ -5157,7 +5148,7 @@ def admin_export_player_profiles(x_admin_token: str = Header(default="")):
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     return {"player_profiles": _pp.export_all(), "player_lists": _plists.saved(db), "players_removed": sorted(_plists.hidden(db)),
-            "match_sheets": _sheets.saved(db), "club_pages": _clubs.export_all(db)}
+            "match_sheets": _sheets.saved(db)}
 
 
 # ══════════════════════════════════════════════════════
@@ -5864,7 +5855,6 @@ async def admin_restore_backup(request: Request, x_admin_token: str = Header(def
         errors.append(f"analytics/sponsors: {type(e).__name__}")
     try:
         report["player_profiles"] = _pp.import_all(data.get("player_profiles"))
-        report["club_pages"] = _clubs.import_all(db, data.get("club_pages"), _kenya_time())
         report["player_lists"] = _plists.restore(db, data.get("player_lists"))
         report["match_sheets"] = _sheets.restore(db, data.get("match_sheets"))
         for pid in data.get("players_removed") or []:
@@ -6976,19 +6966,6 @@ def seo_teams_index():
         chips=[(len(teams), "teams"), (len(by_league), "leagues")]))
 
 
-def _seo_club(name: str, own: dict) -> str:
-    """What the club tells about itself (club_pages.py). Its phone number and e-mail are in the app only, where no robot collects them."""
-    out = ""
-    if own.get("about") or own.get("founded"):
-        out += f"<h2>About {_seo.e(name)}</h2>" + "".join(f"<p>{_seo.e(row)}</p>" for row in [*own.get("about", "").split("\n"), f"Founded in {own['founded']}." if own.get("founded") else ""] if row)
-    if own.get("training"):
-        out += _seo.qa(f"When and where do {name} train?", "; ".join(_clubs.training_in_words(t) for t in own["training"]) + ".")
-    if own.get("join"):
-        said = own.get("join_text", "")
-        out += _seo.qa(f"Are {name} looking for players?", " ".join(x for x in ("Yes.", said and said.rstrip(".") + ".", "How to reach the club is on its page in the app.") if x))
-    return out
-
-
 @app.get("/api/seo/teams/{team_slug}")
 def seo_team(team_slug: str):
     teams = _seo_teams()
@@ -7026,7 +7003,6 @@ def seo_team(team_slug: str):
     near = [table[i] for i in (at - 1 if at is not None else -1, at + 1 if at is not None else -1) if 0 <= i < len(table)]
     related = [(f"/leagues/{_seo.league_slug(t['key'])}", f"{t['league']} table, results and fixtures")] + [
         (f"/teams/{team_slugs[row['team']]}", row["team"] + (f" ({_seo.ordinal(row.get('position'))})" if pos else "")) for row in near if row.get("team") in team_slugs]
-    own = _clubs.public(_club_kept(name, short))
     body = (_seo.qa(f"How did {name} do in their last match?",
                     f"{_seo_said(res[0], True)}." if res else f"{name} have no recorded results yet this season.",
                     _seo_mh(res, team_slugs, True) if res else "")
@@ -7035,13 +7011,10 @@ def seo_team(team_slug: str):
                       _seo_mh(fix, team_slugs, False) if fix else "")
             + _seo.qa(f"Where are {name} in the {t['league']} table?",
                       where, _seo.table_html(table, team_slugs))
-            + _seo_club(name, own)
             + f'<h2>More from the {_seo.e(t["league"])}</h2><ul class="links">'
             + "".join(f'<li><a href="{_seo.e(href)}">{_seo.e(text)}</a></li>' for href, text in related) + "</ul>")
     ld = [{"@type": "SportsTeam", "name": name, "sport": "Field hockey",
            "url": f"{_seo.SITE}/teams/{team_slug}",
-           **({"image": _seo.SITE + own["photo"]} if own.get("photo") else {}), **({"foundingDate": str(own["founded"])} if own.get("founded") else {}),
-           **({"sameAs": list(own["links"].values())} if own.get("links") else {}),
            "memberOf": {"@type": "SportsOrganization", "name": t["league"]},
            "location": {"@type": "Place", "address": {"@type": "PostalAddress", "addressCountry": "KE"}}}]
     ld += [_seo.event_ld(m, _parse_match_date, m["league"] if m.get("playoff") else t["league"]) for m in fix[:5]]
@@ -8136,385 +8109,7 @@ def get_team_profile(request: Request, url: str = "", name: str = "", league: st
         old = _th.team_history(db.load_played_archive, name, _th_gender(league), _th_same_team, aliases=_th_aliases(name))["seasons"]
         if old:
             data = {**{k: v for k, v in data.items() if k != "error"}, "last_season": old[0]["season"], "logo_url": _pdata.badge(name)}
-    kept = _club_kept(data.get("team_name") or name, data.get("league_short") or league)
-    return {**data, "squad": squad, "squad_before": before, "club": _clubs.public(kept), "club_has_key": bool(kept and kept["link"])}
-
-
-# ══════════════════════════════════════════════════════
-# CLUB PAGES — what a club tells about itself (club_pages.py)
-# ══════════════════════════════════════════════════════
-
-_clubs_lock = threading.RLock()
-CLUB_PART = r"^(info|numbers|photo(:[0-9a-f]{12})?)$"
-
-
-def _club_ref(name: str, league_short: str) -> str:
-    return _clubs.club_id(_th_gender(league_short), _club_key(name or ""))
-
-
-def _club_kept(name: str, league_short: str):
-    """A club's record, or None. Trouble with it keeps no page from opening."""
-    try:
-        return _clubs.clubs(db).get(_club_ref(name, league_short))
-    except Exception as e:  # noqa: BLE001
-        logger.error(f"Club's own page: {type(e).__name__}: {e}")
-        return None
-
-
-def _all_clubs() -> dict:
-    """{id: {name, league, league_short, logo, url}} of the clubs in this season's tables."""
-    out = {}
-    for key, lg in LEAGUES.items():
-        for r in (cache["standings"].get(key) or {}).get("standings") or []:
-            out.setdefault(_club_ref(r["team"], lg["short"]), {"name": r["team"], "league": lg["name"], "league_short": lg["short"], "logo": r.get("team_logo_url") or "", "url": r.get("team_url") or ""})
-    return out
-
-
-def _club_now(rec: dict) -> dict:
-    """The club as this season's tables have it: a club can go up or down."""
-    return _all_clubs().get(rec["id"]) or {"name": rec["name"], "league": LEAGUES_BY_SHORT.get(rec["league"], {}).get("name", ""), "league_short": rec["league"], "logo": _pdata.badge(rec["name"]), "url": _pdata.page(rec["name"])}
-
-
-def _club_squad(rec: dict) -> dict:
-    """{id: {name, jersey, position, captain, photo: whose picture the app shows, record: where something new is kept}}: this season's players."""
-    club = _club_now(rec)
-    added = _pp.added_by_club()
-    return {r["player_id"]: {"name": p["player_name"], "jersey": p["jersey"], "position": p["position"], "captain": p["captain"], "photo": p["player_id"] if p["has_photo"] else "", "own": r["player_id"] in added,
-                             "record": {"player_id": r["player_id"], "league_short": r["league_short"] or club["league_short"], "team_name": r["team_name"], "player_name": r["player_name"]}}
-            for p, r in _squads_with_records(club["name"], club["league_short"])[0]}
-
-
-def _club_games(rec: dict, now: datetime) -> list:
-    """The club's games of the next two weeks. can: its score can be entered live now, by whoever has the club's key."""
-    out, recs = [], _ground.games(db)
-    for key, m in _ground_choice(now).items():
-        if rec["id"] in (_club_ref(m["home_team"], m["league_short"]), _club_ref(m["away_team"], m["league_short"])):
-            start, g = _parse_match_date(m["date"]).replace(tzinfo=_ground.EAT), recs.get(key) or {}
-            taken = bool(g.get("link")) and g["until"] >= now.isoformat()
-            out.append({"key": key, **{f: m.get(f) or "" for f in ("home_team", "away_team", "date", "venue")}, "taken": taken,
-                        "can": bool(rec["scores"]) and not taken and start.date() <= now.date() and now <= start + timedelta(hours=24 if ":" not in m["date"] else 6)})
-    return sorted(out, key=lambda g: _parse_match_date(g["date"]))
-
-
-def _club_desk(rec: dict) -> dict:
-    """The club's record as its own page has it."""
-    return {"club": _club_now(rec), "trusted": rec["trusted"], "scores": rec["scores"], "live": {k: v for k, v in rec["live"].items() if k != "photo"}, "photo": _clubs.public(rec).get("photo", ""),
-            "wait": rec["wait"], "said": rec["said"], "players": [{"id": pid, **{k: v for k, v in p.items() if k != "record"}} for pid, p in _club_squad(rec).items()],
-            "games": _club_games(rec, _ground.clock())}
-
-
-def _club_take(rec: dict, part: str) -> dict:
-    """What waits is taken: from now on everybody sees it."""
-    squad = _club_squad(rec) if part not in ("info", "photo") else {}
-
-    def put(changes, add):
-        rows, club = [{**squad[pid]["record"], **new} for pid, new in changes.items() if pid in squad], _club_now(rec)
-        for p in add:
-            rows.append({"player_id": _pp.player_id(club["league_short"], club["name"], p["name"]), "league_short": club["league_short"], "team_name": club["name"], "player_name": p["name"],
-                         "jersey": p["jersey"], "position": p["position"], "added": True})
-        if not rows:
-            raise ValueError("KHU does not list this player for the club any more.")
-        _pp.save_details(rows, set(squad))
-    try:
-        return _clubs.take(db, rec, part, _kenya_time(), put)
-    except ValueError as e:  # a number somebody else got in the meantime
-        raise HTTPException(status_code=409, detail=str(e))
-
-
-def _club_by_key(request: Request, token: str, much: bool = False) -> dict:
-    _rate_limit(request, "club", 120, 60)
-    if much:
-        _rate_limit(request, "club-send", 60, 600)
-    rec = _clubs.find(db, token)
-    if not rec:
-        _rate_limit(request, "club-wrong", 20, 600)
-        raise HTTPException(status_code=401, detail="This link does not work any more. Ask for a new one.")
-    return rec
-
-
-_club_told: dict = {}  # {club: when the admin's phone last heard of it}
-
-
-def _tell_admin(rec: dict):
-    """An alert that something waits, for the phones the admin has chosen; one about a club in ten minutes, because a club that begins sends several things."""
-    if time.time() - _club_told.get(rec["id"], 0) < 600:
-        return
-    _club_told[rec["id"]] = time.time()
-    try:
-        push.send_to(_clubs.phones(db), f"{rec['name']} sent something", "Have a look, then everybody can see it.", "/admin.html", "admin-clubs")
-    except Exception as e:  # noqa: BLE001: it waits on the admin page all the same
-        logger.warning(f"Admin not told about a club: {type(e).__name__}")
-
-
-def _club_sends(rec: dict, part: str, value, response: Response, later: BackgroundTasks) -> dict:
-    rec = _clubs.send(db, rec, part, value, _kenya_time())
-    if rec["trusted"]:
-        rec = _club_take(rec, part)
-        response.headers["X-Edge-Refresh"] = "1"
-    else:
-        later.add_task(_tell_admin, rec)
-    logger.info(f"From the club {rec['name']}: {part.split(':')[0]}{' (shown at once)' if rec['trusted'] else ''}")
-    return _club_desk(rec)
-
-
-class ClubInfo(BaseModel):
-    about: str = Field(default="", max_length=2000)
-    founded: str = Field(default="", max_length=10)
-    training: List[dict] = Field(default_factory=list, max_length=8)
-    join: bool = False
-    join_text: str = Field(default="", max_length=600)
-    people: List[dict] = Field(default_factory=list, max_length=10)
-    phone: str = Field(default="", max_length=40)
-    whatsapp: bool = True
-    email: str = Field(default="", max_length=120)
-    links: dict = Field(default_factory=dict)
-
-
-class ClubNumbers(BaseModel):
-    players: dict = Field(default_factory=dict)
-    add: List[dict] = Field(default_factory=list, max_length=60)
-    captain: str = Field(default="", max_length=12)
-
-
-class ClubPhoto(BaseModel):
-    player: str = Field(default="", pattern="^([0-9a-f]{12})?$")
-    photo: str = Field(default="", max_length=950_000)
-    agreed: bool = False  # everybody in it has agreed to the photo, and for those under 18 a parent
-
-
-@app.get("/api/club")
-def club_desk(request: Request, x_club_key: str = Header(default="")):
-    """The page a club keeps up to date itself, for whoever has its key. The key travels in a header, never in an address."""
-    return _club_desk(_clubs.seen(db, _club_by_key(request, x_club_key), _kenya_time()))
-
-
-@app.post("/api/club/info")
-def club_info(payload: ClubInfo, request: Request, response: Response, later: BackgroundTasks, x_club_key: str = Header(default="")):
-    """The words about the club: all of them, as they should be."""
-    with _clubs_lock:
-        rec = _club_by_key(request, x_club_key, True)
-        try:
-            return _club_sends(rec, "info", _clubs.clean_info(payload.dict(), _kenya_time().year), response, later)
-        except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e))
-
-
-@app.post("/api/club/numbers")
-def club_numbers(payload: ClubNumbers, request: Request, response: Response, later: BackgroundTasks, x_club_key: str = Header(default="")):
-    """Shirt numbers, positions and the captain."""
-    with _clubs_lock:
-        rec = _club_by_key(request, x_club_key, True)
-        try:
-            new = _clubs.clean_numbers(payload.dict(), _club_squad(rec))
-        except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e))
-        if not new:
-            raise HTTPException(status_code=422, detail="Nothing was changed.")
-        return _club_sends(rec, "numbers", new, response, later)
-
-
-@app.post("/api/club/photo")
-def club_photo(payload: ClubPhoto, request: Request, response: Response, later: BackgroundTasks, x_club_key: str = Header(default="")):
-    """A photo of the club, or of a player. An empty one takes the photo off, at once."""
-    with _clubs_lock:
-        rec = _club_by_key(request, x_club_key, True)
-        squad = _club_squad(rec) if payload.player else {}
-        if payload.player and payload.player not in squad:
-            raise HTTPException(status_code=404, detail="KHU does not list this player for the club.")
-        part = f"photo:{payload.player}" if payload.player else "photo"
-        if not payload.photo:
-            if payload.player:
-                _pp.take_photo_off(payload.player)
-            response.headers["X-Edge-Refresh"] = "1"
-            return _club_desk(_clubs.take_photo_off(db, rec, part, _kenya_time()))
-        if not payload.agreed:
-            raise HTTPException(status_code=422, detail="Please confirm that everybody in the photo agrees to it.")
-        try:
-            webp = _clubs.picture(payload.photo, "player" if payload.player else "team")
-        except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e))
-        return _club_sends(rec, part, webp, response, later)
-
-
-class ClubPlayer(BaseModel):
-    player: str = Field(pattern="^[0-9a-f]{12}$")
-
-
-@app.post("/api/club/remove")
-def club_remove_player(payload: ClubPlayer, request: Request, response: Response, x_club_key: str = Header(default="")):
-    """Takes out a player whom the club itself has added. Those on KHU's list are KHU's to take out."""
-    with _clubs_lock:
-        rec = _club_by_key(request, x_club_key, True)
-        if not _club_squad(rec).get(payload.player, {}).get("own"):
-            raise HTTPException(status_code=409, detail="This player is on KHU's list. When KHU takes the name out, it goes here too.")
-        _pp.delete_profile(payload.player)
-        _clubs.forget_player(db, rec, payload.player, _kenya_time())
-        response.headers["X-Edge-Refresh"] = "1"
-        return _club_desk(_clubs.clubs(db)[rec["id"]])
-
-
-@app.post("/api/club/score")
-def club_score(payload: GroundGame, request: Request, x_club_key: str = Header(default="")):
-    """The link for entering the score of one of the club's games, on its day, when nobody has it yet."""
-    rec, now = _club_by_key(request, x_club_key, True), _ground.clock()
-    with _ground_lock:
-        game = next((g for g in _club_games(rec, now) if g["key"] == payload.key), None)
-        if not game or not game["can"]:
-            raise HTTPException(status_code=409, detail="Somebody has the link for this game already." if game and game["taken"] else "The score can be entered on the day of the game.")
-        g = _ground_rec(payload.key, now)
-        g, token = _ground.give_link(g, rec["name"], _parse_match_date(g["game"]["date"]).replace(tzinfo=_ground.EAT), now)
-        _ground.save(db, g)
-    return {"token": token}
-
-
-def _webp(b64: str, headers: dict) -> Response:
-    if not b64:
-        raise HTTPException(status_code=404, detail="No photo.")
-    return Response(content=base64.b64decode(b64), media_type="image/webp", headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", **headers})
-
-
-@app.get("/api/club/waiting")
-def club_waiting_photo(request: Request, part: str = Query(pattern=CLUB_PART), x_club_key: str = Header(default="")):
-    """A photo the club has sent and nobody else sees yet."""
-    return _webp(_clubs.photo(db, _club_by_key(request, x_club_key)["id"], part, True), {})
-
-
-@functools.lru_cache(maxsize=32)
-def _club_photo(club: str, mark: str) -> str:
-    """Kept in memory, so that the database is asked once for each photo (another photo has another mark)."""
-    return _clubs.photo(db, club)
-
-
-@app.get("/api/clubs/{club}/photo")
-def club_public_photo(club: str, request: Request):
-    """The club's photo. A new one has a new address (?v=); one that was taken off is gone."""
-    _rate_limit(request, "club-photo", 240, 60)
-    mark = _clubs.clubs(db).get(club, {}).get("live", {}).get("photo")
-    return _webp(_club_photo(club, mark) if mark else "", {"Cache-Control": "public, max-age=2592000"})
-
-
-# ── For the admin: who has a key, and what waits ──
-class ClubChoice(BaseModel):
-    club: str = Field(pattern="^[0-9a-f]{12}$")
-
-
-class ClubRights(ClubChoice):
-    trusted: Optional[bool] = None  # what the club sends shows at once
-    scores: Optional[bool] = None   # it may enter the live scores of its own games
-
-
-class ClubAnswer(ClubChoice):
-    part: str = Field(pattern=CLUB_PART)
-    ok: bool
-    why: str = Field(default="", max_length=200)
-
-
-def _club_line(id_: str, club: dict, rec) -> dict:
-    return {"id": id_, "name": club["name"], "league": club["league"], "league_short": club["league_short"], "link": bool(rec and rec["link"]), "given": rec["given"] if rec else "", "seen": rec["seen"] if rec else "",
-            "trusted": bool(rec and rec["trusted"]), "scores": bool(rec and rec["scores"]), "waiting": len(rec["wait"]) if rec else 0}
-
-
-def _club_asks(rec: dict) -> list:
-    """What waits, for the admin: {part, at, title, was, now}: words by field, numbers by player; a photo is asked for by itself."""
-    out, squad = [], _club_squad(rec) if set(rec["wait"]) - {"info", "photo"} else {}
-    for part, w in sorted(rec["wait"].items(), key=lambda x: x[1]["at"]):
-        item = {"part": part, "at": w["at"], "title": {"info": "About the club", "numbers": "Numbers and positions", "photo": "Photo of the club"}.get(part, "")}
-        if part == "info":
-            item.update(was={k: v for k, v in rec["live"].items() if k != "photo"}, now=w["is"])
-        elif part == "numbers":
-            item["players"] = [{"name": squad[pid]["name"], "was": {k: squad[pid][k] for k in ("jersey", "position")}, "now": p} for pid, p in w["is"].get("players", {}).items() if pid in squad]
-            item["players"] += [{"name": p["name"], "was": None, "now": p} for p in w["is"].get("add", [])]
-            item["captain"] = squad.get(w["is"].get("captain"), {}).get("name", "")
-        elif part != "photo":
-            item["title"] = f"Photo of {squad.get(part.split(':')[1], {}).get('name', 'a player')}"
-        out.append(item)
-    return out
-
-
-def _clubs_for_admin() -> dict:
-    recs, clubs = _clubs.clubs(db), _all_clubs()
-    for id_, rec in recs.items():
-        clubs.setdefault(id_, _club_now(rec))
-    return {"clubs": sorted((_club_line(i, club, recs.get(i)) for i, club in clubs.items()), key=lambda x: (list(LEAGUES_BY_SHORT).index(x["league_short"]) if x["league_short"] in LEAGUES_BY_SHORT else 99, x["name"].lower())),
-            "waiting": [{"club": rec["id"], "name": clubs[rec["id"]]["name"], "league": clubs[rec["id"]]["league"], "items": _club_asks(rec)} for rec in recs.values() if rec["wait"]]}
-
-
-def _club_chosen(id_: str) -> dict:
-    """A club's record, or a new one for a club of this season's tables."""
-    rec, club = _clubs.clubs(db).get(id_), _all_clubs().get(id_)
-    if not rec and not club:
-        raise HTTPException(status_code=404, detail="No such club this season.")
-    return rec or _clubs.new(id_, club["name"], club["league_short"])
-
-
-@app.get("/api/admin/clubs")
-def admin_clubs(x_admin_token: str = Header(default="")):
-    _admin_only(x_admin_token)
-    return _clubs_for_admin()
-
-
-@app.post("/api/admin/clubs/link")
-def admin_club_link(payload: ClubChoice, x_admin_token: str = Header(default="")):
-    """A new key for a club. It is told once; a new one ends the old."""
-    _admin_only(x_admin_token)
-    with _clubs_lock:
-        rec, token = _clubs.give_link(_club_chosen(payload.club), "the admin", _kenya_time())
-        _clubs.save(db, {**rec, "league": _club_now(rec)["league_short"], "name": _club_now(rec)["name"]}, _kenya_time())
-    return {"token": token, **_clubs_for_admin()}
-
-
-@app.post("/api/admin/clubs/stop")
-def admin_club_stop(payload: ClubChoice, x_admin_token: str = Header(default="")):
-    """Take a club's key back. What it wrote stays."""
-    _admin_only(x_admin_token)
-    with _clubs_lock:
-        _clubs.save(db, {**_club_chosen(payload.club), "link": "", "seen": ""}, _kenya_time())
-    return _clubs_for_admin()
-
-
-@app.post("/api/admin/clubs/rights")
-def admin_club_rights(payload: ClubRights, x_admin_token: str = Header(default="")):
-    _admin_only(x_admin_token)
-    with _clubs_lock:
-        _clubs.save(db, {**_club_chosen(payload.club), **{k: v for k, v in (("trusted", payload.trusted), ("scores", payload.scores)) if v is not None}}, _kenya_time())
-    return _clubs_for_admin()
-
-
-@app.post("/api/admin/clubs/answer")
-def admin_club_answer(payload: ClubAnswer, response: Response, x_admin_token: str = Header(default="")):
-    """Take what a club sent, or say no to it."""
-    _admin_only(x_admin_token)
-    with _clubs_lock:
-        rec = _club_chosen(payload.club)
-        if payload.part not in rec["wait"]:
-            raise HTTPException(status_code=404, detail="That does not wait any more.")
-        if payload.ok:
-            _club_take(rec, payload.part)
-            response.headers["X-Edge-Refresh"] = "1"
-        else:
-            _clubs.refuse(db, rec, payload.part, payload.why, _kenya_time())
-    return _clubs_for_admin()
-
-
-class AdminPhone(BaseModel):
-    endpoint: str = Field(min_length=10, max_length=1000)
-    on: bool
-
-
-@app.post("/api/admin/clubs/alerts")
-def admin_club_alerts(payload: AdminPhone, x_admin_token: str = Header(default="")):
-    """This phone hears, or hears no more, when a club has sent something."""
-    _admin_only(x_admin_token)
-    if payload.on and not push.is_known(payload.endpoint):
-        raise HTTPException(status_code=404, detail="This phone gets no alerts yet.")
-    _clubs.set_phone(db, payload.endpoint, payload.on, _kenya_time())
-    return {"on": payload.on}
-
-
-@app.get("/api/admin/clubs/{club}/waiting")
-def admin_club_photo(club: str, part: str = Query(pattern=CLUB_PART), x_admin_token: str = Header(default="")):
-    _admin_only(x_admin_token)
-    return _webp(_clubs.photo(db, club[:12], part, True), {})
+    return {**data, "squad": squad, "squad_before": before}
 
 
 def _saved_match(url: str):

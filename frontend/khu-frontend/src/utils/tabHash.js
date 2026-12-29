@@ -64,7 +64,6 @@ function parseOverlay(q) {
   try { p = new URLSearchParams(q); } catch (e) { return null; }
   const o = p.get("o");
   if (PLAIN.includes(o)) return { type: o };
-  if (o === "club") return { type: "club", token: /^[A-Za-z0-9_-]{16,64}$/.test(p.get("k") || "") ? p.get("k") : "" };
   if (o === "ground") return { type: "ground", token: /^[A-Za-z0-9_-]{16,64}$/.test(p.get("k") || "") ? p.get("k") : "" };
   if (o === "predict") {
     const code = (p.get("g") || "").toUpperCase(), v = p.get("v");
@@ -168,7 +167,7 @@ export function buildHash(place) {
   }
   const o = p.overlay;
   let q = null;
-  if (o && (PLAIN.includes(o.type) || o.type === "ground" || o.type === "club")) q = new URLSearchParams({ o: o.type }); // never the key
+  if (o && (PLAIN.includes(o.type) || o.type === "ground")) q = new URLSearchParams({ o: o.type }); // never the key
   else if (o && o.type === "predict") q = new URLSearchParams({ o: "predict", ...(CODE_RE.test(o.code || "") ? { g: o.code } : PREDICT_VIEWS.includes(o.view) && o.view !== "games" ? { v: o.view } : {}) });
   else if (o && o.type === "whatif" && KEY_RE.test(o.league || "")) q = new URLSearchParams({ o: "whatif", l: o.league });
   else if (o && o.type === "search") q = new URLSearchParams({ o: "search", ...(clean(o.q, 60) ? { q: clean(o.q, 60) } : {}) });
@@ -213,7 +212,7 @@ const depth = (c) => (c.mode !== "kenya" ? 0 : c.game ? 3 : c.tid ? 2 : c.view =
 
 function opensScreen(from, to) {
   if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
-  if (["ground", "club"].includes(to.overlay?.type) && from.overlay?.type === to.overlay.type) return false; // the address with the key goes, also out of the history
+  if (to.overlay?.type === "ground" && from.overlay?.type === "ground") return false; // the address with the key goes, also out of the history
   if (to.overlay?.type === "predict" && from.overlay?.type === "predict" && !(to.overlay.code && !from.overlay.code)) return false; // so does a player's number
   if (to.overlay?.type === "whatif" && from.overlay?.type === "whatif") return false; // another league, as on the Table tab
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;

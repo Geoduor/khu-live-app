@@ -63,8 +63,6 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
   (about 30 minutes before), live, each goal, and full time. Tapping one
   opens the match page.
 - Score predictions with points, and groups of friends who compare them.
-- Clubs keep their own page up to date: photo, training days, contacts,
-  players; the admin looks at it first.
 - News alerts by topic: the round-up, KHU's news, highlights, players at
   new clubs, games to predict.
 - What if: pick the results that are left and see the table they make.

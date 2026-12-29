@@ -338,24 +338,6 @@ def send_to_topic(topic: str, title: str, body: str, url: str = "/", keep: int =
     return _send_to_subscription_list([json.loads(r["subscription_json"]) for r in rows if topic in (_follows(r).get("news") or [])], title, body, url, tag=f"news-{topic}", keep=keep)
 
 
-def is_known(endpoint: str) -> bool:
-    conn = get_connection()
-    try:
-        return bool(conn.execute("SELECT 1 FROM push_subscriptions WHERE endpoint = ?", (endpoint,)).fetchone())
-    finally:
-        conn.close()
-
-
-def send_to(endpoints: list, title: str, body: str, url: str, tag: str):
-    """An alert to these devices only."""
-    conn = get_connection()
-    try:
-        rows = [conn.execute("SELECT subscription_json FROM push_subscriptions WHERE endpoint = ?", (e,)).fetchone() for e in endpoints]
-    finally:
-        conn.close()
-    return _send_to_subscription_list([json.loads(r["subscription_json"]) for r in rows if r], title, body, url, tag=tag)
-
-
 def _send_one(sub: dict, payload: str, keep: int, headers: dict) -> str:
     """'sent', 'gone' (the device no longer has this subscription) or 'failed'."""
     try:
