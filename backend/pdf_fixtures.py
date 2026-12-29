@@ -93,11 +93,26 @@ PDF_NAME_CORRECTIONS = {
 }
 
 
-def _correct_pdf_team_name(name: str) -> str:
+# The same for clubs whose name in the calendar also stands for another club, or is too far from the one in KHU's table for
+# the spelling rules (scraper.team_loose_key). By league; compared with the tables of 2026 on 29 December 2026.
+CALENDAR_NAMES = {
+    "PLM": {"USIU-A": "USIU – A"},
+    "PLW": {"USIU-A Ladies": "USIU – A Ladies", "UoN Ladies": "UON Ladies"},
+    "NLM-EZ": {"TUK": "TUK Men", "Snippers": "Snippers Hockey Club (Makueni)", "MSC Men": "Mombasa Sports Club", "Daystar Uni Men": "Daystar University Men",
+               "Daystar University": "Daystar University Men", "Parklands Sports Club-Legacy": "Parklands Sports Club – Legacy", "Parklands Sports Club - Legacy": "Parklands Sports Club – Legacy"},
+    "NLM-CZ": {"Chuka Uni": "Chuka University", "Dukes": "Dukes of Gloucester", "JKUAT Men": "JKUAT", "MMU Men": "Multimedia University", "Masai Mara": "Maasai Mara Hockey Team"},
+    "NLM-SZ": {"Gorillas-Migori": "Gorillas Hockey CLub – Migori", "Gorillas - Migori": "Gorillas Hockey CLub – Migori", "Kabianga Uni": "Kabianga University",
+               "Kisii Uni Men": "Kisii University", "Rongo Uni": "Rongo University"},
+    "NLM-WZ": {"Fireflickers": "Fire Flickers", "Kaimosi Friends Uni": "Kaimosi Uni", "Lakers Hockey Club - Men": "Lakers Hockey Club Men"},
+}
+
+
+def _correct_pdf_team_name(name: str, league_short: str = "") -> str:
     if not name:
         return name
-    name = name.strip()
-    return PDF_NAME_CORRECTIONS.get(name, name)
+    name = " ".join(name.split())
+    name = CALENDAR_NAMES.get(league_short, {}).get(name) or PDF_NAME_CORRECTIONS.get(name, name)
+    return CALENDAR_NAMES.get(league_short, {}).get(name, name)
 
 
 def _parse_pdf_date(date_str: str, time_str: str) -> str:
@@ -181,10 +196,10 @@ def parse_pdf_fixtures(pdf_path: str) -> dict:
                     matches.append({
                         "matchday": "",
                         "date": date_str,
-                        "home_team": _correct_pdf_team_name(home_cell),
+                        "home_team": _correct_pdf_team_name(home_cell, league_cell),
                         "home_team_url": "",
                         "home_logo_url": "",
-                        "away_team": _correct_pdf_team_name(away_cell),
+                        "away_team": _correct_pdf_team_name(away_cell, league_cell),
                         "away_team_url": "",
                         "away_logo_url": "",
                         "home_score": None,

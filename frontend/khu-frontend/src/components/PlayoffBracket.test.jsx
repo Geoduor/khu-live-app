@@ -5,9 +5,9 @@ const seed = (name, place, url = `https://k/t/${name}`) => ({ name, team_url: ur
 const after = (name) => ({ name, team_url: "", logo_url: "", seed_label: "" });
 const bracket = (when = {}, venue = "") => ({
   quarter_finals: [{ id: "QF1", venue, date: when.qf || "", home: seed("Ulinzi Patriots", "1st, Eastern Zone"), away: seed("To be decided", "2nd, Central Zone", "") }],
-  semi_finals: [{ id: "SF1", venue, date: when.sf || "", home: after("Winner of quarter-final 1"), away: after("Winner of quarter-final 2") }],
-  third_place: { id: "3RD", venue, date: when.f || "", home: after("Loser of semi-final 1"), away: after("Loser of semi-final 2") },
-  final: { id: "FINAL", venue, date: when.f || "", home: after("Winner of semi-final 1"), away: after("Winner of semi-final 2") },
+  semi_finals: [{ id: "SF1", venue, date: when.sf || "", home: after("Winner QF1"), away: after("Winner QF2") }],
+  third_place: { id: "3RD", venue, date: when.f || "", home: after("Loser SF1"), away: after("Loser SF2") },
+  final: { id: "FINAL", venue, date: when.f || "", home: after("Winner SF1"), away: after("Winner SF2") },
 });
 let data;
 vi.mock("../api", () => ({ teamLogoUrl: (u) => u, peekPlayoffBracket: () => data, getPlayoffBracket: () => Promise.resolve(data) }));
@@ -30,7 +30,7 @@ describe("The National League play-offs", () => {
     data = bracket({ qf: "2027-02-05 15:00", sf: "2027-02-06 13:00", f: "2027-02-07 11:00" }, "Impala Club");
     render(<PlayoffBracket onBack={() => {}} onOpenTeam={() => {}} />);
     expect(screen.getByText(/^Fri 5 Feb(?: 2027)?, 15:00$/)).toBeInTheDocument();
-    expect(screen.getAllByText("Impala Club")).toHaveLength(4);
+    expect(screen.getAllByText(/Impala Club/).map((x) => x.textContent)).toEqual(["QF1Impala Club", "SF1Impala Club", "Impala Club", "Impala Club"]);
     expect(screen.queryByText(/yet to be set/)).toBeNull();
   });
 });

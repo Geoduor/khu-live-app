@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { OpenVersusContext } from "../utils/navContext";
+import { OpenPageContext, OpenVersusContext } from "../utils/navContext";
 import { teamKey } from "../hooks/useFavorites";
 import { pillLabel } from "./LeaguePills";
 import TeamLogo from "./TeamLogo";
@@ -114,7 +114,7 @@ export function groupMatches(matches, newestFirst = false) {
   return days;
 }
 
-function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
+function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
   const info = m.status_info || null;
   const state = stateOf(m);
   const score = scoreOf(m, state);
@@ -124,10 +124,12 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
   const aw = finished && score[1] > score[0];
 
   const canMatch = Boolean(m.match_url && onOpenMatch);
-  const canVersus = !canMatch && Boolean(openVersus && m.home_team && m.away_team);
-  const clickable = canMatch || canVersus;
+  const canVersus = !canMatch && !m.playoff && Boolean(openVersus && m.home_team && m.away_team);
+  const canBracket = Boolean(m.playoff && openPage); // "1st, Eastern Zone v 2nd, Central Zone": the play-offs' page has the clubs
+  const clickable = canMatch || canVersus || canBracket;
   const open = () => {
-    if (canMatch) onOpenMatch(m.match_url);
+    if (canBracket) openPage({ type: "bracket" });
+    else if (canMatch) onOpenMatch(m.match_url);
     else if (canVersus) openVersus({ a: m.home_team, b: m.away_team, league: m.league_short || "" });
   };
 
@@ -153,7 +155,7 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
       {...(clickable ? {
         role: "button",
         tabIndex: 0,
-        "aria-label": `${spoken}. ${canMatch ? "Open match details" : "Open head-to-head"}`,
+        "aria-label": `${spoken}. ${canBracket ? "Open the play-offs" : canMatch ? "Open match details" : "Open head-to-head"}`,
         onKeyDown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); open(); } },
       } : {})}
     >
@@ -190,7 +192,7 @@ const singular = (word) => (word.endsWith("ches") ? word.slice(0, -2) : word.sli
 /** oneLeague: every match is from the league named above the list, so it is not repeated for each day.
  *  withYear: old games, so every day says its year. */
 export default function MatchRows({ matches, onOpenMatch, isFavorite, newestFirst = false, unit = "matches", oneLeague = false, withYear = false }) {
-  const openVersus = useContext(OpenVersusContext);
+  const openVersus = useContext(OpenVersusContext), openPage = useContext(OpenPageContext);
   const days = groupMatches(matches || [], newestFirst);
   return (
     <div className="mr">
@@ -209,7 +211,7 @@ export default function MatchRows({ matches, onOpenMatch, isFavorite, newestFirs
                 {!oneLeague && (lg.name || lg.code) && <div className="mr-lgh"><span className="mr-lname">{lg.name || pillLabel("", lg.code)}</span></div>}
                 {lg.matches.map((m, i) => (
                   <MatchRow key={m.match_key || m.match_url || `${m.home_team}|${m.away_team}|${m.date}|${i}`} m={m}
-                    onOpenMatch={onOpenMatch} openVersus={openVersus} isFavorite={isFavorite} />
+                    onOpenMatch={onOpenMatch} openVersus={openVersus} openPage={openPage} isFavorite={isFavorite} />
                 ))}
               </div>
             ))}

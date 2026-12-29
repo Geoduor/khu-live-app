@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useContext, useMemo, useRef, Suspense } from "react";
 import "./App.css";
 import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, getShopStores,
   peekLeagues, peekFixtures, peekResults } from "./api";
@@ -36,6 +36,8 @@ const ShopView = lazyPage(() => import("./components/ShopView"));
 const SearchView = lazyPage(() => import("./components/SearchView"));
 const FollowingView = lazyPage(() => import("./components/FollowingView"));
 const SeasonReview = lazyPage(() => import("./components/SeasonReview"));
+const Eleven = lazyPage(() => import("./components/Eleven"));
+const WeekendPoster = lazyPage(() => import("./components/WeekendPoster"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
 import HomeView from "./components/HomeView";
@@ -145,7 +147,7 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
@@ -180,6 +182,7 @@ function App() {
     else if (x.id === "umpires" || x.id === "africa") goTab(() => { setTab("tournaments"); setCups({ mode: "kenya", tid: null, cat: null, view: x.id === "africa" ? "clubs" : x.id }); });
     else if (["news", "following", "bracket", "shop"].includes(x.id)) setOverlay({ type: x.id, from });
     else if (x.id === "review") setOverlay({ type: "review", club: "", league: "PLM", season: "", from });
+    else if (x.id === "eleven") setOverlay({ type: "eleven", side: "men", from });
     else goTab(() => setTab(x.id));
     window.scrollTo(0, 0);
   };
@@ -465,6 +468,16 @@ function App() {
             <SeasonReview club={overlay.club} league={overlay.league} season={overlay.season} onOpen={(r) => openPage({ type: "review", ...r })} onBack={() => setOverlay(overlay.from || null)} />
           </Suspense>
         )}
+        {overlay?.type === "eleven" && (
+          <Suspense fallback={<LoadingState message="Opening..." />}>
+            <Eleven key={overlay.side || overlay.name} url={overlay.url} name={overlay.name} league={overlay.league} side={overlay.side} onBack={() => setOverlay(overlay.from || null)} />
+          </Suspense>
+        )}
+        {overlay?.type === "poster" && (
+          <Suspense fallback={<LoadingState message="Opening..." />}>
+            <WeekendPoster what={overlay.what} league={overlay.league} leagues={leagues} onChange={(p) => openPage({ type: "poster", ...p })} onBack={() => setOverlay(overlay.from || null)} />
+          </Suspense>
+        )}
         {overlay?.type === "search" && (
           <Suspense fallback={<LoadingState message="Opening the search..." />}>
             <SearchView text={overlay.q || ""} onText={searchText} leagues={leagues} shop={shopOpen} onOpen={openFound} onBack={() => setOverlay(overlay.from || null)} />
@@ -558,17 +571,23 @@ function App() {
 
 const leagueButtons = (leagues) => leagues.map((l) => ({ id: l.short, name: l.name, short: l.short }));
 
+/** Beside the title: the weekend's games or results as pictures to share. */
+function PosterButton({ what, league }) {
+  const openPage = useContext(OpenPageContext);
+  return <button type="button" className="share-btn" onClick={() => openPage({ type: "poster", what, league })}>↗ Share the weekend</button>;
+}
+
 /** Games to come, one league or all of them (by day, then by league). */
 function FixturesView({ fixtures, leagues, loading, onOpenMatch, isFavorite }) {
   const [league, setLeague] = useState("");
   const [mode, setMode] = useState("upcoming"); // "upcoming" | "unplayed"
   const all = fixtures?.fixtures || [];
-  const shown = league ? all.filter((m) => m.league_short === league) : all;
+  const shown = league ? all.filter((m) => m.league_short === league || (m.playoff && league.startsWith("NLM"))) : all; // the play-offs belong to all four zones
   const name = league && leagues.find((l) => l.short === league)?.name;
 
   return (
     <div className="section">
-      <div className="sec-head"><span className="sec-title">Fixtures</span></div>
+      <div className="sec-head"><span className="sec-title">Fixtures</span>{all.length > 0 && <PosterButton what="fixtures" league={league} />}</div>
       <div className="seg" role="tablist">
         <button className={mode === "upcoming" ? "active" : ""} onClick={() => setMode("upcoming")}>Upcoming</button>
         <button className={mode === "unplayed" ? "active" : ""} onClick={() => setMode("unplayed")}>No score yet</button>
@@ -606,7 +625,7 @@ function ResultsView({ results, leagues, loading, onOpenMatch, isFavorite }) {
 
   return (
     <div className="section">
-      <div className="sec-head"><span className="sec-title">Results</span></div>
+      <div className="sec-head"><span className="sec-title">Results</span>{all.length > 0 && <PosterButton what="results" league={league} />}</div>
       <div className="seg" role="tablist">
         <button className={mode === "now" ? "active" : ""} onClick={() => setMode("now")}>This season</button>
         <button className={mode === "past" ? "active" : ""} onClick={() => setMode("past")}>Past seasons</button>

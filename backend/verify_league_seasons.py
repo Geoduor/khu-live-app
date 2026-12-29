@@ -175,10 +175,26 @@ check("the admin can start one that waits; the old table says it is not final", 
 
 print("6. What belongs to 2026 only")
 po = c.get("/api/playoffs/nlm")
-check("the 2026 play-off bracket is there, in plain words", po.status_code == 200 and po.json()["quarter_finals"][0]["home"]["seed_label"] == "1st, Eastern Zone"
-      and po.json()["final"]["away"]["name"] == "Winner of semi-final 2" and "NLM-" not in str(po.json()["quarter_finals"]), po.text[:200])
+qf = po.json()["quarter_finals"]
+check("the 2026 play-off bracket is there, with KHU's days and grounds", po.status_code == 200 and qf[0]["home"]["seed_label"] == "1st, Eastern Zone" and (qf[1]["date"], qf[1]["venue"]) == ("2027-01-29 15:00", "UoN Grounds")
+      and po.json()["final"]["away"]["name"] == "Winner SF2" and po.json()["final"]["date"] == "2027-01-31 11:00", po.text[:200])
+main.cache["fixtures_results"] = {**(main.cache["fixtures_results"] or {}), "fixtures": []}
+clock = main.matchday_push.kenya_now
+later = lambda day: setattr(main.matchday_push, "kenya_now", lambda: datetime.fromisoformat(day))
+rows = main._playoff_fixtures()
+check("its games are fixtures too, with places instead of clubs", [(m["matchday"], m["home_team"], m["away_team"]) for m in rows][::4] == [("Quarter-final", "1st, Eastern Zone", "2nd, Central Zone"), ("Semi-final", "Winner QF1", "Winner QF2")]
+      and len(rows) == 8 and all(m["playoff"] and m["league_short"] == "NLM-PO" for m in rows), rows[:1])
+main.cache["standings"]["national_league_men_ez"] = {"short": "NLM-EZ", "standings": [{"team": "Next year's first", "position": "1"}, {"team": "Another", "position": "2"}]}
+db.add_imported_league("2026", "2026 season", {"short": "NLM-EZ", "league": "Eastern Zone", "standings": [{"team": "Ulinzi Patriots"}, {"team": "Black Tigers"}]})
 ls.show("national_league_men_ez", {**ls.BASE["national_league_men_ez"], "year": "2027"}, main.LEAGUES_BY_SHORT["NLM-EZ"])
-check("and gone when a zone goes on", c.get("/api/playoffs/nlm").status_code == 404)
+check("a zone that goes on to 2027 keeps its clubs of 2026 in the bracket", c.get("/api/playoffs/nlm").json()["quarter_finals"][0]["home"]["name"] == "Ulinzi Patriots")
+for zone in ("CZ", "WZ", "SZ"):
+    ls.show(f"national_league_men_{zone.lower()}", {**ls.BASE[f"national_league_men_{zone.lower()}"], "year": "2027"}, main.LEAGUES_BY_SHORT[f"NLM-{zone}"])
+later("2027-02-20T12:00:00")
+check("it stays for a month after the final", c.get("/api/playoffs/nlm").status_code == 200)
+later("2027-03-05T12:00:00")
+check("and is gone then", c.get("/api/playoffs/nlm").status_code == 404 and main._playoff_fixtures() == [])
+main.matchday_push.kenya_now = clock
 check("the team rules checked for 2026 are not used for 2027", sc.is_excluded_from_league("Kenyatta University", "super_league_women") and not sc.is_excluded_from_league("Kenyatta University", "super_league_women", "2027"))
 
 print(f"\n{'ALL PASSED' if not fails else str(len(fails)) + ' FAILED: ' + '; '.join(fails)}")

@@ -57,7 +57,7 @@ from scraper import (
     LEAGUE_DISPLAY_ORDER,
     HEADERS as SCRAPER_HEADERS,
 )
-from pdf_fixtures import parse_pdf_fixtures, merge_pdf_fixtures_into_scraped
+from pdf_fixtures import _correct_pdf_team_name, parse_pdf_fixtures, merge_pdf_fixtures_into_scraped
 import database as db
 import dbconn
 import tournaments as tn
@@ -592,7 +592,7 @@ def seed_pdf_fixtures_from_file():
             seed_data = json.load(f)
         matches = seed_data.get("matches", [])
         if matches:
-            db.save_pdf_fixtures(matches, source_file="pdf_fixtures_seed.json")
+            db.save_pdf_fixtures(matches, source_file="pdf_fixtures_seed.json", all_of_them=True)
             logger.info(f"Re-seeded {len(matches)} PDF fixture(s) from pdf_fixtures_seed.json (survives Render's ephemeral filesystem)")
     except Exception as e:
         logger.error(f"Failed to load pdf_fixtures_seed.json: {e}")
@@ -3002,7 +3002,7 @@ def get_fixtures():
             "is_stale": True,
         }
     data = annotate_staleness(dict(data))
-    upcoming_only = _upcoming_with_notices(data)
+    upcoming_only = _upcoming_with_notices(data) + _filter_future_fixtures(_playoff_fixtures())
 
     return {
         "fixtures": upcoming_only,
@@ -3049,47 +3049,66 @@ def get_results() -> dict:
     }
 
 
+# The National League Men play-offs, by season: Eastern against Central, Western against Southern, then semi-finals and final.
+# 2026: from KHU's "2026 Season, 2nd leg fixtures" (Geofry, 29 December 2026). A club is (its place, its zone), or how a place
+# is won.
+PLAYOFFS = {"2026": [
+    ("QF1", "Quarter-final", (1, "Eastern"), (2, "Central"), "2027-01-29 15:00", "Impala Club"),
+    ("QF2", "Quarter-final", (2, "Eastern"), (1, "Central"), "2027-01-29 15:00", "UoN Grounds"),
+    ("QF3", "Quarter-final", (1, "Western"), (2, "Southern"), "2027-01-29 15:00", "Jamhuri HS"),
+    ("QF4", "Quarter-final", (2, "Western"), (1, "Southern"), "2027-01-29 15:00", "Mathare Depot"),
+    ("SF1", "Semi-final", "Winner QF1", "Winner QF2", "2027-01-30 13:00", "Impala Club"),
+    ("SF2", "Semi-final", "Winner QF3", "Winner QF4", "2027-01-30 15:00", "Impala Club"),
+    ("3RD", "Third place", "Loser SF1", "Loser SF2", "2027-01-31 09:00", "Impala Club"),
+    ("FINAL", "Final", "Winner SF1", "Winner SF2", "2027-01-31 11:00", "Impala Club"),
+]}
+
+
+def _playoffs() -> tuple:
+    """(season, its games): the play-offs of the season a zone is playing, and those of the last one until a month after the
+    final, also when KHU has started the next season in the meantime. ("", []) when there are none."""
+    years, now = {lg["year"] for key, lg in LEAGUES.items() if key.startswith("national_league_men")}, matchday_push.kenya_now()
+    return next(((season, games) for season, games in sorted(PLAYOFFS.items(), reverse=True)
+                 if season in years or now < _parse_match_date(games[-1][4]) + timedelta(days=30)), ("", []))
+
+
+def _zone_table(zone: str, season: str) -> list:
+    """The table of a zone in that season: the one being played, or the final one the app has kept."""
+    key = f"national_league_men_{zone.lower()[0]}z"
+    if LEAGUES[key]["year"] == season:
+        return (cache["standings"].get(key) or {}).get("standings") or []
+    kept = ((db.get_season_snapshot(season) or {}).get("data") or {}).get("leagues") or []
+    return next((lg.get("standings") or [] for lg in kept if lg.get("short") == LEAGUES[key]["short"]), [])
+
+
+def _place(club) -> str:
+    return club if isinstance(club, str) else f"{'1st' if club[0] == 1 else '2nd'}, {club[1]} Zone"
+
+
+def _playoff_fixtures() -> list:
+    """The play-off games as rows of the fixtures list. They name places, not clubs: the zones may still be playing."""
+    return [{"date": date, "home_team": _place(home), "away_team": _place(away), "home_team_url": "", "away_team_url": "", "home_logo_url": "", "away_logo_url": "",
+             "home_score": None, "away_score": None, "state": "NS", "match_url": "", "matchday": name, "league": "National League Men — Play-offs",
+             "league_short": "NLM-PO", "venue": venue, "source": "pdf", "playoff": id_} for id_, name, home, away, date, venue in _playoffs()[1]]
+
+
 @app.get("/api/playoffs/nlm")
 def get_nlm_playoff_bracket():
-    """
-    The National League Men play-offs of 2026: who meets whom, from KHU's season calendar Ver 02-2 (Eastern against
-    Central, Western against Southern, then semi-finals and final). The clubs are those that are first and second in
-    their zones now.
+    """The National League play-offs (PLAYOFFS), with the clubs that are first and second in their zones."""
+    season, games = _playoffs()
+    if not games:
+        raise HTTPException(status_code=404, detail="KHU has not published the play-offs of this season yet.")
 
-    No date and no ground: the calendar had 27 to 29 November 2026, when the zones were still playing, and KHU has not
-    set new ones (Geofry, 29 December 2026). Once it does, put them into `game()` below. No score either: KHU's site
-    has no page for these games. The bracket is gone once a zone shows a later season.
-    """
-    if any(lg["year"] != "2026" for key, lg in LEAGUES.items() if key.startswith("national_league_men")):
-        raise HTTPException(status_code=404, detail="KHU has not published the playoffs of this season yet.")
+    def side(club):
+        if isinstance(club, str):
+            return {"name": club, "team_url": "", "logo_url": "", "seed_label": ""}
+        rows = _zone_table(club[1], season)
+        team = rows[club[0] - 1] if len(rows) >= club[0] else {}
+        return {"name": team.get("team") or "To be decided", "team_url": team.get("team_url", ""), "logo_url": team.get("team_logo_url", ""), "seed_label": _place(club)}
 
-    def seed(place, zone):  # place 1 or 2 of a zone, as its table stands now
-        rows = (cache["standings"].get(f"national_league_men_{zone.lower()[0]}z") or {}).get("standings") or []
-        team = rows[place - 1] if len(rows) >= place else {}
-        return {"name": team.get("team") or "To be decided", "team_url": team.get("team_url", ""), "logo_url": team.get("team_logo_url", ""),
-                "seed_label": f"{'1st' if place == 1 else '2nd'}, {zone} Zone"}
-
-    def after(which, before):  # "Winner of quarter-final 1"
-        return {"name": f"{which} of {before}", "team_url": "", "logo_url": "", "seed_label": ""}
-
-    def game(id_, home, away, date="", venue=""):  # date: "2027-02-06 15:00"
-        return {"id": id_, "home": home, "away": away, "date": date, "venue": venue, "status": "TBA"}
-
-    return {
-        "quarter_finals": [
-            game("QF1", seed(1, "Eastern"), seed(2, "Central")),
-            game("QF2", seed(2, "Eastern"), seed(1, "Central")),
-            game("QF3", seed(1, "Western"), seed(2, "Southern")),
-            game("QF4", seed(2, "Western"), seed(1, "Southern")),
-        ],
-        "semi_finals": [
-            game("SF1", after("Winner", "quarter-final 1"), after("Winner", "quarter-final 2")),
-            game("SF2", after("Winner", "quarter-final 3"), after("Winner", "quarter-final 4")),
-        ],
-        "third_place": game("3RD", after("Loser", "semi-final 1"), after("Loser", "semi-final 2")),
-        "final": game("FINAL", after("Winner", "semi-final 1"), after("Winner", "semi-final 2")),
-        "scraped_at": datetime.now().isoformat(),
-    }
+    by_id = {id_: {"id": id_, "home": side(home), "away": side(away), "date": date, "venue": venue, "status": "TBA"} for id_, _, home, away, date, venue in games}
+    return {"season": season, "quarter_finals": [by_id[f"QF{n}"] for n in (1, 2, 3, 4)], "semi_finals": [by_id["SF1"], by_id["SF2"]], "third_place": by_id["3RD"], "final": by_id["FINAL"],
+            "scraped_at": datetime.now().isoformat()}
 
 
 @app.get("/api/standings/all")
@@ -5542,6 +5561,39 @@ def match_notices():
     return {"notices": out[:30]}
 
 
+@functools.lru_cache(maxsize=2000)
+def _table_name(name: str, short: str, clubs: tuple) -> str:
+    """A club as its league's table names it, however KHU's calendar spells it."""
+    name = _correct_pdf_team_name(name, short)
+    return name if name in clubs else next((c for c in clubs if _th_same_team(c, name)), name)
+
+
+def _without_score(league: str, team: str, date_from: str, date_to: str, limit: int, offset: int, today: str) -> dict:
+    """This season's games that were due and have no score, newest first.
+
+    The archive also keeps the days KHU's calendar gave for a game before it was moved, some under another spelling of a
+    club. So a game counts as played once these two clubs have a result with the same home side, or two results in all;
+    and of several days for one game only the last is shown."""
+    due = db.query_match_archive(league, "", "", "", {lg["short"]: lg["year"] for lg in LEAGUES.values()}, 2000, 0, "fixtures", today)["matches"]
+    clubs = {b.get("short"): tuple(r.get("team") or "" for r in b.get("standings") or []) for b in cache["standings"].values()}
+
+    def pair(m):
+        short = m.get("league_short") or ""
+        return short, *(_table_name(m.get(f"{side}_team") or "", short, clubs.get(short, ())) for side in ("home", "away"))
+
+    played = collections.Counter(pair(m) for m in (cache.get("fixtures_results") or {}).get("results") or [] if m.get("home_score") is not None)
+    out, seen = [], set()
+    for m in due:  # the newest first
+        short, home, away = p = pair(m)
+        if p not in seen and not played[p] and played[(short, away, home)] < 2:
+            seen.add(p)
+            out.append({**m, "home_team": home, "away_team": away})
+    like = team.lower()
+    out = [m for m in out if like in f"{m['home_team']}|{m['away_team']}".lower() and (not date_from or match_calendar_date_key(m["date"]) >= date_from)
+           and (not date_to or match_calendar_date_key(m["date"]) <= date_to)]
+    return {"total": len(out), "matches": out[offset:offset + limit]}
+
+
 @app.get("/api/matches/history")
 def match_history(request: Request, league: str = "", team: str = "", season: str = "", date_from: str = "",
                   date_to: str = "", limit: int = 50, offset: int = 0, kind: str = ""):
@@ -5554,9 +5606,12 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
     if season and not re.fullmatch(r"\d{4}|now", season):
         raise HTTPException(status_code=422, detail="Season must be a year, e.g. 2026.")
     today = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
-    r = db.query_match_archive(league[:10], team[:60], date_from[:10], date_to[:10],
-                               {lg["short"]: lg["year"] for lg in LEAGUES.values()} if season == "now" else season,
-                               max(1, min(limit, 100)), max(0, min(offset, 100000)), kind, today)
+    if kind == "fixtures" and season == "now":
+        r = _without_score(league[:10], team[:60], date_from[:10], date_to[:10], max(1, min(limit, 100)), max(0, min(offset, 100000)), today)
+    else:
+        r = db.query_match_archive(league[:10], team[:60], date_from[:10], date_to[:10],
+                                   {lg["short"]: lg["year"] for lg in LEAGUES.values()} if season == "now" else season,
+                                   max(1, min(limit, 100)), max(0, min(offset, 100000)), kind, today)
     r["matches"] = [_with_sheet(m) if m.get("home_score") is not None else m for m in r["matches"]]
     for m in r["matches"]:
         for side in ("home", "away"):
@@ -6460,6 +6515,9 @@ def seo_league(league_slug: str):
                        **({"url": f"{_seo.SITE}/teams/{team_slugs[r['team']]}"} if r.get("team") in team_slugs else {})}
                       for r in rows]}]
     ld += [_seo.event_ld(m, _parse_match_date, name) for m in fix[:8]]
+    ko = _playoffs()[1] if key.startswith("national_league_men") else []
+    when = {name_: _parse_match_date(date) for _, name_, _, _, date, _ in ko}  # the last game of each round
+    on = lambda d: f"{d:%A} {d.day} {d:%B %Y}"  # noqa: E731
     return _seo_html(_seo.page(
         path=f"/leagues/{_seo.league_slug(key)}", title=f"{name} table, results & fixtures {year} | Kenya Hockey | KHU Live",
         description=f"{lead} See the full {name} {year} table, latest scores and next fixtures.",
@@ -6473,6 +6531,8 @@ def seo_league(league_slug: str):
              f"{len(rows)} teams this season: " + ", ".join(str(r.get("team", "")) for r in rows[:4] if r.get("team"))
              + (" and others." if len(rows) > 4 else ".")),
             (f"How often is the {name} table updated?", _seo_refresh_answer(_seo_updated(key))),
+            *([("When are the National League play-offs?", f"The quarter-finals are on {on(when['Quarter-final'])}, the semi-finals on {on(when['Semi-final'])} and the final on "
+                f"{on(when['Final'])} at {when['Final']:%H:%M} at {ko[-1][5]}. The first two clubs of each zone play in them.")] if ko else []),
             ("Is KHU Live the official Kenya Hockey Union website?", _SEO_NOT_OFFICIAL),
         ]))
 
