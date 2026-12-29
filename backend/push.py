@@ -106,7 +106,8 @@ def init_push_table():
     except sqlite3.OperationalError:
         pass  # column already exists
     # Players and matches a device follows: {"players": [ids], "matches": [KHU match pages], "only": true once the
-    # device follows, or has followed, anything (then it never falls back to alerts about every match).
+    # device follows, or has followed, anything (then it never falls back to alerts about every match),
+    # "news": [topics of news_push.py]}.
     try:
         cur.execute("ALTER TABLE push_subscriptions ADD COLUMN follows_json TEXT NOT NULL DEFAULT '{}'")
     except sqlite3.OperationalError:
@@ -134,6 +135,15 @@ def claim_event(event_key: str) -> bool:
         cur.execute("INSERT OR IGNORE INTO push_events (event_key) VALUES (?)", (event_key[:500],))
         conn.commit()
         return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def was_claimed(event_key: str) -> bool:
+    """Has this alert been sent?"""
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT 1 FROM push_events WHERE event_key = ?", (event_key[:500],)).fetchone() is not None
     finally:
         conn.close()
 
@@ -316,6 +326,16 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
             targeted.append(json.loads(row["subscription_json"]))
 
     return _send_to_subscription_list(targeted, title, body, url, tag=tag, keep=keep, urgent=urgent)
+
+
+def send_to_topic(topic: str, title: str, body: str, url: str = "/", keep: int = 24 * HOUR):
+    """An alert that is about no game (news_push.py), to the devices that asked for this topic. A later one replaces it."""
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT subscription_json, follows_json FROM push_subscriptions WHERE follows_json <> '{}'").fetchall()
+    finally:
+        conn.close()
+    return _send_to_subscription_list([json.loads(r["subscription_json"]) for r in rows if topic in (_follows(r).get("news") or [])], title, body, url, tag=f"news-{topic}", keep=keep)
 
 
 def _send_one(sub: dict, payload: str, keep: int, headers: dict) -> str:

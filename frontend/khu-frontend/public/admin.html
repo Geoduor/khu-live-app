@@ -930,6 +930,13 @@
   <div id="lsMsg" class="msg"></div>
 </div>
 
+<div class="card">
+  <div class="section-title">Weather on a game's page</div>
+  <div class="subtitle">Shows fans the temperature, the sky and the wind at the ground when a game starts, up to nine days before. The forecast comes from MET Norway, the Norwegian weather service. It is free, also for an app with advertising. MET asks that the person in charge of the app reads its terms and accepts them before the first use, so only you can switch it on.</div>
+  <div id="wxBox" style="margin-top: 10px;"><div class="empty-note">Loading…</div></div>
+  <div id="wxMsg" class="msg"></div>
+</div>
+
 <div class="card" id="pastCard">
   <div class="section-title">Past seasons from the KHU website</div>
   <div class="subtitle">Reads finished seasons (2022 onwards) from kenyahockeyunion.org. The final table goes to <b>Past seasons</b> and every match to <b>Past results</b>. The current season is never touched, scores already saved are never changed, and tables saved by hand are never replaced. Pages are read slowly, so allow about 2 minutes per season (more with match details). You can leave this page while it runs.</div>
@@ -1970,6 +1977,31 @@
     seasonsLoad();
   }
 
+  // ── Weather on a game's page (backend: weather.py) ──
+  const wxSay = (d) => (d.on ? 'On. A game to come shows its weather as soon as a forecast for its ground has been read.' : 'Off. Nothing is asked from MET Norway.');
+  function wxShow(d) {
+    const tick = h('input', { type: 'checkbox', id: 'wxTerms' }), day = (s) => s.split('-').reverse().join('/');
+    setKids($('wxBox'), d.on
+      ? [h('div', { class: 'result-meta' }, `On since ${day(d.since)}.`, d.places.length ? ` Forecasts read: ${d.places.map((p) => `${p.place} (${p.read.slice(8, 10)}/${p.read.slice(5, 7)}, ${p.read.slice(11)})`).join(', ')}.` : ' No forecast read yet: they are read for the games of the next nine days.', d.error ? ` Last trouble: ${d.error}.` : ''),
+         h('button', { class: 'past-ghost', style: 'margin-top: 12px;', onclick: () => wxSwitch(false) }, 'Switch the weather off')]
+      : [h('p', { style: 'margin: 0 0 4px;' }, h('a', { href: d.terms, target: '_blank', rel: 'noopener noreferrer', style: 'color: inherit;' }, "Read MET Norway's terms of service")),
+         h('label', { class: 'past-tick' }, tick, " I have read the terms and accept them"),
+         h('button', { style: 'margin-top: 12px;', onclick: () => wxSwitch(true, tick.checked) }, 'Switch the weather on')]);
+  }
+  async function wxAsk(body) {
+    const res = await fetch(`${apiBase()}/api/admin/weather`, { method: body ? 'POST' : 'GET', headers: adminHeaders(), ...(body ? { body: JSON.stringify(body) } : {}) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'That did not work. Please try again.');
+    return d;
+  }
+  async function wxLoad() {
+    if (!apiBase() || !token()) return;
+    try { wxShow(await wxAsk()); } catch (e) { setKids($('wxBox'), note(e.message)); }
+  }
+  async function wxSwitch(on, read) {
+    try { const d = await wxAsk({ on, read_terms: !!read }); wxShow(d); showMsg($('wxMsg'), wxSay(d), false); } catch (e) { showMsg($('wxMsg'), e.message, true); }
+  }
+
   async function pastLoad() {
     try { pastData = await pastFetch(''); } catch (e) { say($('pastMsg'), 'Could not load the season list: ' + e.message); return; }
     pastRenderRows();
@@ -2433,7 +2465,7 @@
     if (name === 'playoffs' && token()) khuPlayoffs.show($('playoffGames'), { apiBase, headers: adminHeaders });
     if (name === 'cups') { tfLoad(); }
     if (name === 'shop') { loadShop(); }
-    if (name === 'data') { seasonsLoad(); pastLoad(); }
+    if (name === 'data') { seasonsLoad(); wxLoad(); pastLoad(); }
   }
   (function initAdminTabs() {
     let t = 'results';

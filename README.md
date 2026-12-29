@@ -58,6 +58,7 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Match detail pages** — date, venue, logos, live/final score, a minute-by-minute events list (goals and cards, read from KHU's match sheets or entered by hand) and a Share button. Games of past seasons open too
 - **Stats** — Table tab → Stats, for this season and past ones: top scorers (shareable as an image), cards, the clubs' goals, clean sheets, longest unbeaten runs, the points at home and away, the biggest wins and highest-scoring games. It says how many of the goals KHU has named scorers for
 - **Places in the table** — a green or amber edge on the places that lead somewhere (Africa's club cup, promotion, play-offs, relegation) with a key under the table, and the champion above it as soon as nobody can catch the leader
+- **What if?** — from a league's table: tap who wins each game that is left and see the table it makes, with its places for promotion, relegation and the play-offs. For all leagues; the picks stay on the phone (`utils/whatif.js`)
 - **Match preview** — before a game: the two clubs side by side (place, points, last five, goals scored and let in a game, top scorer), above every earlier meeting. Also when two clubs are compared
 - **Club honours and records** — a club's titles since 2009 (also those under an earlier name), biggest win and defeat, longest unbeaten and winning runs. *Champions* lists the titles by year or by club
 - **On this day** — on the home page, games played on today's date in earlier years
@@ -84,6 +85,8 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Following** — the page behind the bell: every club, player and match the phone follows, Kenya's national teams, and one switch for the alerts, with what to do when a phone cannot get them
 - **Favorites / "Your Teams"** — star any team from its page, or a player from theirs. No login required; favorites live on-device (localStorage), the same zero-friction pattern FotMob and SofaScore used before they added accounts.
 - **Match-day push notifications** — Web Push (VAPID) alerts for the teams a device follows, or for a single match ("Alert me" on its page): starting soon, live, each goal and full time, each opening the match page. For a followed player: their goals, once KHU's sheet, an admin or an agent names the scorers. Devices that never followed anything get only the "live" alert. A phone that is asleep or offline still gets an alert while it is news (`KEEP_MINUTES` in `backend/matchday_push.py`)
+- **News alerts** — the same page has a switch for each: the weekend round-up, KHU's news, new highlights, players at new clubs, and games to predict. Each thing once, between 8 in the morning and 9 in the evening (`backend/news_push.py`)
+- **Match-day weather** — temperature, sky and wind at the ground when a league game starts, from nine days before, based on data from MET Norway. Off until the admin has read MET's terms and switched it on under *Data & backups* (`backend/weather.py`)
 - **Going to a match** — on the page of a game to come: *Calendar* (Google Calendar, or a calendar file on iPhones and Macs) and *Directions* to the ground. KHU's short names of grounds are translated in `backend/match_plan.py` (`PLACES`); a ground that is not in that list opens a map search instead
 
 ### Reliability & resilience
@@ -172,6 +175,8 @@ khu-app/
 │   ├── verify_*.py              Offline test scripts (run before deploying)
 │   ├── push.py                  Web Push: who follows what, and sending
 │   ├── matchday_push.py         Which alert is sent when, and its words
+│   ├── news_push.py             Alerts about news: the round-up, KHU's posts, highlights, players, predictions
+│   ├── weather.py               The weather when a game starts, from MET Norway's forecast
 │   ├── search_list.py           The list the app searches on the phone
 │   ├── match_plan.py            Grounds on the map, and matches in a calendar
 │   ├── requirements.txt
@@ -283,7 +288,7 @@ python verify_past_data.py         # older seasons in backend/past_data/: files 
 python verify_player_lists.py      # players of each club and changes of club, from KHU's lists
 python verify_match_sheets.py      # goals and cards from KHU's match sheets, Stats, old match pages
 python verify_league_seasons.py    # the next season: when it starts, what happens to the old one, going back
-python verify_club_records.py      # places of the table, champions, titles, records, home and away, on this day
+python verify_club_records.py      # places of the table, champions, titles, records, home and away, on this day, what if
 python verify_follow_search.py     # search, following players and matches, calendar and directions
 python verify_kenya.py             # Kenya's national teams: the records add up, pages, alerts
 python verify_rankings.py          # FIH's world rankings read right and kept up to date, and the road to the next big tournaments
@@ -292,6 +297,8 @@ python verify_tms_new.py           # Kenya's new tournaments from FIH's list: wh
 python verify_umpires_clubs.py     # Kenya's umpires abroad and Kenyan clubs in Africa: the files add up, a person's page at FIH read right
 python verify_tms_feed.py          # Kenya's tournaments from FIH's match system: read right, manual entries win
 python verify_predictions.py       # score predictions: which games, points, corrections, groups, what stays secret
+python verify_news_push.py         # news alerts: only who asked for the topic, each thing once, nothing old, nothing at night
+python verify_weather.py           # the weather: nothing asked before the admin agrees to MET Norway's terms, as seldom as they say, the right hour
 python verify_votes.py             # fan votes: one per phone, closed at the start, what is stored
 python verify_khu_news.py          # KHU's magazine and news: read right, a flood of posts waits, hiding one, our own small pictures
 python verify_seo.py               # search-engine pages: leagues, teams, seasons, sitemap

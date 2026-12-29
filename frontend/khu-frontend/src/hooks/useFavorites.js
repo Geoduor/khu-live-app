@@ -3,7 +3,7 @@ import api from "../api";
 import { parseKhuDate } from "../utils/khuDate";
 
 const TEAMS_KEY = "khu_favorite_teams"; // {team: name}
-const MORE_KEY = "khu_follows"; // {players: {id: {name, team}}, matches: {address: {home, away, date, league}}, nations: {Kenya: "Kenya"}, only}
+const MORE_KEY = "khu_follows"; // {players: {id: {name, team}}, matches: {address: {home, away, date, league}}, nations: {Kenya: "Kenya"}, news: {topic: true}, only}
 
 /** What a followed club is kept under: its KHU page, or its name (KHU gives about 20 clubs no page). */
 export const teamKey = (url, name) => url || name || "";
@@ -27,13 +27,13 @@ export function readFollows(now = new Date()) {
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const matches = Object.fromEntries(Object.entries(more.matches || {}).filter(([, m]) => { const d = parseKhuDate(m?.date); return !d || d >= yesterday; }));
   const players = more.players || {}, nations = more.nations || {};
-  return { teams, players, matches, nations, only: Boolean(more.only || [teams, players, matches, nations].some((x) => Object.keys(x).length)) };
+  return { teams, players, matches, nations, news: more.news || {}, only: Boolean(more.only || [teams, players, matches, nations].some((x) => Object.keys(x).length)) };
 }
 
-/** The same as the server wants it, with a phone's alert address. only: no alerts about anything that is not followed. */
+/** The same as the server wants it, with a phone's alert address. only: no alerts about games of nobody that is followed. */
 export const followPayload = (f) => ({
   favoriteTeams: [...Object.keys(f.teams), ...Object.keys(f.nations)], // for the server a country is one more team
-  follows: { players: Object.keys(f.players), matches: Object.keys(f.matches), only: f.only },
+  follows: { players: Object.keys(f.players), matches: Object.keys(f.matches), news: Object.keys(f.news), only: f.only },
 });
 
 /**
@@ -50,7 +50,7 @@ export function useFavorites() {
 
   useEffect(() => {
     write(TEAMS_KEY, state.teams);
-    write(MORE_KEY, { players: state.players, matches: state.matches, nations: state.nations, only: state.only });
+    write(MORE_KEY, { players: state.players, matches: state.matches, nations: state.nations, news: state.news, only: state.only });
   }, [state]);
 
   // ── Tell this device's alert subscription what it follows now ──
@@ -81,7 +81,12 @@ export function useFavorites() {
   const favoriteList = useMemo(() => Object.entries(state.teams).map(([team_url, team_name]) => ({ team_url, team_name })), [state.teams]);
   return {
     favoriteList, isFavorite, toggleFavorite,
-    players: state.players, matches: state.matches, nations: state.nations, only: state.only, toggle,
+    players: state.players, matches: state.matches, nations: state.nations, news: state.news, only: state.only, toggle,
+    /** Alerts about a topic of news. just: the phone had no alerts and turns them on for this, so none about any match that goes live. */
+    tellNews: useCallback((topic, on, just = false) => {
+      const { [topic]: _, ...others } = now.current.news;
+      change({ ...now.current, news: on ? { ...others, [topic]: true } : others, only: now.current.only || just });
+    }, [change]),
     /** Alerts about every match that goes live, for a phone that follows nothing. */
     hearAll: useCallback(() => change({ ...now.current, only: false }), [change]),
     payload: useCallback(() => followPayload(now.current), []),

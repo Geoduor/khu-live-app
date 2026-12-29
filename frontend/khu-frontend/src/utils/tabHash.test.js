@@ -104,6 +104,15 @@ describe("tabHash", () => {
     win.location.hash = "#/?o=predict&v=groups"; writeHash(P("home", { overlay: { type: "predict", code: "K7M2QX" } }), win); // a group is a page of its own for the phone's Back button
     expect(calls).toEqual([["replace", "/#/?o=predict"], ["push", "/#/?o=predict&g=K7M2QX"]]);
   });
+  it("what if: a league's page; another league is no new screen", () => {
+    const W = (league) => P("table", { league: "super_league_men", overlay: { type: "whatif", league } });
+    expect(parseHash("#/?o=whatif&l=super_league_men").overlay).toEqual({ type: "whatif", league: "super_league_men" });
+    expect([parseHash("#/?o=whatif").overlay, parseHash("#/?o=whatif&l=<b>").overlay]).toEqual([null, null]);
+    expect(buildHash(W("national_league_men_ez"))).toBe("#/table/super_league_men?o=whatif&l=national_league_men_ez");
+    const calls = [], win = { location: { hash: "#/table/super_league_men", pathname: "/", search: "" }, history: { replaceState: (_, __, u) => calls.push(["replace", u]), pushState: (_, __, u) => calls.push(["push", u]) } };
+    writeHash(W("super_league_men"), win); win.location.hash = buildHash(W("super_league_men")); writeHash(W("super_league_women"), win);
+    expect(calls.map((c) => c[0])).toEqual(["push", "replace"]);
+  });
   it("refuses overlays that point anywhere but kenyahockeyunion.org, or carry junk", () => {
     for (const h of ["#/?o=team&u=https%3A%2F%2Fevil.com%2Fx", "#/?o=match&u=javascript%3Aalert(1)", "#/?o=match&u=https%3A%2F%2Fkenyahockeyunion.org.evil.com%2F",
       "#/?o=player&id=%3Cscript%3E", "#/?o=admin", "#/?o=team"]) expect(parseHash(h).overlay).toBe(null);

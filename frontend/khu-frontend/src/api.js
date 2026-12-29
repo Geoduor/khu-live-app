@@ -191,6 +191,10 @@ export function peekLeaders() {
   return page?.leaders && (!saved || page.at > saved.at) ? page.leaders : leadersOf(saved?.data);
 }
 
+/** A league's table with the games that are left in it, for What if? (utils/whatif.js). */
+export const getWhatIf = (leagueKey) => kept(`/api/whatif/${leagueKey}`);
+export const peekWhatIf = (leagueKey) => peek(`/api/whatif/${leagueKey}`);
+
 // ── Fixtures & Results ──
 export const getFixtures = () => kept("/api/fixtures");
 export const peekFixtures = () => peek("/api/fixtures");

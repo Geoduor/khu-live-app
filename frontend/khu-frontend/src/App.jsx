@@ -41,6 +41,7 @@ const SeasonReview = lazyPage(() => import("./components/SeasonReview"));
 const Eleven = lazyPage(() => import("./components/Eleven"));
 const Ground = lazyPage(() => import("./components/Ground"));
 const Predict = lazyPage(() => import("./components/Predict"));
+const WhatIf = lazyPage(() => import("./components/WhatIf"));
 const WeekendPoster = lazyPage(() => import("./components/WeekendPoster"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
@@ -104,7 +105,7 @@ function App() {
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
-  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView, SeasonReview, WeekendPoster, Eleven, Predict]), []);
+  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView, SeasonReview, WeekendPoster, Eleven, Predict, WhatIf]), []);
   // Head-to-head page for two teams; Back returns to whatever was open before it.
   const openVersus = useCallback(({ a, b, league = "" }) => {
     if (!a || !b) return;
@@ -152,18 +153,18 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground", predict: "predict" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground", predict: "predict", whatif: "whatif" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
-  const { favoriteList, isFavorite, toggleFavorite, players, matches, nations, only, toggle, hearAll, payload } = useFavorites();
+  const { favoriteList, isFavorite, toggleFavorite, players, matches, nations, news, only, toggle, tellNews, hearAll, payload } = useFavorites();
   const { supported, permission, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(payload);
   // What the pages need to follow a match or a player, and to turn the alerts on.
   const follow = useMemo(() => ({
-    players, matches, nations, only, toggle, hearAll,
+    players, matches, nations, news, only, toggle, tellNews, hearAll,
     open: () => { setOverlay((prev) => ({ type: "following", from: prev && prev.type !== "following" ? prev : null })); window.scrollTo(0, 0); },
     alerts: { supported, permission, on: isSubscribed, busy: pushLoading, turnOn: async () => (await subscribe())?.success === true, turnOff: unsubscribe },
-  }), [players, matches, nations, only, toggle, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
+  }), [players, matches, nations, news, only, toggle, tellNews, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
   const { toggleTheme, isDark } = useTheme();
   const festive = isFestive();
   const installState = useInstallPrompt();
@@ -189,6 +190,7 @@ function App() {
     else if (x.id === "review") setOverlay({ type: "review", club: "", league: "PLM", season: "", from });
     else if (x.id === "eleven") setOverlay({ type: "eleven", side: "men", from });
     else if (x.id === "predict") setOverlay({ type: "predict", view: "games", from });
+    else if (x.id === "whatif") setOverlay({ type: "whatif", league: selectedLeague, from });
     else goTab(() => setTab(x.id));
     window.scrollTo(0, 0);
   };
@@ -494,6 +496,9 @@ function App() {
           <Suspense fallback={<LoadingState message="Opening..." />}>
             <Predict view={overlay.view} code={overlay.code} at={overlay.at} me={overlay.me} onShow={(p) => openPage({ type: "predict", ...p })} onOpenMatch={openMatch} onOpenCup={tickerOpenTournament} onBack={() => setOverlay(overlay.from || null)} />
           </Suspense>
+        )}
+        {overlay?.type === "whatif" && (
+          <Suspense fallback={<LoadingState message="Opening..." />}><WhatIf key={overlay.league} league={overlay.league} leagues={leagues} isFavorite={isFavorite} onLeague={(key) => openPage({ type: "whatif", league: key })} onBack={() => setOverlay(overlay.from || null)} /></Suspense>
         )}
         {overlay?.type === "poster" && (
           <Suspense fallback={<LoadingState message="Opening..." />}>

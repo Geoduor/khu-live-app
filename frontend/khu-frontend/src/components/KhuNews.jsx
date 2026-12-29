@@ -5,6 +5,7 @@ import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import LoadingState from "./LoadingState";
 import { PaperIcon } from "./Icons";
+import TopicSwitch from "./TopicSwitch";
 
 const KINDS = [["", "All"], ["magazine", "Magazine"], ["news", "News"]];
 
@@ -71,6 +72,7 @@ export default function NewsView({ onBack }) {
       <button className="back-btn" onClick={onBack}>← Back</button>
       <div className="sec-head"><span className="sec-title">News from KHU</span></div>
       <p className="ch-lead">What the Kenya Hockey Union publishes on its own website. A tap opens it there.</p>
+      <TopicSwitch topic="khu" title="Alert me" sub="When KHU publishes something new" alone />
       {failed ? <ErrorState title="Could not load the news" message="Check your internet connection and try again." />
         : !items ? <LoadingState message="Loading the news..." />
           : !items.length ? <EmptyState title="No news yet" message="KHU's magazine and news appear here." /> : (

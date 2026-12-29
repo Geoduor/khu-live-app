@@ -65,6 +65,8 @@ import tournament_ingest as ti
 import fih_feed
 import fan_votes
 import predictions as _pred
+import news_push
+import weather as _weather
 import ground as _ground
 import playoffs as _po
 import africa_clubs
@@ -3319,6 +3321,44 @@ def get_standings(league_key: str):
             raise HTTPException(status_code=503, detail="Could not fetch standings — KHU site may be down.")
 
     return _with_places(annotate_staleness(dict(data)))
+
+
+@app.get("/api/whatif/{league_key}")
+def games_left_in_league(league_key: str):
+    """A league's table with the games still to be played, for the page where a fan picks their winners. Every club is at home
+    to every other one once a season; KHU gives most games their day only a month ahead. left: [{home, away: the two as
+    numbers of the list in `standings`, and, once KHU has them, date and venue}], those with a day first."""
+    data = get_standings(league_key)
+    rows, short, year = data.get("standings") or [], LEAGUES[league_key]["short"], LEAGUES[league_key]["year"]
+    clubs, fr, now, games = {_club_key(r["team"]): n for n, r in enumerate(rows)}, cache.get("fixtures_results") or {}, _kenya_time(), {}
+
+    def put(m, over):  # one game a day between two clubs: KHU may list it twice, also with the other club at home
+        sides = tuple(clubs.get(_club_key(m.get(k) or "")) for k in ("home_team", "away_team"))
+        if m.get("league_short") == short and None not in sides:
+            games.setdefault(frozenset(sides), {}).setdefault(_parse_match_date(m.get("date") or "").date(), (sides, m, over))
+
+    for m in fr.get("results") or []:
+        if m.get("home_score") is not None and _season_of(m) == year:
+            put(m, True)
+    for m in _with_status([*(fr.get("fixtures") or []), *(fr.get("live") or [])]):
+        status = (m.get("status_info") or {}).get("status")
+        if status == "cancelled" or (status != "postponed" and _parse_match_date(m.get("date") or "").date() >= now.date()):
+            put(m, status == "cancelled")
+    left = []
+    for h in range(len(rows)):
+        for a in range(h + 1, len(rows)):
+            here, legs, used = [g for _, g in sorted(games.get(frozenset((h, a)), {}).items())], [(h, a), (a, h)], set()
+            for sides, m, over in sorted(here, key=lambda g: not g[2])[:2]:
+                leg = sides if sides in legs else legs[0]  # two games are both legs, also when KHU lists them at the same club
+                legs.remove(leg)
+                if not over:
+                    leg = leg if sides in used else sides
+                    used.add(leg)
+                    left.append({"home": leg[0], "away": leg[1], "date": m["date"], "venue": m.get("venue") or ""})
+            left += [{"home": x, "away": y} for x, y in legs]
+    left.sort(key=lambda g: ("date" not in g, _parse_match_date(g.get("date") or "")))
+    return {"league": data.get("league") or LEAGUES[league_key]["name"], "short": short, "season": data.get("season") or year, "zones": _crec.zones(short, len(rows)),
+            "standings": [{k: r.get(k) for k in _TABLE_KEYS} for r in rows], "left": left}
 
 
 @app.post("/api/refresh")
@@ -7873,6 +7913,7 @@ class FollowsPayload(BaseModel):
     """Players and matches a device follows. only: it follows, or has followed, something, so no alerts about the rest."""
     players: List[str] = Field(default_factory=list, max_length=100)
     matches: List[str] = Field(default_factory=list, max_length=100)
+    news: List[str] = Field(default_factory=list, max_length=20)  # topics of news_push.py
     only: bool = False
 
 
@@ -7895,7 +7936,7 @@ def _checked_follows(follows: Optional[FollowsPayload]) -> Optional[dict]:
         return None
     if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and (_is_khu_image_url(m) or _mplan.OWN_PAGE.fullmatch(m)) for m in follows.matches)):
         raise HTTPException(status_code=400, detail="Unknown player or match.")
-    return follows.dict()
+    return {**follows.dict(), "news": [t for t in news_push.TOPICS if t in follows.news]}
 
 
 @app.get("/api/push/vapid-public-key")
@@ -8129,15 +8170,53 @@ def _enrich_match_detail(data: dict, url: str) -> dict:
 
 
 def _match_plan(m: dict) -> dict:
-    """What a fan needs to go to a game that is on now or still to come (match_plan.py): `ground`, and `calendar` with the
-    address that opens Google Calendar and that of a calendar file."""
+    """What a fan needs to go to a game that is on now or still to come (match_plan.py): `ground`, `calendar` with the
+    address that opens Google Calendar and that of a calendar file, and the `weather` when it starts (weather.py)."""
     if m.get("home_score") is not None and not m.get("is_live"):
         return {}
     when, status = _parse_match_date(m.get("date", "")), (m.get("status_info") or {}).get("status")
     plan = {"ground": _mplan.ground(m.get("venue"))}
     if not m.get("is_live") and status in (None, "rescheduled") and when.date() >= datetime.now(_seo.EAT).date():
         plan["calendar"] = {"google": _mplan.google(m, when, ":" in m["date"]), "file": f"/api/calendar.ics?match={quote(m['match_url'], safe='')}"}
+        try:
+            weather = _weather.at_start(db, m.get("venue"), when) if ":" in m["date"] else None
+        except Exception as e:  # noqa: BLE001: no forecast may keep a game's page from opening
+            logger.warning(f"Weather not shown: {type(e).__name__}: {e}")
+            weather = None
+        plan.update({"weather": weather} if weather else {})
     return plan
+
+
+def _weather_job():
+    """Reads the forecasts for the grounds of the league games of the next nine days, once the admin has switched the weather on."""
+    try:
+        games = _with_status([*((cache.get("fixtures_results") or {}).get("fixtures") or []), *_playoff_fixtures()])
+        _weather.run_once(db, [(_parse_match_date(m["date"]), m.get("venue")) for m in games
+                               if ":" in (m.get("date") or "") and (m.get("status_info") or {}).get("status") in (None, "rescheduled")], _kenya_time())
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Weather job: {type(e).__name__}: {e}")
+
+
+class WeatherSwitch(BaseModel):
+    on: bool
+    read_terms: bool = False  # MET Norway's: whoever runs the app reads and accepts them, nobody can do it for them
+
+
+@app.get("/api/admin/weather")
+def admin_weather(x_admin_token: str = Header(default="")):
+    _admin_only(x_admin_token)
+    return _weather.about(db)
+
+
+@app.post("/api/admin/weather")
+def admin_switch_weather(body: WeatherSwitch, x_admin_token: str = Header(default="")):
+    _admin_only(x_admin_token)
+    if body.on and not body.read_terms:
+        raise HTTPException(status_code=400, detail="Please read MET Norway's terms first, and tick the box.")
+    out = _weather.switch(db, body.on, _kenya_time())
+    if body.on:
+        scheduler.add_job(_weather_job, id="weather_now", replace_existing=True)
+    return out
 
 
 @app.get("/api/calendar.ics")
@@ -8494,6 +8573,36 @@ def _predictions_job():
         logger.warning(f"Predictions not settled: {type(e).__name__}: {e}")
 
 
+# ── Alerts that are about no game (news_push.py) ──
+def _news_alerts_job():
+    """The round-up and KHU's posts, soon after they are out."""
+    now = _kenya_time()
+    if now.hour not in news_push.HOURS:
+        return
+    try:
+        rows = db.list_roundups(published_only=True, limit=1)
+        news_push.roundup(_roundup_view(rows[0]) if rows else None, now)
+        news_push.khu(_knews.shown(db), now)
+    except Exception as e:  # noqa: BLE001: no alert may stop the scheduler
+        logger.warning(f"News alerts: {type(e).__name__}: {e}")
+
+
+def _evening_alerts_job():
+    """New highlights, games to predict from tomorrow, and on Wednesdays players at new clubs."""
+    now = _kenya_time()
+    for work in (lambda: news_push.videos(_hv.latest(db), now),
+                 lambda: news_push.predict([(_parse_match_date(m["date"]), m["home_team"], m["away_team"]) for m in _to_predict(now).values()], now),
+                 lambda: now.weekday() == 2 and news_push.moves([m for year in {lg["year"] for lg in LEAGUES.values()} for m in _plists.moves(db, year)])):
+        try:
+            work()
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Evening alerts: {type(e).__name__}: {e}")
+
+
+scheduler.add_job(_weather_job, "interval", minutes=17, jitter=300, id="weather", replace_existing=True, max_instances=1, coalesce=True)  # never at a fixed minute
+scheduler.add_job(_news_alerts_job, "interval", minutes=20, id="news_alerts", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(_evening_alerts_job, "cron", hour=18, minute=10, timezone="Africa/Nairobi", id="evening_alerts", replace_existing=True,
+                  max_instances=1, coalesce=True, misfire_grace_time=3600)
 scheduler.add_job(_predictions_job, "interval", seconds=60, id="predictions", replace_existing=True, max_instances=1, coalesce=True)
 scheduler.add_job(lambda: _pred.tidy(db, _seo_today()), "interval", hours=24, id="predictions_tidy", replace_existing=True, max_instances=1,
                   coalesce=True, next_run_time=datetime.now() + timedelta(minutes=14))

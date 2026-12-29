@@ -9,6 +9,7 @@ import FollowStar from "./FollowStar";
 import { pillLabel } from "./LeaguePills";
 import { PlayerAvatar } from "./PlayerProfile";
 import TeamLogo from "./TeamLogo";
+import TopicSwitch, { TOPICS } from "./TopicSwitch";
 
 /** Why this phone cannot get alerts, and what to do about it. "" when it can. */
 function obstacle({ supported, permission }) {
@@ -42,8 +43,17 @@ function Alerts({ follow, nothing }) {
         <li><b>Your players:</b> their goals, when KHU names the scorers of the game.</li>
       </ul>
       {alerts.on && nothing && (only
-        ? <p className="fo-note">You follow nothing now, so no alerts come. <button type="button" className="link-btn" onClick={follow.hearAll}>Tell me when any match goes live</button></p>
+        ? <p className="fo-note">You follow nothing now, so no alerts about games come. <button type="button" className="link-btn" onClick={follow.hearAll}>Tell me when any match goes live</button></p>
         : <p className="fo-note">You follow nothing yet, so you hear when any match goes live. Follow a club to hear about that one only.</p>)}
+    </section>
+  );
+}
+
+function News() {
+  return (
+    <section className="mr-lg st-card" aria-label="News alerts">
+      <div className="mr-lgh st-head"><b>News alerts</b><small>A few a week, never at night</small></div>
+      {TOPICS.map(([topic, title, sub]) => <TopicSwitch key={topic} topic={topic} title={title} sub={sub} />)}
     </section>
   );
 }
@@ -90,6 +100,7 @@ export default function FollowingView({ teams, onAddTeams, onSearch, onOpenTeam,
       <button className="back-btn" onClick={onBack}>← Back</button>
       <div className="sec-head"><h1 className="sec-title">Following</h1></div>
       <Alerts follow={follow} nothing={!teams.length && ![follow.players, follow.matches, follow.nations].some((x) => Object.keys(x).length)} />
+      <News />
       <List title="Clubs" empty="Follow a club to see its games first."
         action={<button type="button" className="find-clear" onClick={onAddTeams}>Add clubs</button>}
         rows={rows("teams", (key, name) => {
