@@ -20,6 +20,8 @@ the sitemap, and as the "Weekend round-up" link on the app's home screen.
 import re
 from datetime import datetime, timedelta, timezone
 
+from seo_pages import off
+
 EAT = timezone(timedelta(hours=3))
 MAX_NOTE = 2000
 
@@ -166,7 +168,7 @@ def build(week_start: datetime, results: list, fixtures: list, leagues: list, pa
     upcoming = []
     for m in fixtures:
         d = parse_date(m.get("date", ""))
-        if week_end <= d < week_end + timedelta(days=7):
+        if week_end <= d < week_end + timedelta(days=7) and not off(m):
             upcoming.append((d, m))
 
     sections, headline = [], (0, "", "")
