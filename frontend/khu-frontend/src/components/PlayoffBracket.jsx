@@ -7,14 +7,15 @@ import TeamLogo from "./TeamLogo";
 
 /**
  * The National League play-offs: the first two of each zone, Eastern against Central and Western against Southern,
- * then semi-finals and final. The clubs are those that are first and second in their zones now. A game shows its day
- * and ground once KHU has set them; until then the page says that the dates are still to come.
+ * then semi-finals and final. The clubs are those that are first and second in their zones now. A game shows its day,
+ * its ground and its short name ("QF1", which "Winner QF1" further down means) once KHU has set them; until then the
+ * page says that the dates are still to come.
  */
 function Game({ game, onOpenTeam }) {
   const [day, time] = friendlyDate(game.date).split(" · ");
   return (
     <div className="bracket-match">
-      {(game.venue || day) && <div className="bracket-match-meta"><span>{game.venue}</span><span>{[day, time].filter(Boolean).join(", ")}</span></div>}
+      {(game.venue || day) && <div className="bracket-match-meta"><span>{/^[QS]F\d/.test(game.id) && <b>{game.id}</b>}{game.venue}</span><span>{[day, time].filter(Boolean).join(", ")}</span></div>}
       {[game.home, game.away].map((team) => {
         const club = team.seed_label && team.name !== "To be decided"; // the others are places still open: "Winner of semi-final 1"
         const inner = (

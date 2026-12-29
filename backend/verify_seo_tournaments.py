@@ -112,6 +112,7 @@ check("list: newest first, with winners", p.index("Youth Hockey5s Cup 2026 Won b
 
 # --- latest results across the leagues
 K = "https://www.kenyahockeyunion.org"
+main.PLAYOFFS = {}  # they are fixtures too (verify_calendar.py); here only the games below are
 main.cache["standings"] = {"premier_league_men": {"league": "Premier League Men", "short": "PLM", "standings": [
     {"position": 1, "team": "Butali Warriors", "played": 1, "won": 1, "drawn": 0, "lost": 0, "goal_diff": 2, "points": 3, "team_url": f"{K}/joomsport_team/butali-warriors/", "team_logo_url": ""}]}}
 yday, old = datetime.now(main._seo.EAT) - timedelta(days=1), datetime.now(main._seo.EAT) - timedelta(days=9)

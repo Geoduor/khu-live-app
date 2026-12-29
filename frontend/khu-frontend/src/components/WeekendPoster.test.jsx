@@ -4,7 +4,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 const api = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
   teamLogoUrl: (u) => u, peekResults: () => ({ partial: true, results: [] }), getResults: () => Promise.resolve({ results: api.results }),
-  peekFixtures: () => null, getFixtures: () => Promise.resolve({ fixtures: [] }),
+  peekFixtures: () => null, getFixtures: () => Promise.resolve({ fixtures: api.fixtures }),
 }));
 const drawn = vi.hoisted(() => ({ calls: [] }));
 vi.mock("../utils/poster", async (real) => ({ ...(await real()), poster: (o) => { drawn.calls.push(o); return Promise.resolve(new Blob(["x"], { type: "image/png" })); } }));
@@ -14,6 +14,7 @@ const leagues = [{ short: "PLM", name: "Premier League Men" }, { short: "SLW", n
 const g = (date, short, h, a) => ({ date, league_short: short, home_team: h, away_team: a, home_score: 2, away_score: 1, home_logo_url: "", away_logo_url: "" });
 beforeEach(() => {
   drawn.calls.length = 0; URL.createObjectURL = () => "blob:1"; URL.revokeObjectURL = () => {};
+  api.fixtures = [];
   api.results = [g("13-12-2026 11:00", "PLM", "Otters", "Kites"), g("12-12-2026 11:00", "SLW", "Swans", "Pearls"), g("28-11-2026 11:00", "PLM", "Herons", "Otters")];
 });
 
@@ -37,5 +38,11 @@ describe("a weekend as pictures", () => {
   it("says so when there are no games to come", async () => {
     render(<WeekendPoster what="fixtures" leagues={leagues} onChange={() => {}} onBack={() => {}} />);
     expect(await screen.findByText("No games to come")).toBeInTheDocument();
+  });
+  it("has a picture for the play-offs, which are none of the leagues", async () => {
+    api.fixtures = [{ date: "2027-01-31 11:00", league_short: "NLM-PO", league: "National League Men — Play-offs", home_team: "Winner SF1", away_team: "Winner SF2", home_score: null, away_score: null, playoff: "FINAL" }];
+    render(<WeekendPoster what="fixtures" leagues={leagues} onChange={() => {}} onBack={() => {}} />);
+    await screen.findByRole("button", { name: "Share the picture" });
+    expect(drawn.calls[0].alt).toBe("National League Men, Play-offs, Sun 31 Jan 2027: Winner SF1 v Winner SF2, Sun 11:00.");
   });
 });

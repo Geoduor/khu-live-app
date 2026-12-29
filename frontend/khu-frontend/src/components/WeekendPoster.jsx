@@ -23,7 +23,11 @@ export default function WeekendPoster({ what, league = "", leagues, onChange, on
 
   const all = useMemo(() => weekends((data?.[key] || []).filter((m) => !league || m.league_short === league), what === "results").slice(0, KEPT), [data, key, league, what]);
   const weekend = all.find((w) => w.key === picked) || all[0];
-  const cards = useMemo(() => (weekend ? weekendCards({ what, weekend, leagues, logo: teamLogoUrl }) : []), [what, weekend, leagues]);
+  const cards = useMemo(() => {
+    if (!weekend) return [];
+    const more = [...new Map(weekend.games.filter((m) => !leagues.some((l) => l.short === m.league_short)).map((m) => [m.league_short, m.league]))].map(([short, name]) => ({ short, name })); // the play-offs
+    return weekendCards({ what, weekend, leagues: [...leagues, ...more], logo: teamLogoUrl });
+  }, [what, weekend, leagues]);
   const name = leagues.find((l) => l.short === league)?.name || "Kenya hockey";
 
   return (

@@ -309,12 +309,13 @@ def _pdf_match_key(match: dict) -> str:
     ])
 
 
-def save_pdf_fixtures(matches: list, source_file: str = ""):
+def save_pdf_fixtures(matches: list, source_file: str = "", all_of_them: bool = False):
     """
     Upsert PDF-sourced fixtures into permanent storage (separate from the
     live-scrape cache). Uploading a new/updated PDF calls this — existing
     rows with a matching key get overwritten (e.g. a venue or time
     correction in a new PDF version), everything else is added.
+    all_of_them: what this source gave before and does not have any more goes (a game KHU moved, a name put right).
     """
     conn = get_connection()
     cur = conn.cursor()
@@ -331,6 +332,11 @@ def save_pdf_fixtures(matches: list, source_file: str = ""):
             WHERE COALESCE(pdf_fixtures_store.source_file, '') <> ?
                OR excluded.source_file = ?
         """, (key, json.dumps(m), now, source_file, ADMIN_FIXTURE_SOURCE, ADMIN_FIXTURE_SOURCE))
+    if all_of_them and matches:
+        keep = {_pdf_match_key(m) for m in matches}
+        for row in cur.execute("SELECT match_key FROM pdf_fixtures_store WHERE source_file = ?", (source_file,)).fetchall():
+            if row["match_key"] not in keep:
+                cur.execute("DELETE FROM pdf_fixtures_store WHERE match_key = ?", (row["match_key"],))
     conn.commit()
     conn.close()
     _forget_pdf_fixtures()

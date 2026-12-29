@@ -365,6 +365,7 @@ transition:all 0.18s; }
   letter-spacing:.2px; margin:0 2px 8px;
 }
 .bracket-note{ margin:-8px 0 16px; font-size:var(--fs-sm); line-height:1.45; color:var(--muted); }
+.bracket-match-meta b{ margin-right:8px; color:var(--white); }
 .bracket-round-matches{ display:flex; flex-direction:column; gap:8px; }
 
 .bracket-match{
