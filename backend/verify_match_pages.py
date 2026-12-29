@@ -84,6 +84,10 @@ lists(results=[{**today, "home_score": 2, "away_score": 1, "state": "FT", "sourc
 r = page(mine).json()
 check("a result entered by hand has its page", (r.get("home_score"), r.get("away_score"), r.get("state"), r.get("is_live")) == (2, 1, "FT", False) and "calendar" not in r and not asked, r)
 check("and the results carry its address", c.get("/api/results").json()["results"][0]["match_url"] == mine)
+kept = main.cache["fixtures_results"]
+main.cache["fixtures_results"] = {**kept, "results": [{**kept["results"][0], "date": f"{n % 28 + 1:02d}-{n // 28 + 1:02d}-2026 14:00"} for n in range(90)]}
+full = c.get("/api/results").json(); main.cache["fixtures_results"] = kept
+check("every result goes out once; the second list, for older versions of the app, has the newest 60 only", len(full["results"]) == 90 and len(full["most_recent"]) == 60 and full["most_recent"][0]["date"] == "06-04-2026 14:00", (len(full["results"]), len(full["most_recent"]), full["most_recent"][0]["date"]))
 lists(results=[done])
 r = page(mine).json()
 check("KHU has a page now: the old link shows that one", r.get("match_url") == done["match_url"] and r["home_score"] == 2 and asked == [done["match_url"]], (r, asked))

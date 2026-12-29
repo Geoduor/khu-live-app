@@ -9,7 +9,7 @@ import FollowStar from "./FollowStar";
 import { pillLabel } from "./LeaguePills";
 import { PlayerAvatar } from "./PlayerProfile";
 import TeamLogo from "./TeamLogo";
-import TopicSwitch, { TOPICS } from "./TopicSwitch";
+import TopicSwitch, { KINDS, KindSwitch, TOPICS } from "./TopicSwitch";
 
 /** Why this phone cannot get alerts, and what to do about it. "" when it can. */
 function obstacle({ supported, permission }) {
@@ -22,7 +22,7 @@ function obstacle({ supported, permission }) {
 }
 
 function Alerts({ follow, nothing }) {
-  const { alerts, only } = follow;
+  const { alerts, off, only } = follow, silent = KINDS.every(([kind]) => off[kind] || kind === "scorer");
   const [failed, setFailed] = useState("");
   const problem = obstacle(alerts);
   const flip = async () => {
@@ -38,13 +38,23 @@ function Alerts({ follow, nothing }) {
       </div>
       {!alerts.on && problem && <p className="fo-note">{problem}</p>}
       {!alerts.on && failed && !problem && <p className="fo-note" role="alert">{failed}</p>}
-      <ul>
+      {!alerts.on && <ul>
         <li><b>Your clubs and matches, and Kenya:</b> 30 minutes before, the start, every goal and full time.</li>
         <li><b>Your players:</b> their goals, when KHU names the scorers of the game.</li>
-      </ul>
-      {alerts.on && nothing && (only
+      </ul>}
+      {alerts.on && !nothing && silent && <p className="fo-note">Everything about your clubs and matches is switched off below, so you hear nothing about them.</p>}
+      {alerts.on && nothing && (only || off.live
         ? <p className="fo-note">You follow nothing now, so no alerts about games come. <button type="button" className="link-btn" onClick={follow.hearAll}>Tell me when any match goes live</button></p>
         : <p className="fo-note">You follow nothing yet, so you hear when any match goes live. Follow a club to hear about that one only.</p>)}
+    </section>
+  );
+}
+
+function Kinds() {
+  return (
+    <section className="mr-lg st-card" aria-label="Game alerts">
+      <div className="mr-lgh st-head"><b>Game alerts</b><small>Of your clubs, matches and Kenya</small></div>
+      {KINDS.map(([kind, title, sub]) => <KindSwitch key={kind} kind={kind} title={title} sub={sub} />)}
     </section>
   );
 }
@@ -100,6 +110,7 @@ export default function FollowingView({ teams, onAddTeams, onSearch, onOpenTeam,
       <button className="back-btn" onClick={onBack}>← Back</button>
       <div className="sec-head"><h1 className="sec-title">Following</h1></div>
       <Alerts follow={follow} nothing={!teams.length && ![follow.players, follow.matches, follow.nations].some((x) => Object.keys(x).length)} />
+      {follow.alerts.on && <Kinds />}
       <News />
       <List title="Clubs" empty="Follow a club to see its games first."
         action={<button type="button" className="find-clear" onClick={onAddTeams}>Add clubs</button>}

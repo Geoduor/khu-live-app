@@ -47,6 +47,7 @@ vi.mock('./api', () => {
     getMatchDetail: ok({}),
     getAllTeamsFlat: ok({ teams: [{ name: 'Butali Warriors', team_url: 'u1', league: 'Premier League Men' }, { name: 'Kisumu Queens', team_url: '', league: 'Premier League Women' }] }),
     refreshData: ok({}),
+    fetchAhead: ok(),
     teamLogoUrl: (url) => url,
     getHighlights: ok({ videos: [] }),
     ytThumbUrl: (id) => id,

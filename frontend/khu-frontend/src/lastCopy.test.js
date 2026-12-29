@@ -65,6 +65,47 @@ describe("last good answer", () => {
     Storage.prototype.setItem = set;
   });
 
+  const season = (n) => ({ results: Array.from({ length: n }, (_, i) => ({ home_team: `Club ${i}`, away_team: "x".repeat(800) })) });
+  it("a whole season's results are kept, and written again only after five minutes", async () => {
+    answers["/api/results"] = season(500);
+    await api.getResults();
+    const first = localStorage.getItem("khu_last:/api/results");
+    expect(JSON.parse(first).data.results).toHaveLength(500);
+    answers["/api/results"] = season(501);
+    await api.getResults();
+    expect(api.peekResults().results).toHaveLength(501); // what this visit shows is always the newest
+    expect(localStorage.getItem("khu_last:/api/results")).toBe(first);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60000);
+    await api.getResults();
+    now.mockRestore();
+    expect(JSON.parse(localStorage.getItem("khu_last:/api/results")).data.results).toHaveLength(501);
+  });
+
+  it("a full phone: the page looked at longest ago makes room", async () => {
+    for (const s of ["a", "b"]) { answers[`/api/seasons/${s}`] = { s }; await api.getSeason(s); }
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === "khu_last:/api/news" && this.getItem("khu_last:/api/seasons/a")) throw new Error("QuotaExceeded"); set.call(this, k, v); };
+    answers["/api/news"] = { items: [1] };
+    await api.getKhuNews();
+    Storage.prototype.setItem = set;
+    expect(["/api/seasons/a", "/api/seasons/b", "/api/news"].map((k) => localStorage.getItem(`khu_last:${k}`) !== null)).toEqual([false, true, true]);
+    expect(JSON.parse(localStorage.getItem("khu_last_index"))).toEqual(["/api/seasons/b", "/api/news"]);
+  });
+
+  it("fetches ahead what often opened pages need: once a day, and not on a line that saves data", async () => {
+    Object.assign(answers, { "/api/news": { items: [] }, "/api/tournaments": { tournaments: [] }, "/api/predict/games": { games: [] }, "/api/seasons": { seasons: [] }, "/api/search/index": { clubs: [] } });
+    vi.stubGlobal("navigator", { connection: { saveData: true } });
+    await api.fetchAhead();
+    expect(api.peekKhuNews()).toBeNull();
+    vi.stubGlobal("navigator", { connection: { effectiveType: "3g" } });
+    await api.fetchAhead();
+    expect([api.peekKhuNews(), api.peekTournaments(), api.peekPredictGames(), api.peekSeasons(), api.peekSearchIndex()].every(Boolean)).toBe(true);
+    answers["/api/news"] = { items: ["new"] };
+    await api.fetchAhead();
+    expect(api.peekKhuNews()).toEqual({ items: [] });
+    vi.unstubAllGlobals();
+  });
+
   it("an old copy (over two weeks) is not shown", async () => {
     localStorage.setItem("khu_last:/api/fixtures", JSON.stringify({ at: Date.now() - 15 * 24 * 3600 * 1000, data: { fixtures: [] } }));
     expect(api.peekFixtures()).toBeNull();

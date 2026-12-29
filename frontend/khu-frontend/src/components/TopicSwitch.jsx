@@ -10,6 +10,26 @@ export const TOPICS = [
   ["predict", "Games to predict", "The evening before a weekend with games"],
 ];
 
+/** The alerts about games, each of which a phone can switch off (backend: matchday_push.py). */
+export const KINDS = [
+  ["kickoff", "Starting soon", "30 minutes before"],
+  ["live", "Live now", "When a game starts"],
+  ["goal", "Goals", "Every new score"],
+  ["ft", "Full time", "The final score"],
+  ["scorer", "Your players' goals", "When KHU names the scorers of the game"],
+];
+
+/** A row for one of them. It is there while the phone's alerts are on. */
+export function KindSwitch({ kind, title, sub }) {
+  const { alerts, off, tellKind } = useContext(FollowContext);
+  return (
+    <div className="fo-topic">
+      <div><b>{title}</b><small>{sub}</small></div>
+      <button type="button" role="switch" className="fo-switch" aria-checked={!off[kind]} aria-label={title} disabled={alerts.busy} onClick={() => tellKind(kind, Boolean(off[kind]))}><i /></button>
+    </div>
+  );
+}
+
 /**
  * A row that turns the alerts about one topic on and off, and the phone's alerts with them when they are still off.
  * alone: the only one on its page, so it is not there at all on a phone that cannot get alerts.

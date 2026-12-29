@@ -61,7 +61,7 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
   league.
 - Match-day push notifications for followed teams: starting soon
   (about 30 minutes before), live, each goal, and full time. Tapping one
-  opens the match page.
+  opens the match page. Each kind can be switched off.
 - Score predictions with points, and groups of friends who compare them.
 - News alerts by topic: the round-up, KHU's news, highlights, players at
   new clubs, games to predict.
@@ -163,8 +163,6 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
 - A domain mailbox (e.g. info@khulive.co.ke) to replace the personal contact email on the legal pages.
 - AdSense ad slots once Google approves the site.
 - Persistence now lives in Supabase Postgres with nightly off-site backups (set `BACKUP_S3_*`; see `docs/BACKUP_SETUP.md`). Next: load KHU's historical seasons and fill missing player positions and photos.
-- Match-day alerts: let fans choose which kinds they get (only goals, only
-  full time...). Today it is all four or none.
 - Swahili labels and an offline fixtures view.
 - Off Pitch Africa — a related, separate client project reusing this
   app's scraping patterns — is tracked independently.

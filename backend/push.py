@@ -107,7 +107,7 @@ def init_push_table():
         pass  # column already exists
     # Players and matches a device follows: {"players": [ids], "matches": [KHU match pages], "only": true once the
     # device follows, or has followed, anything (then it never falls back to alerts about every match),
-    # "news": [topics of news_push.py]}.
+    # "news": [topics of news_push.py], "without": [kinds of matchday_push.py it does not want]}.
     try:
         cur.execute("ALTER TABLE push_subscriptions ADD COLUMN follows_json TEXT NOT NULL DEFAULT '{}'")
     except sqlite3.OperationalError:
@@ -290,7 +290,7 @@ def followed_players() -> set:
 
 def send_notification_to_favoriters(team_urls: list, title: str, body: str, url: str = "/",
                                     tag: str = None, include_unscoped: bool = True, match=(), players=(),
-                                    keep: int = HOUR, urgent: bool = True):
+                                    keep: int = HOUR, urgent: bool = True, kind: str = ""):
     """
     Push a notification ONLY to devices that have favorited one of the
     given teams. This is the scoped alert path used when a specific
@@ -308,7 +308,7 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
 
     `tag` lets a later alert for the same match replace the earlier one on
     the device (e.g. the 2-1 goal alert replaces the 1-1 one).
-    keep, urgent: see _send_to_subscription_list.
+    keep, urgent: see _send_to_subscription_list. kind: of matchday_push.py; not for devices that switched it off.
     """
     teams, match, players = {follow_key(t) for t in team_urls if t}, {follow_key(x) for x in match if x}, set(players)
     conn = get_connection()
@@ -320,6 +320,8 @@ def send_notification_to_favoriters(team_urls: list, title: str, body: str, url:
     targeted = []
     for row in rows:
         favorites, more = json.loads(row["favorite_teams_json"]), _follows(row)
+        if kind and kind in (more.get("without") or []):
+            continue
         nothing = not (favorites or more.get("only") or more.get("players") or more.get("matches"))
         if ((nothing and include_unscoped) or any(follow_key(fav) in teams for fav in favorites)
                 or any(follow_key(m) in match for m in more.get("matches") or []) or players & set(more.get("players") or [])):

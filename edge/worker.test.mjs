@@ -263,10 +263,11 @@ const bp = hits["/api/leagues"] || 0;
 await worker.fetch(new Request("https://edge.test/api/leagues", { method: "POST", headers: { "CF-Connecting-IP": "1.1.1.1" }, body: "{}" }), cenv, ctx);
 check("POST requests are never answered from the cache", hits["/api/leagues"] === bp + 1 && state(await get("/api/leagues")) === "MISS");
 
-await get("/api/stats?old=1"); for (const p of ["/api/results", "/api/fixtures", "/api/standings/plm", "/api/team?name=old"]) await get(p);
+await get("/api/stats?old=1"); await get("/api/leagues?old=1"); await get("/api/teams/all?old=1"); for (const p of ["/api/results", "/api/fixtures", "/api/standings/plm", "/api/team?name=old"]) await get(p);
 clock += 10 * 60_000; version = 2;
 let s1 = await get("/site/api/stats?old=1");
 check("opening a page: an old copy is shown at once while a fresh one is fetched behind the scenes", state(s1) === "STALE" && (await s1.json()).v === 1);
+for (const p of ["leagues", "teams/all"]) check(`opening the app: also ${p}, which hardly changes`, state(await get(`/site/api/${p}?old=1`)) === "STALE");
 await Promise.all(pending.splice(0));
 let s2 = await get("/site/api/stats?old=1");
 check("the next visitor gets the refreshed copy", state(s2) === "HIT" && (await s2.json()).v === 2);

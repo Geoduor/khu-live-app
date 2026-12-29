@@ -19,9 +19,10 @@ afterEach(() => vi.restoreAllMocks());
 describe("the page behind the bell", () => {
   let last;
   const Page = ({ start = {}, teams = [], ...props }) => {
-    const [f, setF] = useState({ players: {}, matches: {}, nations: {}, news: {}, teams: Object.fromEntries(teams.map((t) => [t, t])), only: false, ...start });
+    const [f, setF] = useState({ players: {}, matches: {}, nations: {}, news: {}, off: {}, teams: Object.fromEntries(teams.map((t) => [t, t])), only: false, ...start });
     last = f;
     const follow = { ...f, alerts: start.alerts || alerts(), hearAll: start.hearAll, open: () => {},
+      tellKind: (kind, on) => setF((p) => { const n = { ...p.off }; if (on) delete n[kind]; else n[kind] = true; return { ...p, off: n }; }),
       tellNews: (topic, on) => setF((p) => ({ ...p, news: on ? { ...p.news, [topic]: true } : {} })),
       toggle: (kind, key, info) => setF((p) => { const n = { ...p[kind] }; if (key in n) delete n[key]; else n[key] = info; return { ...p, [kind]: n }; }) };
     return <FollowContext.Provider value={follow}><FollowingView teams={Object.entries(f.teams).map(([team_url, team_name]) => ({ team_url, team_name }))} onBack={() => {}} {...props} /></FollowContext.Provider>;
@@ -66,6 +67,28 @@ describe("the page behind the bell", () => {
     expect([last.news, on.turnOn.mock.calls.length]).toEqual([{ videos: true }, 0]);
     fireEvent.click(screen.getByRole("switch", { name: "New highlights" }));
     expect(last.news).toEqual({});
+  });
+  it("alerts about games: one switch for each kind, all on at first and only there while the alerts are on", () => {
+    const { unmount } = render(<Page teams={["Kisumu Queens"]} />);
+    expect(screen.queryByRole("region", { name: "Game alerts" })).toBeNull();
+    unmount();
+    render(<Page teams={["Kisumu Queens"]} start={{ alerts: alerts({ on: true }) }} />);
+    const all = region("Game alerts").getAllByRole("switch");
+    expect(all.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-checked")])).toEqual(["Starting soon", "Live now", "Goals", "Full time", "Your players' goals"].map((x) => [x, "true"]));
+    fireEvent.click(all[2]);
+    expect(all[2]).not.toBeChecked();
+    expect(last.off).toEqual({ goal: true });
+    expect(screen.queryByText(/you hear nothing about them/)).toBeNull();
+    [0, 1, 3].forEach((i) => fireEvent.click(all[i]));
+    expect(screen.getByText(/you hear nothing about them/)).toBeInTheDocument();
+    fireEvent.click(all[2]);
+    expect(last.off).toEqual({ kickoff: true, live: true, ft: true });
+    expect(screen.queryByText(/you hear nothing about them/)).toBeNull();
+  });
+  it("nothing followed and the live alerts off: it does not promise any", () => {
+    render(<Page start={{ alerts: alerts({ on: true }), off: { live: true } }} />);
+    expect(screen.queryByText(/you hear when any match goes live/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Tell me when any match goes live" })).toBeInTheDocument();
   });
   it("on a phone that cannot get alerts the topics cannot be chosen, and a single one is not there at all", () => {
     render(<Page start={{ alerts: alerts({ permission: "denied" }) }} />);
