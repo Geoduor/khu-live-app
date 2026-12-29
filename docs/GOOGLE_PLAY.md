@@ -32,20 +32,21 @@ Without the letter: another name and another icon in the store.
 
 ## 3. The package
 
-On a computer: <https://www.pwabuilder.com> → `https://khulive.co.ke` → *Package for stores* → *Android* → *Google Play* → *All settings*.
+On a computer: <https://www.pwabuilder.com/reportcard?site=https://khulive.co.ke> → *Package For Stores* → *Google Play: Generate Package* → *All Settings*. PWABuilder takes the names, colours and icons from our manifest (looked at on 29 December 2026: no errors, "ready for packaging"). To change or check:
 
 | Field | Value |
 |---|---|
-| Package ID | `ke.co.khulive.app` (can never be changed) |
-| App name, launcher name | `KHU Live` |
-| App version, version code | `1.0.0`, `1` (each later upload: the next number) |
-| Host, start URL | `https://khulive.co.ke`, `/` |
+| Package ID | `ke.co.khulive.app` instead of `ke.co.khulive.twa` (can never be changed later) |
+| App name, Short name | `KHU Live` |
+| Host, Start URL | `khulive.co.ke`, `/` |
+| Version, Version code | `1.0.0.0`, `1` (each later upload: the next number) |
 | Display mode | Standalone |
-| Colours (status bar, navigation bar, splash) | `#FBF8F7` |
-| Icon, maskable icon | as proposed (`icon-512.png`, `icon-maskable-512.png`) |
-| Notifications | on (match alerts) |
-| Location, Google Play Billing | off (the shop sells things, not digital goods) |
-| Signing key | *Create new*: `Geofry Oduor`, organisation `KHU Live`, country `KE` |
+| Notification delegation | on (match alerts) |
+| Location delegation, Google Play billing | off (the shop sells things, not digital goods) |
+| Signing key | New. Key alias `khulive`, full name `Geofry Oduor`, organization `KHU Live`, organizational unit `App`, country code `KE` |
+| Fallback behavior | Custom Tabs |
+
+Then *Download Package*. If the Play Console says that the package must be made for a newer Android version, make it with Google's own tool instead: `npx @bubblewrap/cli init --manifest=https://khulive.co.ke/manifest.json`, with the same values.
 
 The zip holds `KHU Live.aab` (for the Play Console), an `.apk` (to try it on a phone) and **`signing.keystore` with `signing-key-info.txt`**. Without these two there is no update later. Keep them in two safe places. Never in this repository (it is public; `.gitignore` leaves them out), never on WhatsApp.
 
