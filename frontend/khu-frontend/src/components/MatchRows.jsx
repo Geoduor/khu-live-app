@@ -81,6 +81,21 @@ function scoreOf(m, state) {
   return null;
 }
 
+/** "home" or "away", by goals or by the shoot-out; "" for a draw and for a game without a score. */
+export function winnerOf(m) {
+  for (const [h, a] of [[m.home_score, m.away_score], [m.home_so, m.away_so]]) {
+    if (h == null || a == null) return "";
+    if (h !== a) return h > a ? "home" : "away";
+  }
+  return "";
+}
+
+/** "Pirates won 3-2 on shoot-outs"; while one is on, "Shoot-out 2–1". */
+export const shootout = (m) => m.score_note || (m.home_so != null && m.away_so != null ? `Shoot-out ${m.home_so}–${m.away_so}` : "");
+
+/** A play-off game between places ("2nd, Eastern Zone"): it has no page of its own yet, so the play-offs open. */
+export const placesOnly = (m) => Boolean(m.playoff && !m.match_url);
+
 function sortMatches(matches, newestFirst) {
   return [...matches].sort((a, b) => {
     const da = parseKhuDate(a.date);
@@ -121,12 +136,12 @@ function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
   const score = scoreOf(m, state);
   const off = info && info.status !== "awarded";
   const finished = state === "FT" && score && !off;
-  const hw = finished && score[0] > score[1];
-  const aw = finished && score[1] > score[0];
+  const hw = finished && winnerOf(m) === "home";
+  const aw = finished && winnerOf(m) === "away";
 
   const canMatch = Boolean(m.match_url && onOpenMatch);
   const canVersus = !canMatch && !m.playoff && Boolean(openVersus && m.home_team && m.away_team);
-  const canBracket = Boolean(m.playoff && openPage); // "1st, Eastern Zone v 2nd, Central Zone": the play-offs' page has the clubs
+  const canBracket = Boolean(placesOnly(m) && openPage);
   const clickable = canMatch || canVersus || canBracket;
   const open = () => {
     if (canBracket) openPage({ type: "bracket" });
@@ -147,7 +162,7 @@ function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
     off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? ["live now", part, minute].filter(Boolean).join(" ") : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
   ].join(", ");
   const goals = (side) => { const names = formatScorers((m.scorers || []).filter((s) => s.team === side)); return names && <div className="mr-goals">{names}</div>; };
-  const round = [roundOf(m), m.score_note].filter(Boolean).join(" · "); // "Semi-final · Multimedia University won 3-2 on shoot-outs"
+  const round = [roundOf(m), shootout(m)].filter(Boolean).join(" · "); // "Semi-final · Multimedia University won 3-2 on shoot-outs"
   const fav = (side) => Boolean(isFavorite && isFavorite(teamKey(m[`${side}_team_url`], m[`${side}_team`])));
 
   return (

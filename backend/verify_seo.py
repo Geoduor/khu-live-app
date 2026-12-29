@@ -169,9 +169,9 @@ for path in ("leagues/premier-league-men", "teams/butali-warriors"):
           == ("EventRescheduled", "2099-01-20T16:00:00+03:00", "2099-01-12T14:00:00+03:00") and "previousStartDate" not in told["Wazalendo"])
     check(f"{path}: no made-up midnight for a game without a time, and no event without a day", told["Kenya Police"]["startDate"] == "2099-01-13" and "endDate" not in told["Kenya Police"]
           and told["Kenya Police"]["eventStatus"].endswith("/EventScheduled") and "Greensharks" not in told and "Greensharks" in t)
-playoffs, main.PLAYOFFS = main.PLAYOFFS, {}  # they are fixtures too, and sooner than these
+playoffs, main._po.GAMES = main._po.GAMES, {}  # they are fixtures too, and sooner than these
 t = c.get("/api/seo/results").text
-main.PLAYOFFS = playoffs
+main._po.GAMES = playoffs
 check("results page: the next match is one that goes ahead too", "Butali Warriors v Kenya Police (Premier League Men) on Tue 13 Jan 2099." in t and "Wazalendo" not in t and "Strathmore" not in t)
 for m in games[:3]:
     db.clear_match_status(main._match_key(m), "test")

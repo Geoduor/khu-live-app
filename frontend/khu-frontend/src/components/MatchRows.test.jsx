@@ -57,6 +57,24 @@ describe("MatchRows", () => {
     expect(container.querySelector(".mr-st").textContent).toBe("HT");
   });
 
+  it("a play-off game: the shoot-out decides who is in bold, and it opens its page once it has one", () => {
+    const po = { playoff: "QF2", matchday: "Quarter-final", league_short: "NLM-PO", state: "FT", home_score: 1, away_score: 1, home_so: 2, away_so: 3 };
+    const { container, rerender } = render(<MatchRows matches={[fx({ ...po, score_note: "B won 3-2 on shoot-outs" })]} />);
+    expect([...container.querySelectorAll(".mr-t")].map((x) => x.className)).toEqual(["mr-t l", "mr-t w"]);
+    expect(container.querySelector(".mr-sub").textContent).toBe("Quarter-final · B won 3-2 on shoot-outs");
+    rerender(<MatchRows matches={[fx({ ...po, state: "LIVE", clock: { phase: "SO", since: 1 } })]} />);
+    expect(container.querySelector(".mr-st").textContent).toBe("SO");
+    expect(container.querySelector(".mr-sub").textContent).toBe("Quarter-final · Shoot-out 2–3");
+    const openPage = vi.fn(), openMatch = vi.fn();
+    const show = (m) => <OpenPageContext.Provider value={openPage}><MatchRows matches={[fx(m)]} onOpenMatch={openMatch} /></OpenPageContext.Provider>;
+    rerender(show({ ...po, state: "NS", home_score: null, away_score: null, home_so: undefined, away_so: undefined, home_team: "2nd, Eastern Zone", match_url: "" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open the play-offs$/ }));
+    expect(openPage).toHaveBeenCalledWith({ type: "bracket" });
+    rerender(show({ ...po, match_url: "game:nlm-po-2027-01-29-a-v-b" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open match details$/ }));
+    expect(openMatch).toHaveBeenCalledWith("game:nlm-po-2027-01-29-a-v-b");
+  });
+
   it("a postponed match says so in plain words, with no score", () => {
     const { container } = render(<MatchRows matches={[fx({ home_score: 2, away_score: 1, status_info: { status: "postponed", reason: "Waterlogged pitch" } })]} />);
     expect(screen.getByText("PPD")).toBeTruthy();

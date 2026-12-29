@@ -176,7 +176,7 @@ check("the admin can start one that waits; the old table says it is not final", 
 print("6. What belongs to 2026 only")
 po = c.get("/api/playoffs/nlm")
 qf = po.json()["quarter_finals"]
-check("the 2026 play-off bracket is there, with KHU's days and grounds", po.status_code == 200 and qf[0]["home"]["seed_label"] == "1st, Eastern Zone" and (qf[1]["date"], qf[1]["venue"]) == ("2027-01-29 15:00", "UoN Grounds")
+check("the 2026 play-off bracket is there, with KHU's days and grounds", po.status_code == 200 and qf[0]["home"]["name"] == "1st, Eastern Zone" and (qf[1]["date"], qf[1]["venue"]) == ("2027-01-29 15:00", "UoN Grounds")
       and po.json()["final"]["away"]["name"] == "Winner SF2" and po.json()["final"]["date"] == "2027-01-31 11:00", po.text[:200])
 main.cache["fixtures_results"] = {**(main.cache["fixtures_results"] or {}), "fixtures": []}
 clock = main.matchday_push.kenya_now

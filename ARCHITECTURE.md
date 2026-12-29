@@ -62,6 +62,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `tms_games.py` | One game in full from its page there: scorers, cards, shoot-out, line-ups, umpires; kept in `tms_games` under FIH's number of the game. Past games are read once each, one a minute until all 185 are here, or at once when a fan opens one |
 | `tms_new.py` | Once a day: competitions at FIH with Kenya in them that the app does not have yet are added as tournaments; which competition is which tournament is kept in `tms_competitions` |
 | `ground.py` | Live scores entered at the game: the record of a game, its link (only a fingerprint is kept), the rules of every step, and how it goes into the lists. `ground_game.json` is one example game that the server's test and the phone's test both read, because the phone has the same rules (`utils/ground.js`) |
+| `playoffs.py` | The National League play-offs, for which KHU's site has no league: the games of a season from KHU's list (`GAMES`), the clubs from the zones' tables (`club_records.certain`), the winners from the results, and what the admin put in. Their results are kept with those entered by hand under NLM-PO, which is not one of `LEAGUES`: use `playoffs.LEAGUE` |
 | `match_plan.py` | A game's own page in the app (`own_page`), the ground on a map, the calendar |
 | `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |

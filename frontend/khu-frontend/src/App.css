@@ -385,6 +385,13 @@ transition:all 0.18s; }
 .bracket-team-tbd .bracket-team-name{ font-weight:600; color:var(--muted); }
 .bracket-team-name{ font-weight:700; font-size:var(--fs-sm); flex:1; transition:color 0.15s; }
 .bracket-seed-label{ font-size:var(--fs-xs); color:var(--muted); font-weight:600; }
+.bracket-open{ display:block; width:100%; font:inherit; color:inherit; text-align:left; cursor:pointer; }
+.bracket-open:hover{ border-color:var(--red); }
+.bracket-open:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+.bracket-score{ font-weight:800; font-size:var(--fs-md); font-variant-numeric:tabular-nums; }
+.bracket-score small{ margin-right:8px; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
+.bracket-lost .bracket-team-name,.bracket-lost .bracket-score{ font-weight:500; color:var(--muted); }
+.bracket-live{ display:inline-flex; align-items:center; gap:4px; color:var(--live); font-weight:700; }
 
 /* ── LEAGUE SELECT GRID (Home) ── */
 .league-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}

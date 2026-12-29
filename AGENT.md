@@ -235,6 +235,9 @@ zero build-step coupling:
 
 Every manual result records `entered_by`.
 
+*Play-offs* on the admin page comes from `public/playoff-form.js`. For a new
+season add its games to `GAMES` in `playoffs.py`; everything else follows.
+
 *Live from the ground* on both pages comes from `public/ground-links.js`: a link
 for one game, sent by WhatsApp to somebody who is there, and the address of the
 game's live video. The link is the key to that game: it is told once, only its

@@ -87,10 +87,10 @@ for i in range(120):
 check("a phone gone wild cannot fill the database", len(many["events"]) == g.MOST_EVENTS and len(json.dumps(many)) < 20000)
 
 # The page works without a connection, so the phone has the same rules (frontend: utils/ground.js). One game, read by both.
-rec, wrong = {**g.new("k", {}, at(0)), "events": []}, []
+rec, wrong = g.new("k", {"playoff": "QF1"}, at(0)), []
 for x in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ground_game.json"), encoding="utf-8")):
     now_ = at(0, x["at"]); rec = g.step(rec, x["step"], now_)
-    is_ = {"phase": rec["phase"], "since": int((datetime.fromisoformat(rec["since"]) - at(0)).total_seconds()) if rec["since"] else None, "score": list(g.score(rec)), "minute": g.minute(rec, now_),
+    is_ = {"phase": rec["phase"], "since": int((datetime.fromisoformat(rec["since"]) - at(0)).total_seconds()) if rec["since"] else None, "score": list(g.score(rec)), "so": list(g.score(rec, "so")), "minute": g.minute(rec, now_),
            "events": [{k: e[k] for k in ("what", "team", "name", "minute", "how")} for e in rec["events"]]}
     wrong += [(x["step"]["id"], k) for k in is_ if is_[k] != x[k]]
 check("the example game, step by step as the phone has it too", not wrong, wrong)

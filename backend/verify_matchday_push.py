@@ -108,6 +108,9 @@ check("next goal (new score) -> sent", who() == ["follower"])
 by_hand = {"kind": "ft", "match": M("Strathmore", "USIU", "FT", 2, 0, url=False), "score": (2, 0)}  # before KHU has a page for it, and after
 sent.clear(); mp.send_events([by_hand]); mp.send_events([{**by_hand, "match": M("Strathmore", "USIU", "FT", 2, 0)}])
 check("full time once, though KHU makes the match's page only later", who() == ["follower"], str(who()))
+known = {**M("Strathmore", "Vikings", "FT", 1, 0, url=False), "league_short": "PLM"}
+sent.clear(); mp.send_events([{"kind": "ft", "match": {**known, "match_url": mp.match_ids(known)[0]}, "score": (1, 0)}])
+check("a match that comes with our own page is sent as well", who() == ["follower"], str(who()))
 sent.clear(); mp.send_events([{"kind": "live", "match": M("Strathmore", "KU", "LIVE", 0, 0), "score": (0, 0)}])
 check("live alert also reaches devices that follow nobody", who() == ["follower", "nofav"], str(who()))
 sent.clear(); out = mp.send_events([{"kind": "ft", "match": M("X", "Y", "FT", 1, 0, team_urls=False), "score": (1, 0)}])

@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useContext, useState, useEffect } from "react";
 import { getMatchDetail, peekMatchDetail } from "../api";
 import FanVote from "./FanVote";
 import HeadToHead from "./HeadToHead";
 import { VideoModal } from "./HighlightsCarousel";
 import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
-import { roundOf, statusLine } from "./MatchRows";
+import { roundOf, shootout, statusLine, winnerOf } from "./MatchRows";
 import { clockText } from "../utils/clock";
 import { daysBetween, inDays, todayKey } from "../utils/days";
 import { isoDay, friendlyDate, kickoff, parseKhuDate } from "../utils/khuDate";
+import { OpenPageContext } from "../utils/navContext";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
@@ -147,6 +148,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
     document.addEventListener("visibilitychange", look);
     return () => { alive = false; clearInterval(iv); document.removeEventListener("visibilitychange", look); };
   }, [matchUrl, on, soon]);
+  const openPage = useContext(OpenPageContext);
   const named = (data?.scorers || []).filter((s) => s.player_name).length;
 
   return (
@@ -168,11 +170,11 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
               </span>
             </div>
             {roundOf(data) && <div className="mh-matchday">{roundOf(data)}</div>}
-            {data.score_note && <div className="mh-matchday">{data.score_note}</div>}
+            {shootout(data) && <div className="mh-matchday">{shootout(data)}</div>}
             {data.status_info && <div className="mh-matchday">{[statusLine(data), data.status_info.reason, data.status_info.note].filter(Boolean).join(" ")}</div>}
             <div className="mh-board">
               <HeroTeam name={data.home_team} logo={data.home_logo_url} url={data.home_team_url}
-                onOpen={() => onOpenTeam(data.home_team_url, data.home_team, data.league_short)} />
+                onOpen={() => onOpenTeam(data.home_team_url, data.home_team, data.playoff ? "" : data.league_short)} />
               <div className="mh-score" aria-label={data.home_score != null ? `${data.home_score} to ${data.away_score}` : "Not played yet"}>
                 {data.home_score != null ? (
                   <>{data.home_score}<i>–</i>{data.away_score}</>
@@ -181,7 +183,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
                 )}
               </div>
               <HeroTeam name={data.away_team} logo={data.away_logo_url} url={data.away_team_url}
-                onOpen={() => onOpenTeam(data.away_team_url, data.away_team, data.league_short)} />
+                onOpen={() => onOpenTeam(data.away_team_url, data.away_team, data.playoff ? "" : data.league_short)} />
             </div>
             {(data.date || data.venue) && (
               <div className="mh-meta">
@@ -191,10 +193,10 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             )}
           </div>
 
-          {data.source === "ground" && <p className="md-ground">Entered live at the ground. Official once KHU publishes it.</p>}
+          {data.source === "ground" && <p className="md-ground">Entered live at the ground.{!data.playoff && " Official once KHU publishes it."}</p>}
           <Watch m={data} />
           {(data.is_live || stateOf(data) === "Upcoming") && <MatchActions match={{ ...data, match_url: matchUrl }} main={!watchNow(data)} />}
-          {data.votes && <FanVote votes={data.votes} home={data.home_team} away={data.away_team} won={data.is_live ? "" : winner(data.home_score, data.away_score)} />}
+          {data.votes && <FanVote votes={data.votes} home={data.home_team} away={data.away_team} won={data.is_live ? "" : winnerOf(data) || winner(data.home_score, data.away_score)} />}
 
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">
@@ -204,6 +206,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             </div>
           )}
 
+          {data.playoff && openPage && <button type="button" className="btn-quiet md-watch" onClick={() => openPage({ type: "bracket" })}>All play-off games</button>}
           {stateOf(data) === "Upcoming" && !data.is_live && <MatchPreview a={data.home_team} b={data.away_team} league={data.league_short || ""} onOpenPlayer={onOpenPlayer} />}
 
           {data.home_team && data.away_team && (

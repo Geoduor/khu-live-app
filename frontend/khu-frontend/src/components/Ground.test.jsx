@@ -96,6 +96,31 @@ describe("Live from the ground", () => {
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ do: "phase", to: "Q4", back: true }));
   });
 
+  it("a play-off game that is level ends in a shoot-out, which somebody has to win", async () => {
+    game = { ...game, playoff: "SF1", phase: "Q4", since: Date.now() / 1000 - 600, starts: { Q4: Date.now() / 1000 - 600 } };
+    const own = server.send, info = { playoff: "SF1", matchday: "Semi-final" };
+    const more = (d) => ({ ...d, game: { ...d.game, ...info } });
+    const get = server.get; server.get = vi.fn(async (k) => more(await get(k))); server.send = vi.fn(async (k, s) => more(await own(k, s)));
+    render(<Ground token={KEY} onBack={() => {}} />);
+    expect(await screen.findByText("Semi-final")).toBeInTheDocument();
+    await tap("Start the shoot-out");
+    expect(screen.getByText("Shoot-out 0–0")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Card/ })).toBeNull();
+    await tap("Goal for Gorillas");
+    await tap("Goal for Black Tigers");
+    expect(screen.queryByRole("dialog")).toBeNull(); // no questions in between
+    expect(screen.queryByRole("button", { name: "Full time" })).toBeNull();
+    await tap("Goal for Black Tigers");
+    expect(screen.getByText("Shoot-out 1–2")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 to 0")).toBeInTheDocument();
+    await tap("Full time");
+    expect(screen.getByText("Full time: Gorillas 0–0 Black Tigers, 1–2 on shoot-outs?")).toBeInTheDocument();
+    await tap("Yes, full time");
+    await tap("Not over yet");
+    expect(await screen.findByText("Shoot-out 1–2")).toBeInTheDocument();
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ do: "phase", to: "SO", back: true }));
+  });
+
   it("says so when the link has ended, and forgets it", async () => {
     down = 401;
     render(<Ground token={KEY} onBack={() => {}} />);

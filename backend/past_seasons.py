@@ -57,7 +57,7 @@ _EXTRA_LEAGUES = {
     "NLM": {"name": "National League Men", "gender": "men", "tier": 3, "zone": None},
     "NLM-A": {"name": "National League Men — Pool A", "gender": "men", "tier": 3, "zone": None},
     "NLM-B": {"name": "National League Men — Pool B", "gender": "men", "tier": 3, "zone": None},
-    "NLM-PO": {"name": "National League Men — Playoffs", "gender": "men", "tier": 3, "zone": None},
+    "NLM-PO": {"name": "National League Men — Play-offs", "gender": "men", "tier": 3, "zone": None},
 }
 ORDER = ["PLM", "PLW", "NLW", "SLM", "SLW", "NLM", "NLM-PO", "NLM-A", "NLM-B", "NLM-EZ", "NLM-CZ", "NLM-WZ", "NLM-SZ"]
 

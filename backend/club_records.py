@@ -42,6 +42,15 @@ def champion(rows: list, listed: int = 0) -> dict:
     return rows[0] if best < _int(rows[0], "points") or not any(left) else None
 
 
+def certain(rows: list, place: int) -> bool:
+    """Does the club in this place (1: the first) keep it, whatever still happens? Everybody plays everybody twice."""
+    if len(rows) < 4 or not 1 <= place <= len(rows) or not _int(rows[0], "played"):
+        return False
+    left = [max(0, 2 * (len(rows) - 1) - _int(r, "played")) for r in rows]
+    now, most, i = [_int(r, "points") for r in rows], [_int(r, "points") + 3 * n for r, n in zip(rows, left)], place - 1
+    return not any(left) or max(most[place:], default=-1) < now[i] and most[i] < min(now[:i], default=10 ** 6)
+
+
 def titles(seasons: list, is_club) -> list:
     """A club's titles, the highest league first: [{league, short, tier, club: the name it had then, years: newest first}].
     seasons: past_data.index()."""

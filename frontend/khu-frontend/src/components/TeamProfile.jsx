@@ -160,7 +160,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                           <TeamLogo src={crest(f.opponent)} name={f.opponent} className="tp-crest" />
                           <span className="tp-opp">
                             <span className="tp-opp-name">{f.opponent}</span>
-                            {f.venue && <span className="tp-opp-sub">{f.venue}</span>}
+                            {(f.round || f.venue) && <span className="tp-opp-sub">{[f.round, f.venue].filter(Boolean).join(" · ")}</span>}
                           </span>
                         </>
                       );
@@ -199,6 +199,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                           <span className="tp-opp">
                             <span className="tp-opp-name">{r.opponent}</span>
                             <span className="tp-opp-sub">{[splitDateTime(r.date).day, r.venue].filter(Boolean).join(" · ")}</span>
+                            {r.round && <span className="tp-opp-sub">{r.round}</span>}
                           </span>
                           <span className="tp-score">{String(r.result || "").replace(/\s*-\s*/, "–")}</span>
                         </>

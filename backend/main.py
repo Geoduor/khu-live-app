@@ -65,6 +65,7 @@ import tournament_ingest as ti
 import fih_feed
 import fan_votes
 import ground as _ground
+import playoffs as _po
 import africa_clubs
 import kenya as _kenya
 import sheet_feed
@@ -89,6 +90,8 @@ LEAGUES_BY_SHORT = {league["short"]: {**league, "key": key} for key, league in L
 
 def _year_of(league_short: str) -> str:
     """The year of the season a league shows. Leagues go on to the next one separately (league_seasons.py)."""
+    if (league_short or "").upper() == _po.SHORT:
+        return _playoff_season()
     return (LEAGUES_BY_SHORT.get((league_short or "").upper()) or {}).get("year") or _seo.current_year(LEAGUES)
 
 
@@ -100,7 +103,10 @@ def _started(rows: list) -> bool:
 def _season_of(m: dict) -> str:
     """The season a game is filed under: the one its league shows, or for a game from before that one began, the one
     before. A season can end in the next year, so it is not always the year of the game; it is never a later one."""
-    lg, day = LEAGUES_BY_SHORT.get((m.get("league_short") or "").upper()) or {}, match_calendar_date_key(m.get("date", ""))
+    short, day = (m.get("league_short") or "").upper(), match_calendar_date_key(m.get("date", ""))
+    lg = LEAGUES_BY_SHORT.get(short) or {}
+    if short == _po.SHORT and _po.season_of(day):
+        return _po.season_of(day)
     if not lg or not day:
         return lg.get("year") or day[:4]
     return min(lg["before"] if day < (lg.get("since") or "") else lg["year"], day[:4])
@@ -417,6 +423,7 @@ import shop as _shop
 import mpesa as _mpesa
 
 logging.basicConfig(level=logging.INFO)
+logging.getLogger("apscheduler.executors.default").setLevel(logging.WARNING)  # two lines for every job, and one runs every 5 seconds
 logger = logging.getLogger(__name__)
 
 _DOCS_ON = os.environ.get("KHU_ENABLE_DOCS") == "1"
@@ -772,7 +779,8 @@ def merge_manual_results_into_scraped(scraped_results: list, manual_results: lis
         entry.setdefault("scorers", [])
         entry.setdefault("cards", [])
         entry["source"] = "manual"
-        league = LEAGUES_BY_SHORT.get(entry.get("league_short", "").upper())
+        short = entry.get("league_short", "").upper()
+        league = _po.LEAGUE if short == _po.SHORT else LEAGUES_BY_SHORT.get(short)
         entry["league"] = league["name"] if league else entry.get("league_short", "")
         merged.append(entry)
         added += 1
@@ -1114,6 +1122,9 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
     def in_league(m):
         return not league_short or (m.get("league_short") or "").strip().upper() in ("", league_short)
 
+    def in_playoffs(m):
+        return m.get("league_short") == _po.SHORT and league_short.startswith("NLM")
+
     result = {
         "team_name": canonical_name or "",
         "league_short": league_short,
@@ -1136,11 +1147,11 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
         return None
 
     upcoming, results = [], []
-    result["live"] = _paged(m for m in _with_status(fr.get("live") or []) if in_league(m) and side_for(m)
+    result["live"] = _paged(m for m in _with_status(fr.get("live") or []) if (in_league(m) or in_playoffs(m)) and side_for(m)
                             and (m.get("status_info") or {}).get("status") not in _OFF_LIVE_STATUSES)
 
-    for m in _filter_future_fixtures(fr.get("fixtures", [])):
-        if not in_league(m):
+    for m in _filter_future_fixtures([*fr.get("fixtures", []), *(_playoff_fixtures() if league_short.startswith("NLM") else [])]):
+        if not (in_league(m) or in_playoffs(m)):
             continue
         side = side_for(m)
         if not side:
@@ -1150,10 +1161,11 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
             "opponent": m["away_team"] if side == "home" else m["home_team"],
             "venue": "H" if side == "home" else "A",
             "match_url": m.get("match_url") or _mplan.own_page(m),
+            **({"round": m["matchday"]} if in_playoffs(m) else {}),
         })
 
     for m in fr.get("results", []):
-        if not in_league(m):
+        if not (in_league(m) or in_playoffs(m)):
             continue
         side = side_for(m)
         if not side:
@@ -1180,6 +1192,8 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
                 outcome = "L"
             else:
                 outcome = "D"
+        if in_playoffs(m) and _po.winner(m):  # a play-off game always has a winner
+            outcome = "W" if _po.winner(m) == side else "L"
 
         results.append({
             "date": m.get("date", ""),
@@ -1188,6 +1202,7 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
             "result": f"{my_score} - {opp_score}" if hs is not None and aws is not None else "",
             "outcome": outcome,
             "match_url": m.get("match_url") or _mplan.own_page(m),
+            **({"round": ". ".join(x for x in (m["matchday"], m.get("score_note")) if x)} if in_playoffs(m) else {}),
         })
 
     upcoming.sort(key=lambda x: _parse_match_date(x["date"]))
@@ -1201,11 +1216,12 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
 
     # Season record computed from the same list that is displayed, so
     # the summary can never disagree with the rows beneath it.
-    w = sum(1 for r in results if r["outcome"] == "W")
-    d = sum(1 for r in results if r["outcome"] == "D")
-    l = sum(1 for r in results if r["outcome"] == "L")
+    counted = [r for r in results if "round" not in r]  # like the table: without the play-offs
+    w = sum(1 for r in counted if r["outcome"] == "W")
+    d = sum(1 for r in counted if r["outcome"] == "D")
+    l = sum(1 for r in counted if r["outcome"] == "L")
     gf = ga = 0
-    for r in results:
+    for r in counted:
         try:
             a, b = r["result"].split(" - ")
             gf += int(a); ga += int(b)
@@ -1218,7 +1234,7 @@ def build_team_profile_from_cache(team_name: str, team_url: str = "", league_sho
         except (TypeError, ValueError):
             played_per_table = None
     result["season_summary"] = {
-        "matches_listed": len(results), "won": w, "drawn": d, "lost": l,
+        "matches_listed": len(counted), "won": w, "drawn": d, "lost": l,
         "goals_for": gf, "goals_against": ga,
         # lets the UI be honest if the league table counts more games
         # than we have match rows for
@@ -2090,7 +2106,8 @@ def _followed_as(m: dict) -> list:
     out = []
     for side in ("home", "away"):
         name, url = m.get(f"{side}_team") or "", m.get(f"{side}_team_url") or ""
-        entry = _find_standings_entry_for_team(name, url, m.get("league_short") or "") or {}
+        short = m.get("league_short") or ""
+        entry = _find_standings_entry_for_team(name, url, "" if short == _po.SHORT else short) or {}
         out += [url or entry.get("team_url"), name, entry.get("team")]
     return [x for x in out if x]
 
@@ -2238,7 +2255,7 @@ def refresh_fixtures_results(only_leagues=None):
         # merge_manual_results_into_scraped only fills gaps — a result
         # the live scrape already found for that match is never
         # overwritten by a manual entry.
-        manual_results = db.load_manual_results()
+        manual_results = [r for r in db.load_manual_results() if r.get("league_short") != _po.SHORT or _season_of(r) == _playoff_season()]  # old play-offs are history
         if manual_results:
             merged_results = merge_manual_results_into_scraped(data.get("results", []), manual_results)
             data["results"] = _group_and_sort_matches(merged_results)
@@ -3069,27 +3086,13 @@ def get_results() -> dict:
     }
 
 
-# The National League Men play-offs, by season: Eastern against Central, Western against Southern, then semi-finals and final.
-# 2026: from KHU's "2026 Season, 2nd leg fixtures" (Geofry, 29 December 2026). A club is (its place, its zone), or how a place
-# is won.
-PLAYOFFS = {"2026": [
-    ("QF1", "Quarter-final", (1, "Eastern"), (2, "Central"), "2027-01-29 15:00", "Impala Club"),
-    ("QF2", "Quarter-final", (2, "Eastern"), (1, "Central"), "2027-01-29 15:00", "UoN Grounds"),
-    ("QF3", "Quarter-final", (1, "Western"), (2, "Southern"), "2027-01-29 15:00", "Jamhuri HS"),
-    ("QF4", "Quarter-final", (2, "Western"), (1, "Southern"), "2027-01-29 15:00", "Mathare Depot"),
-    ("SF1", "Semi-final", "Winner QF1", "Winner QF2", "2027-01-30 13:00", "Impala Club"),
-    ("SF2", "Semi-final", "Winner QF3", "Winner QF4", "2027-01-30 15:00", "Impala Club"),
-    ("3RD", "Third place", "Loser SF1", "Loser SF2", "2027-01-31 09:00", "Impala Club"),
-    ("FINAL", "Final", "Winner SF1", "Winner SF2", "2027-01-31 11:00", "Impala Club"),
-]}
-
-
-def _playoffs() -> tuple:
-    """(season, its games): the play-offs of the season a zone is playing, and those of the last one until a month after the
-    final, also when KHU has started the next season in the meantime. ("", []) when there are none."""
+# ── The National League play-offs (playoffs.py) ──
+def _playoff_season() -> str:
+    """The season whose play-offs show: the one a zone is playing, and the last one until a month after its final, also when
+    KHU has started the next season in the meantime. "" when there are none."""
     years, now = {lg["year"] for key, lg in LEAGUES.items() if key.startswith("national_league_men")}, matchday_push.kenya_now()
-    return next(((season, games) for season, games in sorted(PLAYOFFS.items(), reverse=True)
-                 if season in years or now < _parse_match_date(games[-1][4]) + timedelta(days=30)), ("", []))
+    return next((season for season, games in sorted(_po.GAMES.items(), reverse=True)
+                 if season in years or now < _parse_match_date(games[-1][4]) + timedelta(days=30)), "")
 
 
 def _zone_table(zone: str, season: str) -> list:
@@ -3101,34 +3104,119 @@ def _zone_table(zone: str, season: str) -> list:
     return next((lg.get("standings") or [] for lg in kept if lg.get("short") == LEAGUES[key]["short"]), [])
 
 
-def _place(club) -> str:
-    return club if isinstance(club, str) else f"{'1st' if club[0] == 1 else '2nd'}, {club[1]} Zone"
+def _playoff_club(name: str) -> dict:
+    row = _find_standings_entry_for_team(name) or {}
+    return {"team_url": row.get("team_url") or "", "logo_url": row.get("team_logo_url") or _pdata.badge(name)}
+
+
+def _playoffs(changes: dict = None, without: str = "") -> tuple:
+    """(season, its games as playoffs.games() has them): with the clubs that are sure, and the games that are on or over.
+    changes, without: how it would be with these changes by the admin, and without the score of one game."""
+    season, fr = _playoff_season(), cache.get("fixtures_results") or {}
+    if not season:
+        return "", {}
+    played = {m["playoff"]: {**m, "is_live": key == "live"} for key in ("results", "live") for m in fr.get(key) or [] if m.get("league_short") == _po.SHORT and m.get("playoff") not in (None, "", without)}
+    return season, _po.games(season, lambda zone: _zone_table(zone, season), _playoff_club, _po.changes(db, season) if changes is None else changes, played)
 
 
 def _playoff_fixtures() -> list:
-    """The play-off games as rows of the fixtures list. They name places, not clubs: the zones may still be playing."""
-    return [{"date": date, "home_team": _place(home), "away_team": _place(away), "home_team_url": "", "away_team_url": "", "home_logo_url": "", "away_logo_url": "",
-             "home_score": None, "away_score": None, "state": "NS", "match_url": "", "matchday": name, "league": "National League Men — Play-offs",
-             "league_short": "NLM-PO", "venue": venue, "source": "pdf", "playoff": id_} for id_, name, home, away, date, venue in _playoffs()[1]]
+    """The play-off games to come as rows of the fixtures. One whose clubs are both sure has its page; the others name places."""
+    out = []
+    for g in _playoffs()[1].values():
+        if not g["match"]:
+            row = _with_status([_po.fixture(g)])[0]
+            out += _paged([row]) if _po.known(g) else [row]
+    return out
 
 
 @app.get("/api/playoffs/nlm")
 def get_nlm_playoff_bracket():
-    """The National League play-offs (PLAYOFFS), with the clubs that are first and second in their zones."""
+    """The National League play-offs: every game with its clubs, or who stands there now, and its score."""
     season, games = _playoffs()
     if not games:
         raise HTTPException(status_code=404, detail="KHU has not published the play-offs of this season yet.")
 
-    def side(club):
-        if isinstance(club, str):
-            return {"name": club, "team_url": "", "logo_url": "", "seed_label": ""}
-        rows = _zone_table(club[1], season)
-        team = rows[club[0] - 1] if len(rows) >= club[0] else {}
-        return {"name": team.get("team") or "To be decided", "team_url": team.get("team_url", ""), "logo_url": team.get("team_logo_url", ""), "seed_label": _place(club)}
+    def shown(g):
+        m = g["match"] or {}
+        side = lambda s: {"name": s["name"] or s["label"], "team_url": s["team_url"], "logo_url": s["logo_url"], "seed_label": s["label"] if s["name"] else "", "sure": s["sure"]}  # noqa: E731
+        return {"id": g["id"], "home": side(g["home"]), "away": side(g["away"]), "date": g["date"], "venue": g["venue"], "status": "LIVE" if m.get("is_live") else "FT" if m else "TBA",
+                **({k: m.get(k) for k in ("home_score", "away_score", "home_so", "away_so", "clock") if m.get(k) is not None}),
+                "winner": "" if m.get("is_live") else _po.winner(m), "match_url": _paged([m or _po.fixture(g)])[0]["match_url"] if m or _po.known(g) else ""}
 
-    by_id = {id_: {"id": id_, "home": side(home), "away": side(away), "date": date, "venue": venue, "status": "TBA"} for id_, _, home, away, date, venue in games}
+    by_id = {k: shown(g) for k, g in games.items()}
     return {"season": season, "quarter_finals": [by_id[f"QF{n}"] for n in (1, 2, 3, 4)], "semi_finals": [by_id["SF1"], by_id["SF2"]], "third_place": by_id["3RD"], "final": by_id["FINAL"],
-            "scraped_at": datetime.now().isoformat()}
+            "now": int(time.time()), "scraped_at": datetime.now().isoformat()}
+
+
+class PlayoffGame(BaseModel):
+    """What the admin says about a play-off game. Whatever is empty is as KHU's list, the tables and the results have it."""
+    game: str = Field(pattern="^(QF[1-4]|SF[12]|3RD|FINAL)$")
+    home: str = Field(default="", max_length=120)
+    away: str = Field(default="", max_length=120)
+    date: str = Field(default="", max_length=20)
+    venue: str = Field(default="", max_length=120)
+    home_score: Optional[int] = Field(default=None, ge=0, le=99)
+    away_score: Optional[int] = Field(default=None, ge=0, le=99)
+    home_so: Optional[int] = Field(default=None, ge=0, le=99)
+    away_so: Optional[int] = Field(default=None, ge=0, le=99)
+
+
+def _playoffs_for_admin() -> dict:
+    season, games = _playoffs()
+    clubs = sorted({r["team"] for zone in ("Eastern", "Central", "Western", "Southern") for r in _zone_table(zone, season)}) if season else []
+    kept = _po.changes(db, season) if season else {}
+    return {"season": season, "clubs": clubs, "games": [{**{k: g[k] for k in ("id", "round", "date", "venue", "home", "away")}, "change": kept.get(g["id"]) or {},
+            "result": {k: g["match"].get(k) for k in ("home_score", "away_score", "home_so", "away_so")} if g["match"] else None, "live": bool((g["match"] or {}).get("is_live"))} for g in games.values()]}
+
+
+@app.get("/api/admin/playoffs")
+def admin_playoffs(x_admin_token: str = Header(default="")):
+    """The play-offs for the admin page: who stands where and why, and what was entered."""
+    _admin_only(x_admin_token)
+    return _playoffs_for_admin()
+
+
+@app.post("/api/admin/playoffs")
+def admin_playoffs_save(payload: PlayoffGame, x_admin_token: str = Header(default="")):
+    """Put in a club, another day or ground, or the score of a play-off game. A score left out takes the one there was away."""
+    _admin_only(x_admin_token)
+    season, games = _playoffs()
+    if payload.game not in games:
+        raise HTTPException(status_code=404, detail="There are no play-offs now.")
+    before, clubs, given = games[payload.game], _playoffs_for_admin()["clubs"], payload.dict()
+    if any(given[at] and given[at] not in clubs for at in _po.SIDES) or (payload.home and payload.home == payload.away):
+        raise HTTPException(status_code=400, detail="Choose two different clubs of the National League.")
+    if payload.date and not re.fullmatch(r"\d{4}-\d\d-\d\d( \d\d:\d\d)?", payload.date) or payload.date and _parse_match_date(payload.date).year == 1:
+        raise HTTPException(status_code=400, detail="The day must be written like 2027-01-29 15:00.")
+    score, so = (payload.home_score, payload.away_score), (payload.home_so, payload.away_so)
+    if (score[0] is None) != (score[1] is None) or (so[0] is None) != (so[1] is None):
+        raise HTTPException(status_code=400, detail="Enter the goals of both sides.")
+    if score[0] is not None and (score[0] == score[1]) != (so[0] is not None) or so[0] is not None and so[0] == so[1]:
+        raise HTTPException(status_code=400, detail="A play-off game has a winner: a level score needs the shoot-out, and only a level one has it.")
+    if before["match"] and before["match"].get("is_live"):
+        raise HTTPException(status_code=409, detail="This game is being scored at the ground. Take that link back first.")
+    listed = next(g for g in _po.GAMES[season] if g[0] == payload.game)
+    wanted = {"home": payload.home, "away": payload.away, "venue": "" if payload.venue.strip() == listed[5] else payload.venue.strip(), "date": "" if payload.date == listed[4] else payload.date}
+    g = _playoffs({**_po.changes(db, season), payload.game: wanted}, without=payload.game)[1][payload.game]
+    if score[0] is not None and not _po.known(g):
+        side = next(at for at in _po.SIDES if not g[at]["sure"])
+        raise HTTPException(status_code=400, detail=f"Choose the {side} club in the list first: it is not certain yet who plays.")
+    if before["match"]:
+        old = _match_key(before["match"])
+        _take_result_out(next((r["match_key"] for r in db.load_manual_results(over=True) if _match_key(r) == old), ""))
+    _po.change(db, season, payload.game, wanted)
+    if score[0] is not None:
+        kept = before["match"] or {}
+        same = all(kept.get(f"{at}_team") == g[at]["name"] for at in _po.SIDES)
+        _put_result(_playoff_result({**_po.fixture(g), "home_score": score[0], "away_score": score[1], "home_so": so[0], "away_so": so[1], "entered_by": "admin",
+                                     "scorers": kept.get("scorers") or [] if same else [], "cards": kept.get("cards") or [] if same else []}), _po.LEAGUE)
+    return _playoffs_for_admin()
+
+
+def _playoff_result(m: dict) -> dict:
+    """A play-off game that is over, as a result entered by hand, with a line about its shoot-out."""
+    note = _po.shootout_note(m)
+    return {**{k: v for k, v in m.items() if v is not None and k != "score_note"}, "state": "FT", "source": "manual", **({"score_note": note} if note else {})}
 
 
 @app.get("/api/standings/all")
@@ -3634,6 +3722,8 @@ def _put_result(result: dict, league: dict) -> dict:
     # The recompute is idempotent: this result contributes to the table
     # only while the live scrape hasn't published the same match, and
     # re-running it on every later add/edit/refresh can never double it.
+    if league["short"] == _po.SHORT:
+        return {"message": "Result added.", "match_key": match_key, "result": result, "table_updated": False, "table_note": "The play-offs have no table."}
     recompute_league_standings(league["key"])
 
     published = _scraped_result_signatures()
@@ -3794,7 +3884,8 @@ def _ground_final(rec: dict, before: dict):
     if rec["phase"] == "FT" and (ours or not kept):
         when = _parse_match_date(rec["game"]["date"])
         date = when.strftime("%Y-%m-%d %H:%M" if ":" in rec["game"]["date"] else "%Y-%m-%d")
-        _put_result(_ground.as_result(rec, date), LEAGUES_BY_SHORT[rec["game"]["league_short"]])
+        result = _ground.as_result(rec, date)
+        _put_result(_playoff_result(result) if result.get("playoff") else result, LEAGUES_BY_SHORT.get(rec["game"]["league_short"]) or _po.LEAGUE)
     elif rec["phase"] != "FT" and before["phase"] == "FT" and ours:
         _take_result_out(kept["match_key"])
 
@@ -3809,7 +3900,7 @@ def _ground_tell():
                 continue
             new = {"at": state, "live": [], "results": []}
             if rec["phase"] == "FT":
-                new["results"] = [{**_ground.as_result(rec, rec["game"]["date"]), "league": rec["game"]["league"]}]
+                new["results"] = [_playoff_result({**_ground.as_result(rec, rec["game"]["date"]), "league": rec["game"]["league"]})]
             elif _ground.is_on(rec, now):
                 new["live"] = [{**_ground.as_live(rec), "news": _ground.last_goal(rec)}]
             _ground_told[key] = new
@@ -3845,8 +3936,8 @@ def _ground_choice(now: datetime) -> dict:
     final score, with those that have one already."""
     fr, out = cache.get("fixtures_results") or {}, {}
     first, last = (now - timedelta(days=1)).strftime("%Y-%m-%d"), (now + timedelta(days=GROUND_AHEAD)).strftime("%Y-%m-%d")
-    for m in _with_status([*(fr.get("live") or []), *(fr.get("fixtures") or [])]):
-        if first <= match_calendar_date_key(m.get("date", "")) <= last and m.get("league_short") in LEAGUES_BY_SHORT:
+    for m in [*_with_status([*(fr.get("live") or []), *(fr.get("fixtures") or [])]), *(m for m in _playoff_fixtures() if m["match_url"])]:
+        if first <= match_calendar_date_key(m.get("date", "")) <= last and (m.get("league_short") in LEAGUES_BY_SHORT or m.get("playoff")):
             out.setdefault(_match_key({**m, "date": m.get("original_date") or m["date"]}), m)
     return out
 
@@ -5939,7 +6030,19 @@ def _titles_now() -> list:
             s = now.setdefault(lg["year"], {"label": lg["year"], "title": f"{lg['year']} season", "note": "", "leagues": []})
             s["leagues"].append({"short": lg["short"], "name": lg["name"], "gender": lg["gender"], "tier": lg.get("tier", 1),
                                  "table": False, "results": 0, "won": {**won, "by": "", "url": "", "now": ""}})
+    playoffs = _playoff_title(_playoff_season(), (cache.get("fixtures_results") or {}).get("results") or [])
+    if playoffs:
+        year = _playoff_season()
+        now.setdefault(year, {"label": year, "title": f"{year} season", "note": "", "leagues": []})["leagues"].append(playoffs)
     return [now[y] for y in sorted(now, reverse=True)]
+
+
+def _playoff_title(season: str, results: list) -> dict:
+    """The play-offs of a season with their winner, in the form of past_data.index(), once the final is over; else None."""
+    final = next((r for r in results if r.get("league_short") == _po.SHORT and r.get("playoff") == "FINAL" and _season_of(r) == season), {})
+    side, meta = _po.winner(final), _past.league_meta()[_po.SHORT]
+    return {"short": _po.SHORT, "name": meta["name"], "gender": meta["gender"], "tier": meta["tier"], "table": False, "results": 0, "won": {
+        "club": final[f"{side}_team"], "points": "", "badge": final.get(f"{side}_logo_url") or _pdata.badge(final[f"{side}_team"]), "by": "", "url": "", "now": ""}} if side else None
 
 
 def _th_gender(league: str) -> str:
@@ -6444,7 +6547,7 @@ def _kickoff_alerts_job():
     """'Starting soon' alerts from the fixtures already in memory (no scraping). A game that was moved counts at its new
     time; one that is postponed or called off is not starting."""
     try:
-        coming = [m for m in _with_status((cache.get("fixtures_results") or {}).get("fixtures") or [])
+        coming = [m for m in [*_with_status((cache.get("fixtures_results") or {}).get("fixtures") or []), *(m for m in _playoff_fixtures() if m["match_url"])]
                   if (m.get("status_info") or {}).get("status") in (None, "rescheduled")]
         matchday_push.send_events(matchday_push.detect_kickoff_events({"fixtures": coming}), _followed_as)
     except Exception as e:  # noqa: BLE001 — a failed alert must never crash the scheduler
@@ -6563,9 +6666,14 @@ def _all_seasons() -> list:
     """Past seasons for the season picker and the champions list (past_data.index). They hardly ever change, so they
     are read once an hour, or straight after a season is saved (which sets `at` to 0)."""
     if time.time() - _season_index["at"] > 3600:
-        saved = db.load_season_snapshots()
+        saved, counts = db.load_season_snapshots(), db.archive_counts()
         _pdata.learn(saved)
-        seasons = _pdata.index(saved, db.archive_counts())
+        seasons = _pdata.index(saved, counts)
+        by_hand = db.load_manual_results(over=True) if any(s["label"] in _po.GAMES for s in seasons) else []
+        for s in seasons:  # play-offs that are history are kept in their games (playoffs.py), not in a table
+            title = s["label"] != _playoff_season() and _playoff_title(s["label"], by_hand)
+            if title:
+                s["leagues"] = sorted([*s["leagues"], {**title, "results": counts.get((s["label"], _po.SHORT), 0)}], key=lambda lg: _past.ORDER.index(lg["short"]) if lg["short"] in _past.ORDER else 99)
         over = [[lg for lg in s["leagues"] if _is_over(lg["short"], s["label"])] for s in seasons]
         seasons = [{**s, "leagues": lgs} for s, lgs in zip(seasons, over) if lgs or not s["leagues"]]
         moved, awards = collections.Counter((m["season"], m["short"]) for m in _plists.moves(db)), _awards()
@@ -6727,7 +6835,7 @@ def _seo_said(m: dict, played: bool) -> str:
     """One match as a plain sentence fragment: "Butali Warriors 3–1 Kenya Police on Sun 06 Dec 2026"."""
     when = _seo._nice_date(_parse_match_date(m.get("date", ""))) or m.get("date", "")
     if played:
-        core = f"{m.get('home_team')} {m.get('home_score')}–{m.get('away_score')} {m.get('away_team')}"
+        core = f"{m.get('home_team')} {m.get('home_score')}–{m.get('away_score')} {m.get('away_team')}" + (f" ({m['score_note']})" if m.get("playoff") and m.get("score_note") else "")
     else:
         core = f"{m.get('home_team')} v {m.get('away_team')}"
     where = f" at {m['venue']}" if m.get("venue") else ""
@@ -6773,8 +6881,8 @@ def seo_league(league_slug: str):
                        **({"url": f"{_seo.SITE}/teams/{team_slugs[r['team']]}"} if r.get("team") in team_slugs else {})}
                       for r in rows]}]
     ld += [_seo.event_ld(m, _parse_match_date, name) for m in fix[:8]]
-    ko = _playoffs()[1] if key.startswith("national_league_men") else []
-    when = {name_: _parse_match_date(date) for _, name_, _, _, date, _ in ko}  # the last game of each round
+    ko = list(_playoffs()[1].values()) if key.startswith("national_league_men") else []
+    when = {g["round"]: _parse_match_date(g["date"]) for g in ko}  # the last game of each round
     on = lambda d: f"{d:%A} {d.day} {d:%B %Y}"  # noqa: E731
     return _seo_html(_seo.page(
         path=f"/leagues/{_seo.league_slug(key)}", title=f"{name} table, results & fixtures {year} | Kenya Hockey | KHU Live",
@@ -6790,7 +6898,7 @@ def seo_league(league_slug: str):
              + (" and others." if len(rows) > 4 else ".")),
             (f"How often is the {name} table updated?", _seo_refresh_answer(_seo_updated(key))),
             *([("When are the National League play-offs?", f"The quarter-finals are on {on(when['Quarter-final'])}, the semi-finals on {on(when['Semi-final'])} and the final on "
-                f"{on(when['Final'])} at {when['Final']:%H:%M} at {ko[-1][5]}. The first two clubs of each zone play in them.")] if ko else []),
+                f"{on(when['Final'])} at {when['Final']:%H:%M} at {ko[-1]['venue']}. The first two clubs of each zone play in them.")] if ko else []),
             ("Is KHU Live the official Kenya Hockey Union website?", _SEO_NOT_OFFICIAL),
         ]))
 
@@ -6828,8 +6936,8 @@ def seo_team(team_slug: str):
     me = team_loose_key(name)
     res, fix = _seo_matches()
 
-    def mine(m):
-        return (m.get("league_short") or "").upper() in ("", short) and me in (
+    def mine(m):  # the play-offs too, but not a game whose other club is still a place in a table
+        return ((m.get("league_short") or "").upper() in ("", short) or m.get("playoff") and m.get("match_url") and short.startswith("NLM")) and me in (
             team_loose_key(m.get("home_team", "")), team_loose_key(m.get("away_team", "")))
     res = [m for m in res if mine(m)][:10]
     fix = [m for m in fix if mine(m)][:8]
@@ -6866,7 +6974,7 @@ def seo_team(team_slug: str):
            "url": f"{_seo.SITE}/teams/{team_slug}",
            "memberOf": {"@type": "SportsOrganization", "name": t["league"]},
            "location": {"@type": "Place", "address": {"@type": "PostalAddress", "addressCountry": "KE"}}}]
-    ld += [_seo.event_ld(m, _parse_match_date, t["league"]) for m in fix[:5]]
+    ld += [_seo.event_ld(m, _parse_match_date, m["league"] if m.get("playoff") else t["league"]) for m in fix[:5]]
     return _seo_html(_seo.page(
         path=f"/teams/{team_slug}",
         title=(f"{name}: {pos} in the {t['league']} {year}, results & fixtures | KHU Live" if pos
@@ -7977,6 +8085,8 @@ def _listed(page: str, lists=("live", "results", "fixtures")) -> tuple:
     """(list, game) for a game's page, KHU's or our own, as our lists have it; (None, None) for a game that is in none."""
     fr = cache.get("fixtures_results") or {}
     where = [(key, m) for key in lists for m in fr.get(key) or []]
+    if page.startswith("game:nlm-po-"):
+        where += [("fixtures", {**m, "match_url": ""}) for m in _playoff_fixtures() if m["match_url"]]
     found = _mplan.on_page([m for _, m in where], page)
     return next(((key, m) for key, m in where if m is found), (None, None))
 
@@ -8031,8 +8141,7 @@ def _match_plan(m: dict) -> dict:
 def calendar_file(request: Request, match: str = Query(max_length=500)):
     """A game to come as a calendar file (iPhone, Mac, Outlook). Android and the web use the Google address in /api/match."""
     _rate_limit(request, "calendar", 60, 60)
-    fixtures = (cache.get("fixtures_results") or {}).get("fixtures") or []
-    m = _mplan.on_page(fixtures, match)
+    key, m = _listed(match, ("fixtures",))
     m = m and {**_with_status([m])[0], "match_url": match}
     if not m or "calendar" not in _match_plan(m):
         raise HTTPException(status_code=404, detail="No such game to come.")
@@ -8084,7 +8193,8 @@ def _league_game(page: str):
     key, m = _listed(page)
     if not m:
         return None
-    return {**_with_status([m])[0], "is_live": key == "live", "votes_under": [x for x in (m.get("match_url"), _mplan.own_page(m)) if x]}
+    return {**_with_status([m])[0], "is_live": key == "live", "votes_under": [x for x in (m.get("match_url"), _mplan.own_page(m)) if x],
+            **({"knockout": True} if m.get("playoff") else {})}
 
 
 class VoteInput(BaseModel):

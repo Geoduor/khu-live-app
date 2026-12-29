@@ -61,7 +61,7 @@ def kenya_now() -> datetime:
 # ── Match identity ────────────────────────────────────────────────────────
 def match_ids(m: dict) -> list:
     """What a match is known by: its page at KHU, and our own page of it, which it had before KHU made one."""
-    return [x for x in ((m.get("match_url") or "").strip(), match_plan.own_page(m)) if x] or ["|".join([
+    return [x for x in dict.fromkeys(((m.get("match_url") or "").strip(), match_plan.own_page(m))) if x] or ["|".join([
         (m.get("league_short") or "").strip().lower(),
         (m.get("home_team") or "").strip().lower(),
         (m.get("away_team") or "").strip().lower(),
@@ -175,7 +175,7 @@ def render(event: dict) -> dict:
         many = "" if p["goals"] == 1 else f" {p['goals']} goals"
         title, body = f"{p['name']} scored{many}", f"{_versus(m, s)} · {league}"
     else:
-        title, body = f"Full time: {_versus(m, s)}", league
+        title, body = f"Full time: {_versus(m, s)}", ". ".join(x for x in (m.get("score_note"), league) if x)
     tag = hashlib.sha1(f"{match_id(m)}{min(event['player']['ids']) if kind == 'scorer' else ''}".encode()).hexdigest()[:12]
     return {"title": title, "body": body, "url": match_link(m), "tag": f"{'player' if kind == 'scorer' else 'match'}-{tag}"}
 

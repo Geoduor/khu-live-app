@@ -548,7 +548,7 @@ def results_page(results: list, fixtures: list, parse, leagues: dict, team_slugs
     def row(d, m):
         o = outcome(m)
         return {"label": f"{d.hour}:{d.minute:02d}" if d.hour or d.minute else "", "home": m["home_team"], "away": m["away_team"],
-                "hs": m.get("home_score"), "as_": m.get("away_score"), "winner": o[0] if o else "",
+                "hs": m.get("home_score"), "as_": m.get("away_score"), "winner": o[0] if o else "", "note": m.get("playoff") and m.get("score_note") or "",
                 "home_href": f"/teams/{team_slugs[m['home_team']]}" if m["home_team"] in team_slugs else "",
                 "away_href": f"/teams/{team_slugs[m['away_team']]}" if m["away_team"] in team_slugs else ""}
 
@@ -709,4 +709,4 @@ def fixtures_page(fixtures: list, parse, leagues: dict, team_slugs: dict, tourna
                 app_link="/#/fixtures", kicker="Every league",
                 lead="Upcoming Kenya Hockey Union league games by day and ground, with start times.",
                 chips=[(len(ahead), "games coming up" if len(ahead) != 1 else "game coming up")] if ahead else [],
-                jsonld=[sp.event_ld({**m, "venue": _ground(m)}, parse, league(m)[1]) for _, m in listed[:20] if not m.get("playoff")], faq=faq)
+                jsonld=[sp.event_ld({**m, "venue": _ground(m)}, parse, league(m)[1]) for _, m in listed[:20] if m.get("match_url") or not m.get("playoff")], faq=faq)  # not a play-off game that names places
