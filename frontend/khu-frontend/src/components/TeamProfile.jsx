@@ -6,7 +6,7 @@ import { useCrests } from "../hooks/useCrests";
 import { teamKey } from "../hooks/useFavorites";
 import { pillLabel } from "./LeaguePills";
 import FollowStar from "./FollowStar";
-import ReviewLink from "./ReviewLink";
+import ReviewLink, { ElevenLink } from "./ReviewLink";
 import TeamHistory from "./TeamHistory";
 import LoadingState from "./LoadingState";
 import EmptyState from "./EmptyState";
@@ -240,7 +240,10 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
           )}
 
           {activeTab === "squad" && (
-            <div className="tp-panel"><TeamPlayers now={squad} before={data.squad_before} onOpenPlayer={onOpenPlayer} /></div>
+            <div className="tp-panel">
+              {!old && <ElevenLink url={teamUrl} name={data.team_name || teamName} league={league || meLeague}>Pick your eleven</ElevenLink>}
+              <TeamPlayers now={squad} before={data.squad_before} onOpenPlayer={onOpenPlayer} />
+            </div>
           )}
         </>
       )}

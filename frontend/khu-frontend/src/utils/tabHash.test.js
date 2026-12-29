@@ -185,4 +185,12 @@ describe("tabHash", () => {
     expect(parseHash("#/?o=review&n=Butali").overlay).toBeNull(); // no league
     expect(parseHash("#/?o=review&l=PLM&s=19x").overlay).toBeNull();
   });
+  it("remembers a weekend's pictures and a team being picked", () => {
+    for (const overlay of [{ type: "poster", what: "results", league: "" }, { type: "poster", what: "fixtures", league: "PLM" }, { type: "eleven", side: "women-u21" },
+      { type: "eleven", url: "https://www.kenyahockeyunion.org/joomsport_team/butali/", name: "Butali Warriors", league: "PLM" }]) {
+      expect(parseHash(buildHash({ tab: "results", overlay })).overlay).toEqual(overlay);
+    }
+    expect(buildHash({ overlay: { type: "eleven", name: "Butali Warriors", league: "PLM" } })).toBe("#/?o=eleven&n=Butali+Warriors&l=PLM");
+    for (const bad of ["o=poster", "o=poster&w=photos", "o=poster&w=results&l=../x", "o=eleven", "o=eleven&k=men-u18", "o=eleven&u=https://evil.example/&n=x"]) expect(parseHash(`#/?${bad}`).overlay).toBeNull();
+  });
 });

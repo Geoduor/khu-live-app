@@ -72,7 +72,7 @@ export function box(ctx, x, y, w, h, fill = "rgba(255,255,255,.07)", r = 28) {
 
 async function fontsReady() {
   try {
-    await Promise.all(["800 40px 'Barlow Condensed'", "900 40px 'Barlow Condensed'", "600 40px Inter"].map((f) => document.fonts.load(f)));
+    await Promise.all(["700 40px 'Barlow Condensed'", "800 40px 'Barlow Condensed'", "900 40px 'Barlow Condensed'", "600 40px Inter", "700 40px Inter"].map((f) => document.fonts.load(f)));
   } catch { /* the phone's own fonts then */ }
 }
 
@@ -82,8 +82,11 @@ async function firstImage(addresses) {
   return null;
 }
 
-/** One picture. draw(ctx, images): images are those of `logos` (by name: an address, or some to try), loaded. at/of: its place in a set. */
-export async function poster({ draw, logos = {}, height = H, at = 0, of = 1 }) {
+/**
+ * One picture. draw(ctx, images): images are those of `logos` (by name: an address, or some to try), loaded. at/of: its
+ * place in a set. plain: without the pitch behind it.
+ */
+export async function poster({ draw, logos = {}, height = H, at = 0, of = 1, plain = false }) {
   await fontsReady();
   const names = Object.keys(logos);
   const [crest, ...found] = await Promise.all([loadImage(khuCrestUrl()), ...names.map((n) => firstImage(logos[n]))]);
@@ -91,7 +94,7 @@ export async function poster({ draw, logos = {}, height = H, at = 0, of = 1 }) {
   canvas.width = W; canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = INK.bg; ctx.fillRect(0, 0, W, height);
-  pitch(ctx, height, at * W - 70, Math.max(of, 3) * W - 140);
+  if (!plain) pitch(ctx, height, at * W - 70, Math.max(of, 3) * W - 140);
   draw(ctx, Object.fromEntries(names.map((n, i) => [n, found[i]])));
   footer(ctx, height, crest);
   return toBlob(canvas);
