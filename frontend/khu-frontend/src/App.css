@@ -1918,7 +1918,7 @@ button.fv-row:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
   font-size:var(--fs-xs); font-weight:800; color:var(--muted); font-variant-numeric:tabular-nums; text-align:center; }
 .mr-st-time{ color:var(--white); font-size:var(--fs-sm); }
 .mr-st-live{ color:var(--live); }
-.mr-st-off{ color:#a15c00; }
+.mr-st-off{ color:#a15c00; font-size:var(--fs-xs); letter-spacing:.03em; }
 :root[data-theme="dark"] .mr-st-off{ color:#f2b84b; }
 .mr-dot{ width:6px; height:6px; border-radius:50%; background:var(--live); animation:blink 1.2s infinite; }
 @media (prefers-reduced-motion: reduce){ .mr-dot{ animation:none; } }

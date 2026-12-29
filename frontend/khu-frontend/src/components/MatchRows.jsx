@@ -13,8 +13,10 @@ import { parseKhuDate, dayHeading, kickoff } from "../utils/khuDate";
  * page for it. Sharing lives on the match page.
  */
 
-/** The word beside a match that did not go as planned; the line under it says the rest (statusLine). */
-export const STATUS_SHORT = { postponed: "Off", rescheduled: "Moved", suspended: "Stopped", abandoned: "Stopped", cancelled: "Off" };
+/** The mark beside a match that did not go as planned; the line under it says the rest (statusLine). */
+const STATUS_SHORT = {
+  postponed: "PPD", rescheduled: "MOVED", suspended: "STOP", abandoned: "ABD", cancelled: "OFF", awarded: "AWD",
+};
 const STATUS_WORD = {
   postponed: "postponed", rescheduled: "moved", suspended: "suspended", abandoned: "abandoned",
   cancelled: "cancelled", awarded: "awarded",
@@ -131,9 +133,9 @@ function MatchRow({ m, onOpenMatch, openVersus, isFavorite }) {
 
   let label;
   let kind;
-  if (off) { label = STATUS_SHORT[info.status] || info.status; kind = "off"; }
+  if (off) { label = STATUS_SHORT[info.status] || info.status.toUpperCase().slice(0, 5); kind = "off"; }
   else if (state === "LIVE") { label = <><span className="mr-dot" aria-hidden="true" />LIVE</>; kind = "live"; }
-  else if (state === "FT") { label = "FT"; kind = "ft"; }
+  else if (state === "FT") { label = info && info.status === "awarded" ? "AWD" : "FT"; kind = "ft"; }
   else { label = kickoff(m.date) || "TBC"; kind = "time"; }
 
   const spoken = [

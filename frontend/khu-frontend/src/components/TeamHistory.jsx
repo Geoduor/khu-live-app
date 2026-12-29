@@ -6,6 +6,7 @@ import LoadingState from "./LoadingState";
 import TeamLogo from "./TeamLogo";
 import { useCrests } from "../hooks/useCrests";
 import { shortDate } from "../utils/khuDate";
+import { wdl } from "../utils/record";
 
 /** The league a team played a season in: the one of most of its games. */
 function leagueOf(matches) {
@@ -50,12 +51,12 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
       <div className="th-total">
         <span className="th-total-label">All seasons · {seasons.length === 1 ? seasons[0].season : `${seasons[seasons.length - 1].season}–${seasons[0].season}`}</span>
         <dl className="tp-stats">
-          <div><dd>{t.played}</dd><dt>Played</dt></div>
-          <div><dd>{t.won}</dd><dt>Won</dt></div>
-          <div><dd>{t.drawn}</dd><dt>Drawn</dt></div>
-          <div><dd>{t.lost}</dd><dt>Lost</dt></div>
-          <div><dd>{t.goals_for}</dd><dt>Scored</dt></div>
-          <div><dd>{t.goals_against}</dd><dt>Let in</dt></div>
+          <div><dd>{t.played}</dd><dt>P</dt></div>
+          <div><dd>{t.won}</dd><dt>W</dt></div>
+          <div><dd>{t.drawn}</dd><dt>D</dt></div>
+          <div><dd>{t.lost}</dd><dt>L</dt></div>
+          <div><dd>{t.goals_for}</dd><dt>GF</dt></div>
+          <div><dd>{t.goals_against}</dd><dt>GA</dt></div>
         </dl>
       </div>
       <ClubHonours teamName={teamName} data={data} league={league} onOpenVersus={onOpenVersus} />
@@ -66,7 +67,7 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
           <section key={s.season} className="th-season">
             <button type="button" className="th-season-h" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? "" : s.season)}>
               <span className="th-year">{s.season}</span>
-              <span className="th-rec">{main && <b>{main}</b>}Won {s.won}, drew {s.drawn}, lost {s.lost}</span>
+              <span className="th-rec">{main && <b>{main}</b>}P{s.played} · {wdl(s)} · {s.goals_for}–{s.goals_against}</span>
               <span className="th-chev" aria-hidden="true">▾</span>
             </button>
             {isOpen && (
@@ -83,7 +84,7 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
                     <TeamLogo src={crest(m.opponent)} name={m.opponent} className="tp-crest" />
                     <span className="tp-opp">
                       <span className="tp-opp-name">{m.opponent}</span>
-                      <span className="tp-opp-sub">{[shortDate(m.date), `${m.home ? "home" : "away"}${m.venue ? ` at ${m.venue}` : ""}`, other(m)].filter(Boolean).join(", ")}</span>
+                      <span className="tp-opp-sub">{[shortDate(m.date), m.home ? "H" : "A", m.venue, other(m)].filter(Boolean).join(" · ")}</span>
                     </span>
                     <span className="tp-score">{m.goals_for}–{m.goals_against}</span>
                   </button>

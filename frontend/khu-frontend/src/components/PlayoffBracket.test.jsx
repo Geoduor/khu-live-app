@@ -1,41 +1,36 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 const seed = (name, place, url = `https://k/t/${name}`) => ({ name, team_url: url, logo_url: "", seed_label: place });
 const after = (name) => ({ name, team_url: "", logo_url: "", seed_label: "" });
-const DATA = {
-  quarter_finals: [{ id: "QF1", venue: "Impala Club", date: "2026-11-27 15:00", home: seed("Ulinzi Patriots", "1st, Eastern Zone"), away: seed("To be decided", "2nd, Central Zone", "") }],
-  semi_finals: [{ id: "SF1", venue: "Impala Club", date: "2026-11-28 13:00", home: after("Winner of quarter-final 1"), away: after("Winner of quarter-final 2") }],
-  third_place: { id: "3RD", venue: "Impala Club", date: "2026-11-29 09:00", home: after("Loser of semi-final 1"), away: after("Loser of semi-final 2") },
-  final: { id: "FINAL", venue: "Impala Club", date: "2026-11-29 11:00", home: after("Winner of semi-final 1"), away: after("Winner of semi-final 2") },
-};
-vi.mock("../api", () => ({ teamLogoUrl: (u) => u, peekPlayoffBracket: () => DATA, getPlayoffBracket: () => Promise.resolve(DATA) }));
+const bracket = (when = {}, venue = "") => ({
+  quarter_finals: [{ id: "QF1", venue, date: when.qf || "", home: seed("Ulinzi Patriots", "1st, Eastern Zone"), away: seed("To be decided", "2nd, Central Zone", "") }],
+  semi_finals: [{ id: "SF1", venue, date: when.sf || "", home: after("Winner of quarter-final 1"), away: after("Winner of quarter-final 2") }],
+  third_place: { id: "3RD", venue, date: when.f || "", home: after("Loser of semi-final 1"), away: after("Loser of semi-final 2") },
+  final: { id: "FINAL", venue, date: when.f || "", home: after("Winner of semi-final 1"), away: after("Winner of semi-final 2") },
+});
+let data;
+vi.mock("../api", () => ({ teamLogoUrl: (u) => u, peekPlayoffBracket: () => data, getPlayoffBracket: () => Promise.resolve(data) }));
 import PlayoffBracket from "./PlayoffBracket";
 
-const on = (y, m, d) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(y, m, d, 9, 0)); };
-afterEach(() => vi.useRealTimers());
-
 describe("The National League play-offs", () => {
-  it("names every place in words, and opens a club", () => {
-    on(2026, 10, 1);
+  it("names every place, opens a club, and says that the dates are yet to be set", () => {
+    data = bracket();
     const open = vi.fn();
-    render(<PlayoffBracket onBack={() => {}} onOpenTeam={open} />);
+    const { container } = render(<PlayoffBracket onBack={() => {}} onOpenTeam={open} />);
     expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Quarter-finals", "Semi-finals", "Third place", "Final"]);
     expect(screen.getByText("1st, Eastern Zone")).toBeInTheDocument();
-    expect(screen.getByText("Fri 27 Nov, 15:00")).toBeInTheDocument();
-    expect(screen.queryByText(/have passed/)).toBeNull();
+    expect(screen.getByText(/^The dates are yet to be set\. The clubs shown are first and second/)).toBeInTheDocument();
+    expect(container.querySelector(".bracket-match-meta")).toBeNull(); // no empty line on every game
     fireEvent.click(screen.getByRole("button", { name: /Ulinzi Patriots/ }));
     expect(open).toHaveBeenCalledWith("https://k/t/Ulinzi Patriots", "Ulinzi Patriots");
     expect(screen.getAllByRole("button")).toHaveLength(2); // Back, and the one club that is known
   });
-  it("says so when the dates have passed and there is still no result", () => {
-    on(2026, 11, 29);
+  it("shows the day and the ground once they are set", () => {
+    data = bracket({ qf: "2027-02-05 15:00", sf: "2027-02-06 13:00", f: "2027-02-07 11:00" }, "Impala Club");
     render(<PlayoffBracket onBack={() => {}} onOpenTeam={() => {}} />);
-    expect(screen.getByText(/These dates have passed, but KHU's website shows no results or new dates yet/)).toBeInTheDocument();
-  });
-  it("still on the day of the final it says nothing of the kind", () => {
-    on(2026, 10, 29);
-    render(<PlayoffBracket onBack={() => {}} onOpenTeam={() => {}} />);
-    expect(screen.queryByText(/have passed/)).toBeNull();
+    expect(screen.getByText(/^Fri 5 Feb(?: 2027)?, 15:00$/)).toBeInTheDocument();
+    expect(screen.getAllByText("Impala Club")).toHaveLength(4);
+    expect(screen.queryByText(/yet to be set/)).toBeNull();
   });
 });

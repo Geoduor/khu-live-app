@@ -8,7 +8,6 @@ import HomeKenya from "./HomeKenya";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
-import { STATUS_SHORT } from "./MatchRows";
 import { parseKhuDate } from "../utils/khuDate";
 import { FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
@@ -110,9 +109,9 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   const hw = scored && m.home_score > m.away_score;
   const aw = scored && m.away_score > m.home_score;
   const when = mode === "live" ? "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
-    : info && info.status !== "awarded" ? STATUS_SHORT[info.status] || info.status
+    : info && info.status !== "awarded" ? info.status.toUpperCase()
       : mode === "fixtures" ? [dayLabel(d), d && hasTime(d) && hhmm(d)].filter(Boolean).join(", ")
-        : d ? DAYS[d.getDay()] : "";
+        : `${d ? DAYS[d.getDay()] : ""} · FT`;
   const row = (name, logo, score, won, lost) => (
     <span className={`hm-mrow ${won ? "hm-won" : ""} ${lost ? "hm-lost" : ""}`}>
       <TeamLogo src={logo} name={name} className="hm-crest-sm" />

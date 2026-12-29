@@ -89,7 +89,9 @@ Check a new or changed screen against these before opening a PR.
 
 1. **One main button.** At most one solid red button (`.btn-main`, or `.ma-main` on match pages): the thing most fans
    need there right now. The others are quiet (`.btn-quiet`). What is needed once in a while goes one tap deeper.
-2. **Plain words.** Won, drawn, lost, scored, let in; "2nd, Premier League Men"; "In 18 days"; "Off", not "PPD".
+2. **Hockey's own terms** for the game itself: P, W, D, L, GF, GA, GD, Pts, H, A, FT, PPD, Form, "W7 D1 L1"
+   (`wdl` in `utils/record.js`). Don't spell them out as "won" or "let in" (Geofry, 29 December 2026). Everything
+   around the game, such as an order or a setting, is said in ordinary words.
 3. **Show how far it is**, for anything that takes time: an order, a cup that is on.
 4. **Show the thing itself**: a club's crest, a product's picture.
 5. **Names, not codes.** Leagues go through `pillLabel` or `cardLabel` (LeaguePills.jsx), so KHU's "PLM" never reaches a

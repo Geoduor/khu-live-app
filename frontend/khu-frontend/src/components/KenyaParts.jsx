@@ -9,7 +9,6 @@ import Flag from "./Flag";
 const FIRST = 6; // rows of a list before "Show all"
 
 export const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
-export const wdl = (r) => `${r.won} won, ${r.drawn} drawn, ${r.lost} lost`;
 export const played = (g) => g.for != null;
 export const dates = (e) => weekdayRange({ start_date: e.start, end_date: e.end });
 /** "Champions, 4 teams", "8th of 12 teams", or "" for test matches and while a tournament is on. */

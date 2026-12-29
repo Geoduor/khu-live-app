@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStats, peekStats } from "../api";
 import { shortDate } from "../utils/khuDate";
+import { wdl } from "../utils/record";
 import { renderScorersCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
@@ -60,12 +61,12 @@ function CardCount({ player }) {
 
 // [name on the button, words under the value, words under the club]
 const CLUBS = {
-  attack: ["Scored", (r) => `${(r.value / r.games).toFixed(1)} a game`],
-  defence: ["Let in", (r) => `${(r.value / r.games).toFixed(1)} a game`],
+  attack: ["Goals for", (r) => `${(r.value / r.games).toFixed(1)} a game`],
+  defence: ["Goals against", (r) => `${(r.value / r.games).toFixed(1)} a game`],
   clean_sheets: ["Clean sheets", (r) => `in ${games(r.games)}`],
   unbeaten: ["Unbeaten", (r, now) => (r.on && now ? "still going" : "in a row")],
-  home: ["Home", () => "points", (r) => `${r.won} won, ${r.drawn} drawn, ${r.lost} lost`],
-  away: ["Away", () => "points", (r) => `${r.won} won, ${r.drawn} drawn, ${r.lost} lost`],
+  home: ["Home", () => "points", wdl],
+  away: ["Away", () => "points", wdl],
 };
 
 function Clubs({ teams, now, leagueShort, onOpenTeam }) {

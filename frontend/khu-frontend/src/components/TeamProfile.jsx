@@ -19,8 +19,6 @@ import TeamPlayers from "./TeamPlayers";
 function splitDateTime(s) {
   return { day: friendlyDate(s).split(" · ")[0], time: kickoff(s) };
 }
-/** KHU's "H" and "A" beside a game; anything else is the name of a ground. */
-const where = (v) => ({ H: "home", A: "away" })[v] || v || "";
 
 // Everything below renders API text as React text nodes only (never HTML).
 export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenPlayer, onOpenMatch, onOpenVersus, isFavorite, toggleFavorite }) {
@@ -85,16 +83,16 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
               <div className="tp-hero-stats">
                 {summary && (
                   <dl className="tp-stats">
-                    <div><dd>{summary.won}</dd><dt>Won</dt></div>
-                    <div><dd>{summary.drawn}</dd><dt>Drawn</dt></div>
-                    <div><dd>{summary.lost}</dd><dt>Lost</dt></div>
-                    <div><dd>{summary.goals_for}</dd><dt>Scored</dt></div>
-                    <div><dd>{summary.goals_against}</dd><dt>Let in</dt></div>
+                    <div><dd>{summary.won}</dd><dt>W</dt></div>
+                    <div><dd>{summary.drawn}</dd><dt>D</dt></div>
+                    <div><dd>{summary.lost}</dd><dt>L</dt></div>
+                    <div><dd>{summary.goals_for}</dd><dt>GF</dt></div>
+                    <div><dd>{summary.goals_against}</dd><dt>GA</dt></div>
                   </dl>
                 )}
                 {form.length > 0 && (
                   <div className="tp-form">
-                    <span className="tp-form-label">Last {form.length}</span>
+                    <span className="tp-form-label">Form</span>
                     <div className="form-dots">
                       {form.map((f, i) => (
                         <div key={i} className={`form-dot tp-form-dot form-${f === "?" ? "unknown" : f}`}>{f}</div>
@@ -156,7 +154,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                           <TeamLogo src={crest(f.opponent)} name={f.opponent} className="tp-crest" />
                           <span className="tp-opp">
                             <span className="tp-opp-name">{f.opponent}</span>
-                            {f.venue && <span className="tp-opp-sub">{where(f.venue)}</span>}
+                            {f.venue && <span className="tp-opp-sub">{f.venue}</span>}
                           </span>
                         </>
                       );
@@ -194,7 +192,7 @@ export default function TeamProfile({ teamUrl, teamName, league, onBack, onOpenP
                           <TeamLogo src={crest(r.opponent)} name={r.opponent} className="tp-crest" />
                           <span className="tp-opp">
                             <span className="tp-opp-name">{r.opponent}</span>
-                            <span className="tp-opp-sub">{[splitDateTime(r.date).day, where(r.venue)].filter(Boolean).join(", ")}</span>
+                            <span className="tp-opp-sub">{[splitDateTime(r.date).day, r.venue].filter(Boolean).join(" · ")}</span>
                           </span>
                           <span className="tp-score">{String(r.result || "").replace(/\s*-\s*/, "–")}</span>
                         </>

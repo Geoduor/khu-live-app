@@ -55,9 +55,9 @@ describe("TeamHistory", () => {
   it("shows the record over all seasons, the newest season open", async () => {
     render(<TeamHistory teamName="Wazalendo" league="PLM" />);
     expect(await screen.findByText(/All seasons · 2023–2026/)).toBeTruthy();
-    expect(screen.getByText("Sailors").closest("button")).toHaveTextContent(/6 Dec 2026, away/);
-    expect(screen.getByText("Butali Warriors").closest("button")).toHaveTextContent(/13 Dec 2026, home/);
-    expect(screen.getByText("2026").closest("button")).toHaveTextContent("2026Premier MenWon 1, drew 1, lost 0"); // the league once, not on every game
+    expect(screen.getByText("Sailors").closest("button")).toHaveTextContent(/6 Dec 2026 · A/);
+    expect(screen.getByText("Butali Warriors").closest("button")).toHaveTextContent(/13 Dec 2026 · H/);
+    expect(screen.getByText("2026").closest("button")).toHaveTextContent("2026Premier MenP2 · W1 D1 L0 · "); // the league once, not on every game
     expect(screen.queryByText("Kenya Police")).toBeNull();
   });
   it("opens an older season, and a game opens every meeting with that team", async () => {

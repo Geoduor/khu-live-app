@@ -52,14 +52,14 @@ describe("Head-to-head from a team's page", () => {
     expect(screen.queryByRole("button", { name: /Follow/ })).toBeNull();
     answer.now = null;
   });
-  it("says it in plain words: the place, home or away, and the crest of the other club", async () => {
+  it("shows the place, W D L GF GA, H or A, and the crest of the other club", async () => {
     answer.now = { ...PROFILE, position: 2, league: "Premier League Men", season_summary: { won: 10, drawn: 7, lost: 1, goals_for: 42, goals_against: 20 },
       recent_results: [{ date: "13-12-2026 15:00", opponent: "Wazalendo", result: "3 - 1", outcome: "W", venue: "A" }] };
     const { container } = render(<TeamProfile teamUrl="/t/butali" teamName="Butali Warriors" league="PLM" onBack={() => {}} />);
     expect(await screen.findByText("2nd, Premier League Men")).toBeTruthy();
-    expect([...container.querySelectorAll(".tp-stats dt")].map((x) => x.textContent)).toEqual(["Won", "Drawn", "Lost", "Scored", "Let in"]);
+    expect([...container.querySelectorAll(".tp-stats dt")].map((x) => x.textContent)).toEqual(["W", "D", "L", "GF", "GA"]);
     const row = screen.getByText("Wazalendo").closest(".tp-match");
-    expect(row).toHaveTextContent(/WazalendoSun 13 Dec(?: 2026)?, away3–1/);
+    expect(row).toHaveTextContent(/WazalendoSun 13 Dec(?: 2026)? · A3–1/);
     expect(row.querySelector("img")).toHaveAttribute("src", "https://k/waza.png");
     answer.now = null;
   });

@@ -116,7 +116,7 @@ export default function PlayerProfile({ playerId, onBack, onOpenTeam, onOpenMatc
               <div className="profile-block-title">This season</div>
               <div className="pl-stats">
                 <div><b>{data.goals}</b><span>{data.goals === 1 ? "Goal" : "Goals"}</span></div>
-                {data.has_stat_line && <div><b>{data.appearances}</b><span>{data.appearances === 1 ? "Game" : "Games"}</span></div>}
+                {data.has_stat_line && <div><b>{data.appearances}</b><span>Apps</span></div>}
                 {COLOURS.map((c) => (data.has_stat_line || data[`${c}_cards`] > 0) && <div key={c}><b>{data[`${c}_cards`]}</b><span>{c[0].toUpperCase() + c.slice(1)} {data[`${c}_cards`] === 1 ? "card" : "cards"}</span></div>)}
               </div>
               <div className="ts-note">KHU&apos;s match sheets name players for some games only, so there may be more.</div>

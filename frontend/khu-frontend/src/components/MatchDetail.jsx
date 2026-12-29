@@ -157,7 +157,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
 
           {buildEvents(data.scorers, data.cards).length > 0 && (
             <div className="md-events md-card">
-              <div className="md-events-title">Goals and cards</div>
+              <div className="md-events-title">Match events</div>
               {buildEvents(data.scorers, data.cards).map((e) => <EventRow key={e.i} e={e} onOpenPlayer={onOpenPlayer} />)}
               {data.scorers?.length < data.home_score + data.away_score && <p className="md-events-note">{data.scorers.length || "None"} of the {data.home_score + data.away_score} goals {data.scorers.length === 1 ? "is" : "are"} named{data.scorers_from === "khu" ? " on KHU's match sheet" : ""}.</p>}
             </div>

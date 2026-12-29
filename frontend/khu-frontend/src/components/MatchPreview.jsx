@@ -57,8 +57,8 @@ export default function MatchPreview({ a, b, league = "", onOpenPlayer }) {
     line("Place", (r) => r.position, false, (r) => ordinal(r.position)),
     line("Points", (r) => r.points),
     ["Last five", <Form row={found.a} />, <Form row={found.b} />, 0],
-    line("Goals a game", (r) => aGame(r.goals_for, r)),
-    line("Let in a game", (r) => aGame(r.goals_against, r), false),
+    line("GF per game", (r) => aGame(r.goals_for, r)),
+    line("GA per game", (r) => aGame(r.goals_against, r), false),
     (best(found.a) || best(found.b)) && ["Top scorer", <Scorer row={found.a} />, <Scorer row={found.b} />, 0],
   ].filter(Boolean);
   return (

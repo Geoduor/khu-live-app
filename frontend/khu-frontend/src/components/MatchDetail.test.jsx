@@ -30,7 +30,7 @@ describe("MatchDetail score card", () => {
   it("no comparison once the game has been played", async () => {
     render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
     await screen.findByText("Full time");
-    expect(screen.queryByText("Goals a game")).toBeNull();
+    expect(screen.queryByText("GF per game")).toBeNull();
   });
   it("a finished match: league, Full time, score, friendly date and venue", async () => {
     render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
@@ -46,7 +46,7 @@ describe("MatchDetail score card", () => {
     expect(await screen.findByText("Upcoming")).toBeTruthy();
     expect(screen.getByText("13:00")).toBeTruthy();
     expect(screen.getByText("Kick-off")).toBeTruthy();
-    expect(await screen.findByText("Goals a game")).toBeTruthy(); // the two clubs side by side, only before the game
+    expect(await screen.findByText("GF per game")).toBeTruthy(); // the two clubs side by side, only before the game
   });
   it("a match that is near says when it is, and its time stands there once", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -60,7 +60,7 @@ describe("MatchDetail score card", () => {
     render(<MatchDetail matchUrl="old" onBack={() => {}} onOpenTeam={() => {}} />);
     expect(await screen.findByText("No score yet")).toBeTruthy();
     expect(screen.queryByText("Directions")).toBeNull();
-    expect(screen.queryByText("Goals a game")).toBeNull();
+    expect(screen.queryByText("GF per game")).toBeNull();
   });
   it("a game that was moved or postponed says so; only one that will be played shows the way", async () => {
     const { unmount } = render(<MatchDetail matchUrl="moved" onBack={() => {}} onOpenTeam={() => {}} />);
@@ -78,7 +78,7 @@ describe("MatchDetail score card", () => {
   it("goals and cards by minute, and how many goals have no name", async () => {
     const open = vi.fn();
     render(<MatchDetail matchUrl="sheet" onBack={() => {}} onOpenTeam={() => {}} onOpenPlayer={open} />);
-    await screen.findByText("Goals and cards");
+    await screen.findByText("Match events");
     expect([...document.querySelectorAll(".md-ev-row")].map((r) => r.textContent)).toEqual(["Goal: Ketane Okoth 10'", "Yellow card: Asher Ochieng 40'", "Goal: Godfrey Fedha 55'"]);
     expect(screen.getByText("2 of the 3 goals are named on KHU's match sheet.")).toBeInTheDocument();
     expect(screen.getByText("Sat 24 May 2025 · 13:00")).toBeInTheDocument(); // an old game, from our own record

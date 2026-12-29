@@ -48,14 +48,14 @@ describe("MatchRows", () => {
 
   it("a postponed match says so in plain words, with no score", () => {
     const { container } = render(<MatchRows matches={[fx({ home_score: 2, away_score: 1, status_info: { status: "postponed", reason: "Waterlogged pitch" } })]} />);
-    expect(screen.getByText("Off")).toBeTruthy();
+    expect(screen.getByText("PPD")).toBeTruthy();
     expect(screen.getByText(/Postponed — new date to be announced\. Reason: Waterlogged pitch/)).toBeTruthy();
     expect(container.querySelector(".mr-s")).toBeNull();
   });
 
   it("a stopped match shows the score when play stopped", () => {
     render(<MatchRows matches={[fx({ status_info: { status: "suspended", minute: 41, home_score: 1, away_score: 1 } })]} />);
-    expect(screen.getByText("Stopped")).toBeTruthy();
+    expect(screen.getByText("STOP")).toBeTruthy();
     expect(screen.getByText(/Play stopped at 41' with the score 1–1/)).toBeTruthy();
   });
 
