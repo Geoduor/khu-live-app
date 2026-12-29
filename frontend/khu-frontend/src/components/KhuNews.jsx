@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getKhuNews, peekKhuNews, teamLogoUrl } from "../api";
+import { getKhuNews, newsPictureUrl, peekKhuNews, pictureAgain, teamLogoUrl } from "../api";
 import { shortDate } from "../utils/khuDate";
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
@@ -20,10 +20,11 @@ function useKhuNews() {
   return { items, failed: failed && !items };
 }
 
-/** A post's picture; the paper icon where KHU has none or it does not load. */
-function Cover({ src }) {
-  const [broken, setBroken] = useState(false);
-  return <span className="nw-pic">{src && !broken ? <img src={teamLogoUrl(src)} alt="" loading="lazy" onError={() => setBroken(true)} /> : <PaperIcon size={24} />}</span>;
+/** A post's picture: our small copy of it, else the one on KHU's website. The paper icon where there is none or it does not load. */
+function Cover({ item, lead }) {
+  const [failed, setFailed] = useState(0);
+  const src = [item.pic && newsPictureUrl(item.pic, lead ? "cover" : "small"), teamLogoUrl(lead ? item.cover : item.image)].filter(Boolean)[failed];
+  return <span className="nw-pic">{src ? <img src={src} alt="" loading={lead ? "eager" : "lazy"} onError={(e) => { if (!pictureAgain(e.currentTarget)) setFailed(failed + 1); }} /> : <PaperIcon size={24} />}</span>;
 }
 
 /** The magazines are big files, so their size is worth knowing on mobile data. */
@@ -34,7 +35,7 @@ function Post({ item, lead }) {
   const kind = item.kind === "magazine" ? `Magazine${item.issue ? `, issue ${item.issue}` : ""}` : "News";
   return (
     <a className={`nw-post ${lead ? "nw-lead" : ""}`} href={item.pdf || item.url} target="_blank" rel="noopener noreferrer">
-      <Cover src={lead ? item.cover : item.image} />
+      <Cover item={item} lead={lead} />
       <span className="nw-txt">
         <small>{kind}</small>
         <b>{item.title}</b>

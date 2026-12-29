@@ -268,18 +268,19 @@ def faq_ld(qas: list) -> dict:
         {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in qas]}
 
 # ── pieces ───────────────────────────────────────────────────────────────────
-def logo_img(raw: str, api_base: str, name: str = "", size: int = 22) -> str:
-    """The team's crest (through the logo proxy), or its initials when there is none."""
+def logo_img(raw: str, name: str = "", size: int = 22) -> str:
+    """The team's crest, or its initials when there is none. It comes from the website the page is on, through the logo
+    proxy (/api/ in vercel.json): that is near and connected already, unlike the address of the edge Worker."""
     if raw and "kenyahockeyunion.org" in raw:
         from urllib.parse import quote
-        raw = f"{api_base}/api/logo?url={quote(raw, safe='')}"
-    if raw and raw.startswith("https://"):
+        raw = f"/api/logo?url={quote(raw, safe='')}"
+    if raw and raw.startswith(("https://", "/api/logo?")):
         return f'<img class="lg-logo" src="{e(raw)}" alt="" loading="lazy" width="{size}" height="{size}">'
     initials = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", name or "")[:2]).upper() or "?"
     return f'<span class="ini" aria-hidden="true">{e(initials)}</span>'
 
 
-def table_html(rows: list, team_slugs: dict, api_base: str, label: str = "") -> str:
+def table_html(rows: list, team_slugs: dict, label: str = "") -> str:
     named = f' aria-label="{e(label)}"' if label else ""
     out = [f'<table{named}><thead><tr><th>#</th><th class="t">Team</th><th>P</th><th>W</th><th>D</th><th>L</th>'
            '<th class="x">GD</th><th>Pts</th></tr></thead><tbody>']
@@ -289,7 +290,7 @@ def table_html(rows: list, team_slugs: dict, api_base: str, label: str = "") -> 
         link = f'<a href="/teams/{e(s)}">{e(name)}</a>' if s else e(name)
         pos = r.get("position") or i + 1
         lead = ' class="lead1"' if str(pos) == "1" else ""
-        out.append(f'<tr{lead}><td><span class="pos">{e(pos)}</span></td><td class="t"><span class="tn">{logo_img(r.get("team_logo_url", ""), api_base, name)}<span>{link}</span></span></td>'
+        out.append(f'<tr{lead}><td><span class="pos">{e(pos)}</span></td><td class="t"><span class="tn">{logo_img(r.get("team_logo_url", ""), name)}<span>{link}</span></span></td>'
                    f'<td>{e(r.get("played"))}</td><td>{e(r.get("won"))}</td><td>{e(r.get("drawn"))}</td><td>{e(r.get("lost"))}</td>'
                    f'<td class="x">{e(r.get("goal_diff"))}</td><td class="pts">{e(r.get("points"))}</td></tr>')
     out.append("</tbody></table>")
@@ -320,7 +321,7 @@ def _leaders(group: list) -> str:
     return (", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else said[0]) + "."
 
 
-def top_tables_html(leagues: list, team_slugs: dict, api_base: str) -> str:
+def top_tables_html(leagues: list, team_slugs: dict) -> str:
     """The Leagues page: the top of every table, Premier then Super then National League (its zones together),
     each with a link to the full one. leagues: [{slug, name, tier, gender, zone, rows}] in the app's order."""
     tiers = {}
@@ -340,7 +341,7 @@ def top_tables_html(leagues: list, team_slugs: dict, api_base: str) -> str:
             whole = len(rows) <= TOP_ROWS + 1      # never hide a single team
             more = "Results and fixtures" if whole else f"All {len(rows)} teams, results and fixtures"
             out.append(f'<section><h3><a href="{href}">{e(lg["name"])}</a></h3>'
-                       + table_html(rows if whole else rows[:TOP_ROWS], team_slugs, api_base, f'{lg["name"]} table')
+                       + table_html(rows if whole else rows[:TOP_ROWS], team_slugs, f'{lg["name"]} table')
                        + f'<a class="all" href="{href}">{more}</a></section>')
         out.append("</div>")
     return "".join(out)
@@ -362,7 +363,7 @@ def off(m: dict) -> str:
 
 
 def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
-                 logos: dict = None, api_base: str = "") -> str:
+                 logos: dict = None) -> str:
     """Results or fixtures as small score cards (winner in bold, crest beside each team)."""
     if not matches:
         return '<p class="lead">None right now.</p>'
@@ -386,7 +387,7 @@ def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
             else:
                 cls = "win" if mine > theirs else ("draw" if mine == theirs else "")
                 sc = e(mine)
-            logo = logo_img(m.get(f"{'home' if n == m.get('home_team') else 'away'}_logo_url") or logos.get(n, ""), api_base, n)
+            logo = logo_img(m.get(f"{'home' if n == m.get('home_team') else 'away'}_logo_url") or logos.get(n, ""), n)
             return f'<div class="mc-row {cls}">{logo}<span>{team(n)}</span><span class="sc">{sc}</span></div>'
         out.append(f'<li class="mc"><div class="mc-when">{when}</div>'
                    f'{row(m.get("home_team", ""), hs, as_)}{row(m.get("away_team", ""), as_, hs)}</li>')

@@ -214,10 +214,15 @@ def _client_ip(request: Request) -> str:
 # ── Generic per-IP rate limiter (in-memory, fixed sliding window) ──
 _rate_hits: dict = {}
 _RATE_MAX_KEYS = 20000
+# Whoever comes through the website (khulive.co.ke/api/...) shares one of Vercel's few addresses; the Worker says so and
+# lets no more than 300 requests a minute of such an address through. A limit meant for one visitor is this much higher then.
+SHARED_TIMES = 3
 
 
 def _rate_limit(request: Request, bucket: str, limit: int, window_seconds: int = 60):
     """Raise 429 if this client already made `limit` calls to `bucket` in the window."""
+    if _from_edge(request) and request.headers.get("x-edge-shared") == "1":
+        limit *= SHARED_TIMES
     now = time.time()
     key = (bucket, window_seconds, _client_ip(request))
     hits = [t for t in _rate_hits.get(key, []) if now - t < window_seconds]
@@ -6599,7 +6604,6 @@ import seo_pages as _seo
 import seo_kenya as _seok
 import seo_tournaments as _seot
 
-SEO_API_BASE = os.environ.get("PUBLIC_API_BASE", "https://khu-edge.geoduor.workers.dev").rstrip("/")
 _SEO_HEADERS = {"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"}
 
 
@@ -6664,7 +6668,7 @@ def _seo_logos() -> dict:
 
 
 def _seo_mh(items: list, team_slugs: dict, results: bool) -> str:
-    return _seo.matches_html(items, _parse_match_date, team_slugs, results, logos=_seo_logos(), api_base=SEO_API_BASE)
+    return _seo.matches_html(items, _parse_match_date, team_slugs, results, logos=_seo_logos())
 
 
 def _app_league_link(key: str) -> str:
@@ -6682,7 +6686,7 @@ def seo_leagues_index():
         path="/leagues/", title=f"Kenya hockey league tables {year} — all leagues | KHU Live",
         description=f"Every Kenya hockey league table for {year}: Premier League Men and Women, Super League and National League zones, with results and fixtures.",
         h1=f"Kenya hockey league tables {year}", crumbs=[("KHU Live", "/"), ("League tables", "/leagues/")],
-        body=_seo.top_tables_html(leagues, teams, SEO_API_BASE), app_link="/#/table", kicker=f"{year} season",
+        body=_seo.top_tables_html(leagues, teams), app_link="/#/table", kicker=f"{year} season",
         lead="Live tables for every Kenya Hockey Union league, updated through the day: Premier League, Super League "
              "and the National League zones, for men and women.",
         chips=[(len(leagues), "leagues"), (len(teams), "teams")], updated=_seo_updated()))
@@ -6757,7 +6761,7 @@ def seo_league(league_slug: str):
     latest = f"The latest was {_seo_said(res[0], True)}." if res else f"No {name} results have been recorded yet this season."
     nxt = next((m for m in fix if not _seo.off(m)), None)
     upcoming = f"Next up: {_seo_said(nxt, False)}." if nxt else f"No {name} matches are scheduled right now."
-    body = (_seo.qa(f"Who is top of the {name} table?", lead, _seo.table_html(rows, team_slugs, SEO_API_BASE))
+    body = (_seo.qa(f"Who is top of the {name} table?", lead, _seo.table_html(rows, team_slugs))
             + _seo.qa(f"What are the latest {name} results?", latest, _seo_mh(res, team_slugs, True) if res else "")
             + _seo.qa(f"When is the next {name} match?", upcoming, _seo_mh(fix, team_slugs, False) if fix else "")
             + '<h2>Other Kenya hockey leagues</h2><ul class="links">'
@@ -6855,7 +6859,7 @@ def seo_team(team_slug: str):
                       f"{_seo_said(nxt, False)}." if nxt else f"{name} have no matches scheduled right now.",
                       _seo_mh(fix, team_slugs, False) if fix else "")
             + _seo.qa(f"Where are {name} in the {t['league']} table?",
-                      where, _seo.table_html(table, team_slugs, SEO_API_BASE))
+                      where, _seo.table_html(table, team_slugs))
             + f'<h2>More from the {_seo.e(t["league"])}</h2><ul class="links">'
             + "".join(f'<li><a href="{_seo.e(href)}">{_seo.e(text)}</a></li>' for href, text in related) + "</ul>")
     ld = [{"@type": "SportsTeam", "name": name, "sport": "Field hockey",
@@ -6941,7 +6945,7 @@ def seo_season(label: str):
         for group, rows in tables:
             if group and len(tables) > 1:
                 body.append(f'<p class="lead">{_seo.e(group)}</p>')
-            body.append(_seo.table_html(rows, {}, SEO_API_BASE))
+            body.append(_seo.table_html(rows, {}))
     lead = ("; ".join(champs[:3]) + ".") if champs else f"Final tables from the Kenya hockey {label} season."
     others = [s for s in _all_seasons() if s["label"] != label and any(lg["table"] for lg in s["leagues"])]
     if others:
@@ -7264,12 +7268,30 @@ def _khu_file_size(url: str) -> int:
         return 0
 
 
+def _khu_picture(url: str) -> bytes:
+    if not _is_khu_logo_url(url):
+        raise ValueError("not the address of a picture")
+    polite_delay()
+    return _download_logo(url)[0]
+
+
+def _news_pictures_job():
+    try:
+        kept = _knews.keep_pictures(db, _khu_picture)
+        if kept:
+            logger.info(f"KHU news: {kept} new pictures")
+    except Exception as e:  # noqa: BLE001 - tried again at the next reading
+        logger.warning(f"The pictures of KHU's news could not be kept: {type(e).__name__}: {e}")
+
+
 def _news_job(accept: bool = False) -> str:
     """Read KHU's posts. Returns "" or what went wrong; what the app shows stays as it was then."""
     try:
         done = _knews.refresh(db, _khu_json, _khu_file_size, accept)
         if any(done.values()):
             logger.info(f"KHU news: {done}")
+        # On its own: the first time that is two dozen pictures from a slow website, and the admin's button waits for this.
+        scheduler.add_job(_news_pictures_job, id="khu_news_pictures", replace_existing=True, max_instances=1, misfire_grace_time=None)
         return ""
     except Exception as e:  # noqa: BLE001
         logger.warning(f"KHU's news could not be read: {type(e).__name__}: {e}")
@@ -7283,8 +7305,21 @@ scheduler.add_job(_news_job, "interval", hours=6, id="khu_news", replace_existin
 @app.get("/api/news")
 def khu_news():
     """What KHU published on its website, newest first (khu_news.parse): title, date, picture, the first lines of a news
-    text, and the address on KHU's site where the rest is."""
+    text, and the address on KHU's site where the rest is. pic: the name of our own copy of the picture, once there is one."""
     return {"items": _knews.shown(db)}
+
+
+@app.get("/api/news/pic/{name}")
+def khu_news_picture(name: str, request: Request):
+    """Our copy of a post's picture: "<pic>-small.webp" or "<pic>-cover.webp". The address changes when the picture does."""
+    _rate_limit(request, "news-pic", 240, 60)
+    asked = re.fullmatch(r"([0-9]{1,9}-[0-9a-f]{8})-(small|cover)\.webp", name)
+    picture = asked and _knews.picture_file(db, *asked.groups())
+    if not picture:
+        raise HTTPException(status_code=404, detail="No picture.")
+    return Response(content=picture, media_type="image/webp", headers={
+        "Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
 @app.get("/api/admin/news")
@@ -7538,7 +7573,7 @@ def seo_news_article(slug: str):
         def side(n):
             sl = team_slugs.get(n)
             name = f'<a href="/teams/{e(sl)}">{e(n)}</a>' if sl else e(n)
-            return f'<div class="spot-team">{_seo.logo_img(logos.get(n, ""), SEO_API_BASE, n, 52)}{name}</div>'
+            return f'<div class="spot-team">{_seo.logo_img(logos.get(n, ""), n, 52)}{name}</div>'
         parts.append(f'<section class="spot" aria-label="Result of the week"><div class="spot-k">Result of the week · {e(league)}</div>'
                      f'<div class="spot-board">{side(m["home_team"])}<div class="spot-score">{e(m["home_score"])}–{e(m["away_score"])}</div>'
                      f'{side(m["away_team"])}</div><p>{e(sentence)}</p></section>')
@@ -7549,12 +7584,12 @@ def seo_news_article(slug: str):
         link = f'<a href="/leagues/{lslug}">Live table →</a>' if lslug else ""
         parts.append(f'<section class="lg"><div class="lg-head"><h2>{e(sec["league"])}</h2>{link}</div>'
                      f'<p class="story">{e(sec["summary"])} {e(" ".join(sec["sentences"]))}</p>')
-        parts.append("<h3>Results</h3>" + _seo.matches_html(sec["results"], _parse_match_date, team_slugs, True, logos=logos, api_base=SEO_API_BASE))
+        parts.append("<h3>Results</h3>" + _seo.matches_html(sec["results"], _parse_match_date, team_slugs, True, logos=logos))
         if sec.get("table"):
             parts.append(f'<div class="callout">{e(sec["table_sentence"])}</div>'
-                         + _seo.table_html(sec["table"], team_slugs, SEO_API_BASE))
+                         + _seo.table_html(sec["table"], team_slugs))
         if sec.get("next"):
-            parts.append("<h3>Coming up</h3>" + _seo.matches_html(sec["next"], _parse_match_date, team_slugs, False, logos=logos, api_base=SEO_API_BASE))
+            parts.append("<h3>Coming up</h3>" + _seo.matches_html(sec["next"], _parse_match_date, team_slugs, False, logos=logos))
         parts.append("</section>")
     others = [x for x in db.list_roundups(published_only=True, limit=6) if x["slug"] != slug][:5]
     if others:

@@ -84,12 +84,41 @@ After you redeploy the Worker (`cd edge && wrangler deploy`) it keeps a short-li
 (table, fixtures, results, team pages, history, tournaments, sponsors, notices) so busy match days and slow moments on
 Render do not reach fans.
 
-- Lifetimes: live data (a tournament page 5 seconds, a game's match centre 10, `/api/live` 10, `/api/match` 15) is never shown from an old copy — once older than that it is fetched fresh at once, so fans see live scores within seconds. Everything else lives 1 to 2 minutes, and a slightly older copy is shown at once while a new one is fetched behind the scenes. If Render errors or is down, a copy up to an hour old is shown instead of an error.
+- Lifetimes: live data (a tournament page 5 seconds, a game's match centre 10, `/api/live` 10, `/api/match` 15) is never shown from an old copy — once older than that it is fetched fresh at once, so fans see live scores within seconds.
+- Results, fixtures and tables are never more than 45 seconds old. The app looks at them again every 45 seconds, so a result it has just shown cannot disappear again. Teams, all tables together and past games: 75 seconds.
+- Everything else lives 2 to 10 minutes. After that, somebody who opens a page (through the website, see below, or a search-engine page) gets a copy up to half an hour older at once while a new one is fetched behind the scenes; whoever comes next gets that one.
+- Pictures are kept for a day, those of KHU's news for a month (a new picture has a new address).
+- If Render errors or is down, a copy up to an hour old is shown instead of an error. When many phones share one address and its limit is used up, they get the last copy of a list, but never of a live score.
 - Search-engine pages (`/api/seo/...`) are the same for everybody: options, cookies and logins are ignored for them. Those the API has to draw count against a limit of their own (`RL_SEO` in `edge/wrangler.toml`, 300 a minute per address), because they all come through Vercel's few addresses.
 - Never cached: admin, agent, shop, push, health, any request carrying a login token, any non-GET request, any answer that is not a successful JSON page, anything Render marks `no-store`.
-- When an admin or agent saves something through the Worker, copies made before that are ignored in that Cloudflare location, so you see your own change straight away. Fans in another location may see the old copy for up to the lifetime above.
+- When an admin or agent saves something through the Worker, copies made before that are ignored in that Cloudflare location. An app that is open asks there and shows your change at its next look. An app just opened comes through the website, which is another location, and may show the old result for up to 45 seconds; so may fans elsewhere.
 - Each answer carries an `X-Edge-Cache` header: `HIT`, `MISS`, `STALE`, `STALE-ERROR` or `BYPASS`. Check it in the browser's Network tab. To turn the cache off, remove the `cachedGet` branch in `edge/worker.js` and redeploy.
 - Cloudflare's cache is per location, so a fan in Nairobi and one in London keep separate copies.
+
+## The way through the website (`khulive.co.ke/api/...`)
+
+Phones in Kenya reach the Worker's own address through Europe. Measured on 29 December 2026: 1.7 to 3.3 seconds to
+connect, then 0.2 to 1.6 seconds for each answer, even one the Worker had kept. The website is answered from Cape Town in
+about 0.1 seconds, and the phone is connected to it already. So `vercel.json` passes `khulive.co.ke/api/...` on to the Worker
+as `/site/api/...`, and the app (`src/api.js`) goes that way for:
+
+- **pictures** (crests, video thumbnails, KHU's news): Vercel keeps them too, for up to a week;
+- **public data, the first time it is asked for** after the app is opened (`read`). Later looks go straight to the Worker:
+  the lists are looked at again every 45 seconds, and Vercel's plan has a limit on requests.
+
+When that way does not work, the app asks the Worker directly, so it does not matter which part is deployed first.
+
+What the Worker lets through this way:
+
+- Only reading, and only the pages in `CACHE_RULES`; everything else is a 404. **A new public route needs a rule there**, or the
+  app gets it the slow way.
+- Never with a login or a cookie. Vercel stands in between, so the Worker cannot tell who is asking.
+- Only JSON and plain pictures, never something a browser could run as a page of khulive.co.ke.
+- What the API has to make counts against a limit of its own, as high as the one for search-engine pages (`RL_SEO`), because
+  everybody arrives from Vercel's few addresses. When it is used up, the app goes directly. The Worker tells the API too
+  (`x-edge-shared`), whose limits are three times higher for such requests (`SHARED_TIMES` in `backend/main.py`).
+
+To switch it off, set `siteReads: false` in `edge-config.js`. To see it work, open `https://khulive.co.ke/api/news`.
 
 ## What this does not do
 

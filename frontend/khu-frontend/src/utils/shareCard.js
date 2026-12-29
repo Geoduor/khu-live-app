@@ -11,6 +11,8 @@
  * a neutral initials badge, never a broken image.
  */
 
+import { pictureElsewhere } from "../api";
+
 const RED = "#BB0000";
 const GREEN = "#006600";
 const AMBER = "#D98A00";
@@ -46,8 +48,12 @@ function tryLoad(src, timeoutMs) {
  * headers), and a cached copy like that can't be drawn into a canvas
  * we later export.
  */
-export async function loadImage(src, timeoutMs = 12000) {
-  if (!src) return null;
+async function fetchImage(src, timeoutMs) {
+  // From this website itself: such a picture can always be drawn and exported, also the copy the page is showing.
+  if (src.startsWith("/")) {
+    const other = pictureElsewhere(src);
+    return (await tryLoad(src, timeoutMs)) || (other ? fetchImage(other, timeoutMs) : null);
+  }
   // Backend logo proxy URLs: ask for the image as a data URL instead (via
   // the same CORS-enabled API calls the app already makes). A data URL is
   // never "cross-origin", so the canvas can always be exported.
@@ -70,8 +76,23 @@ export async function loadImage(src, timeoutMs = 12000) {
   return tryLoad(`${src}${sep}cors=${Date.now()}`, timeoutMs);
 }
 
+// The pictures of a set show the same few crests, so each is loaded once. One that did not come is asked for again.
+const LOADED_MAX = 60;
+const loaded = new Map();
+
+/** The picture at an address, ready to be drawn; null when it does not come. */
+export function loadImage(src, timeoutMs = 12000) {
+  if (!src) return Promise.resolve(null);
+  if (!loaded.has(src)) {
+    if (loaded.size >= LOADED_MAX) loaded.delete(loaded.keys().next().value);
+    loaded.set(src, fetchImage(src, timeoutMs).then((img) => { if (!img) loaded.delete(src); return img; }));
+  }
+  return loaded.get(src);
+}
+
+/** It is drawn 70 to 92 pixels high; the small file is 131 and on every phone already, for the top bar. */
 export function khuCrestUrl() {
-  return `${process.env.PUBLIC_URL || ""}/khu-crest.png`;
+  return `${process.env.PUBLIC_URL || ""}/khu-crest-small.png`;
 }
 
 export function roundRect(ctx, x, y, w, h, r) {
@@ -203,11 +224,14 @@ function footer(ctx, w, h) {
   ctx.textBaseline = "alphabetic";
 }
 
-async function ensureFonts() {
+/**
+ * Waits for the fonts of a picture. shown: what it will say. The letters with accents are in files of their own (150 KB),
+ * which come along when no text is named, or one with a space in it.
+ */
+export async function ensureFonts(shown, fonts = ["900 40px Inter", "500 24px Inter"]) {
+  const letters = [...new Set(`0${JSON.stringify(shown)}`)].filter((c) => c.trim()).join("");
   try {
-    if (document.fonts && document.fonts.load) {
-      await Promise.all([document.fonts.load(`900 40px Inter`), document.fonts.load(`500 24px Inter`)]);
-    }
+    if (document.fonts && document.fonts.load) await Promise.all(fonts.map((f) => document.fonts.load(f, letters)));
   } catch (e) { /* fall back to system fonts */ }
 }
 
@@ -226,7 +250,7 @@ function groupScorers(scorers, side) {
  * `sourceLine`: e.g. "Data: kenyahockeyunion.org".
  */
 export async function renderMatchCard(match, sourceLine = "Data: kenyahockeyunion.org") {
-  await ensureFonts();
+  await ensureFonts(match);
   const W = 1080, H = 1350;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
@@ -320,7 +344,7 @@ export async function renderMatchCard(match, sourceLine = "Data: kenyahockeyunio
  * drawn, lost, goal_diff, points }]
  */
 export async function renderTableCard({ title, subtitle, rows }, sourceLine = "Data: kenyahockeyunion.org") {
-  await ensureFonts();
+  await ensureFonts([title, subtitle, rows]);
   const W = 1080;
   const list = rows.slice(0, 14);
   const rowH = 92;
@@ -396,7 +420,7 @@ export async function renderTableCard({ title, subtitle, rows }, sourceLine = "D
  * Top-scorers card. `rows`: [{ player_name, team_name, goals }]
  */
 export async function renderScorersCard({ title, subtitle, rows }, sourceLine = "Data: kenyahockeyunion.org") {
-  await ensureFonts();
+  await ensureFonts([title, subtitle, rows]);
   const W = 1080;
   const list = rows.slice(0, 10);
   const rowH = 100;
@@ -460,7 +484,17 @@ export async function renderScorersCard({ title, subtitle, rows }, sourceLine = 
   return canvas;
 }
 
-export const toBlob = (canvas) => new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("Could not create the image."))), "image/png"));
+/**
+ * A drawn picture as a PNG file. Not with canvas.toBlob: Chrome does that work only while nothing on the page moves, and
+ * the score ticker always does. It gives up waiting after a second, on a phone after four, for every single picture.
+ */
+export async function toBlob(canvas) {
+  const text = atob(canvas.toDataURL("image/png").split(",")[1] || "");
+  if (!text) throw new Error("Could not create the image.");
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
+  return new Blob([bytes], { type: "image/png" });
+}
 
 /** Share pictures via the phone's share sheet (WhatsApp, etc.); download them as fallback. pictures: [{blob, name}] */
 export async function sharePictures(pictures, text) {

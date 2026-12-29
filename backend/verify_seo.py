@@ -54,7 +54,7 @@ check("league page: table, result and fixture in the HTML", "Kenya Police" in t 
 check("league page: hero with kicker and stat chips", '<p class="kicker">PLM · 2026 season</p>' in t and 'class="chip"' in t)
 check("league page: team names escaped", "Sailors &lt;b&gt;XI&lt;/b&gt;" in t and "<b>XI</b>" not in t)
 check("league page: team links and app link", 'href="/teams/butali-warriors"' in t and 'href="/#/table/premier_league_men"' in t)
-check("league page: logos go through the logo proxy", "/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org" in t)
+check("league page: logos come from this website, through the logo proxy", 'src="/api/logo?url=https%3A%2F%2Fwww.kenyahockeyunion.org' in t)
 ld = ld_of(t)
 types = [g["@type"] for g in ld["@graph"]]
 check("league page: breadcrumbs, organisation and upcoming match as schema.org", types[:2] == ["BreadcrumbList", "SportsOrganization"] and "SportsEvent" in types)

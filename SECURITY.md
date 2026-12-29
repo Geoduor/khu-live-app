@@ -88,6 +88,7 @@ Still your decision: a determined attacker with many phone numbers and IP addres
 - The M-Pesa callback goes through the Worker, which saves a report if Render is down and re-sends it every minute (up to 24 hours). The API also checks waiting orders with Safaricom every minute, so a missed report cannot leave a paid order stuck.
 - The secret keys (`EDGE_KEY`, Turnstile secret, callback secret) live only in Cloudflare and Render settings. The Turnstile *site key* in `edge-config.js` is public by design.
 - Orders status lookups are no longer stored in the phone's offline cache.
+- The website passes `khulive.co.ke/api/...` on to the Worker (since 29 December 2026). Only the public pages in the Worker's `CACHE_RULES` can be read that way: no orders, votes, admin or agent routes, no logins or cookies, and only JSON and plain pictures, never something a browser could run as a page of the website itself. See "The way through the website" in `docs/EDGE_SETUP.md`.
 
 ## Full audit (November 2026) — findings and fixes
 

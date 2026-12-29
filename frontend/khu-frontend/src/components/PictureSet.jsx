@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { poster } from "../utils/poster";
+import { fetchLogos, poster } from "../utils/poster";
 import { sharePictures, shareText } from "../utils/shareCard";
 
 /**
@@ -19,6 +19,7 @@ export default function PictureSet({ cards, file, text, link }) {
     const urls = [];
     setPictures([]); setFailed(false); setAt(0); setNote("");
     if (rail.current) rail.current.scrollLeft = 0;
+    fetchLogos(cards);
     (async () => {
       for (let i = 0; i < cards.length && alive; i += 1) {
         const blob = await poster({ ...cards[i], at: i, of: cards.length });
@@ -26,6 +27,7 @@ export default function PictureSet({ cards, file, text, link }) {
         urls.push(URL.createObjectURL(blob));
         const url = urls[i];
         setPictures((p) => [...p, { url, blob }]);
+        await new Promise((ok) => { setTimeout(ok, 30); }); // drawing keeps the phone busy: first it shows this one
       }
     })().catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; urls.forEach((u) => URL.revokeObjectURL(u)); };

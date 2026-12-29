@@ -101,7 +101,7 @@ function App() {
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
-  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView]), []);
+  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView, SeasonReview, WeekendPoster, Eleven]), []);
   // Head-to-head page for two teams; Back returns to whatever was open before it.
   const openVersus = useCallback(({ a, b, league = "" }) => {
     if (!a || !b) return;

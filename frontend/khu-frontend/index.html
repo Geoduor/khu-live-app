@@ -63,9 +63,8 @@
         ]
       }
     </script>
-    <!-- Open the connection to the API early (data calls use CORS; crests and thumbnails don't). -->
+    <!-- Open the connection for live scores early. Pages and pictures come through this website first (src/api.js). -->
     <link rel="preconnect" href="https://khu-edge.geoduor.workers.dev" crossorigin />
-    <link rel="preconnect" href="https://khu-edge.geoduor.workers.dev" />
     <script src="/edge-config.js"></script>
     <!-- Runs before the first paint: the reader's own theme, and a mark when the address is for another screen (/#/table/…).
          vercel.json allows exactly this script, by its fingerprint: after changing it, `node home.test.mjs` gives the new one. -->

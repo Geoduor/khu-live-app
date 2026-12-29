@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ytThumbUrl } from "../api";
+import { pictureAgain, ytThumbUrl } from "../api";
 
 const VID = /^[A-Za-z0-9_-]{11}$/;
 const AUTO_MS = 6000;      // time on each video before moving on
@@ -99,7 +99,7 @@ export default function HighlightsCarousel({ videos, lead = null }) {
             <button type="button" className="hl-card" onClick={() => { hold(); setPlaying(v); }} aria-label={`Play highlights: ${v.title}`}>
               {/* The page as the server draws it loads only the picture in view; the app adds the others. */}
               {(i === 0 || typeof window !== "undefined") && (
-                <img className="hl-thumb" src={ytThumbUrl(v.youtube_id)} alt="" loading={i < 2 ? "eager" : "lazy"} />
+                <img className="hl-thumb" src={ytThumbUrl(v.youtube_id)} alt="" loading={i < 2 ? "eager" : "lazy"} onError={(e) => pictureAgain(e.currentTarget)} />
               )}
               <span className="hl-shade" aria-hidden="true" />
               <span className="hl-tag"><i className="hl-tag-play" aria-hidden="true" />Highlights</span>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { teamLogoUrl } from "../api";
+import { pictureAgain, teamLogoUrl } from "../api";
 
 const ON_SERVER = typeof window === "undefined";
 
@@ -56,7 +56,7 @@ export default function TeamLogo({ src, name, className = "" }) {
       src={teamLogoUrl(src)}
       alt=""
       className={className}
-      onError={() => setFailed(true)}
+      onError={(e) => { if (!pictureAgain(e.currentTarget)) setFailed(true); }}
     />
   );
 }

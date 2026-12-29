@@ -20,6 +20,23 @@ check("the API on the Worker address still gets the offline fallback", handled("
 check("the API on the Render address still gets the offline fallback", handled("https://khu-backend.onrender.com/api/fixtures"));
 check("orders are never touched", !handled("https://khu-edge.x.workers.dev/api/shop/orders/1"));
 check("POST requests are never touched", !handled("https://app.test/api/analytics/hit", "POST"));
+check("pictures are left to the browser, which keeps them itself", ["logo?url=x", "logo-data?url=x", "yt-thumb/abcdefghijk.jpg", "news/pic/7-0a1b2c3d-small.webp"]
+  .every((p) => !handled(`https://app.test/api/${p}`) && !handled(`https://khu-edge.x.workers.dev/api/${p}`)));
+{
+  // The app asks at this website's address first, then at the Worker's. Only there does it get a saved copy, the newest one,
+  // whichever of the two it came from: at the first address it would pass for a fresh answer and the Worker was never asked.
+  const saved = new Map(), { open, match } = ctx.caches, name = (r) => (typeof r === "string" ? r : r.url);
+  ctx.caches.open = async () => ({ put: async (r, answer) => { saved.set(name(r), await answer.text()); } });
+  ctx.caches.match = async (r) => (saved.has(name(r)) ? new Response(saved.get(name(r))) : undefined);
+  const ask = async (url, net) => { let given; ctx.fetch = net; listeners.fetch({ request: { url, method: "GET" }, respondWith: (p) => { given = p; } }); const r = await given; const t = r.type === "error" ? "no answer" : await r.text(); await new Promise((ok) => setTimeout(ok)); return t; };
+  const path = "/api/match?url=x", offline = async () => { throw new Error("offline"); };
+  const site = `https://app.test${path}`, edge = `https://khu-edge.x.workers.dev${path}`;
+  await ask(edge, async () => new Response("first"));
+  await ask(site, async () => new Response("newer"));
+  const got = [await ask(site, offline), await ask(edge, offline)];
+  check("without a connection: no saved copy at the first address, the newest one at the second", got.join() === "no answer,newer" && [...saved.keys()].filter((k) => k.endsWith(path)).length === 1, got.join());
+  Object.assign(ctx.caches, { open, match });
+}
 // The page itself: the site's answer, unless the site is failing or unreachable, then the copy saved last time.
 async function openPage(answer, saved) {
   ctx.caches.match = async () => (saved ? new Response(saved) : undefined);
@@ -57,5 +74,19 @@ check("already there: it only comes to the front", await tap("/#/results?o=match
 check("another page of the site is left alone, and so is an app this worker does not run", await tap("/#/results?o=match&u=x", [["https://app.test/admin.html"]]) === `open ${M}`
   && await tap("/#/results?o=match&u=x", [["https://app.test/", false]]) === `focus, open ${M}`);
 check("an alert can never lead to another website", await tap("https://evil.example/x", []) === "open https://app.test/");
+// The page that registers it (src/serviceWorkerRegistration.js): it loads again for a new version, not on a first visit.
+{
+  const src = fs.readFileSync(new URL("./src/serviceWorkerRegistration.js", import.meta.url), "utf8").replace(/export /g, "") + "\nregister();";
+  const loads = (controller, changes) => {
+    let load, change, n = 0;
+    const serviceWorker = { controller, register: async () => ({ addEventListener() {} }), addEventListener: (t, f) => { if (t === "controllerchange") change = f; } };
+    const win = { addEventListener: (t, f) => { if (t === "load") load = f; }, location: { reload: () => { n += 1; } } };
+    vm.runInNewContext(src, { navigator: { serviceWorker }, window: win, console });
+    load(); for (let i = 0; i < changes; i += 1) change();
+    return n;
+  };
+  check("a first visit does not load the page twice", loads(null, 1) === 0);
+  check("a new version loads it again, once", loads({}, 1) === 1 && loads({}, 3) === 1 && loads(null, 2) === 1);
+}
 console.log(fails ? `\n${fails} FAILED` : "\nall checks passed");
 process.exit(fails ? 1 : 0);

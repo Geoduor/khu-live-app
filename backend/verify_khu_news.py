@@ -1,6 +1,6 @@
 """KHU's magazine and news: posts are read right and as plain text, only what KHU still has is shown, a flood of new posts
-waits for the admin, a bad answer changes nothing, and the admin can hide a post."""
-import json, os, sys, tempfile, logging
+waits for the admin, a bad answer changes nothing, the admin can hide a post, and each picture is kept here in two small sizes."""
+import io, json, os, sys, tempfile, logging
 logging.getLogger("apscheduler").setLevel(logging.ERROR)
 os.environ["ADMIN_TOKEN"] = "tok-123"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +88,82 @@ c.post("/api/admin/news/100/show", headers=ADMIN)
 check("and can come back", 100 in [x["id"] for x in c.get("/api/news").json()["items"]] and c.post("/api/admin/news/999/hide", headers=ADMIN).status_code == 404 and c.post("/api/admin/news/100/delete", headers=ADMIN).status_code == 404)
 answer["now"] = ConnectionError("x")
 check("the button says so when KHU does not answer", c.post("/api/admin/news/read", headers=ADMIN).status_code == 502)
+
+print("4. The pictures")
+from PIL import Image
+def drawing(w, h, kind="JPEG", top="red", mode="RGB"):
+    """The top third in one colour, the rest blue."""
+    im = Image.new(mode, (w, h), "blue"); im.paste(Image.new(mode, (w, h // 3), top), (0, 0))
+    out = io.BytesIO(); im.save(out, kind); return out.getvalue()
+def seen(raw):
+    im = Image.open(io.BytesIO(raw)); r, g, b = im.convert("RGB").getpixel((im.width // 2, im.height // 2))
+    return im.format, im.size, "red" if r > 200 > g + b else "blue" if b > 200 > r + g else "white" if min(r, g, b) > 240 else (r, g, b)
+def refused(raw):
+    try: kn.cut(raw); return False
+    except Exception: return True
+x = kn.cut(drawing(768, 2400))
+check("two small WebP pictures, a tall one cut from the top", (seen(x["small"]), seen(x["cover"])) == (("WEBP", (288, 216), "red"), ("WEBP", (720, 405), "red")), (seen(x["small"]), seen(x["cover"])))
+x = kn.cut(drawing(300, 169, "PNG"))
+check("a picture smaller than that is not blown up", (seen(x["small"])[1], seen(x["cover"])[1]) == ((225, 169), (300, 169)), (seen(x["small"]), seen(x["cover"])))
+check("GIF and WebP are read; what is see-through becomes white", seen(kn.cut(drawing(400, 300, "GIF"))["small"])[2] == "blue" and seen(kn.cut(drawing(400, 300, "WEBP"))["small"])[2] == "blue"
+      and seen(kn.cut(drawing(300, 900, "PNG", (0, 0, 0, 0), "RGBA"))["small"])[2] == "white")
+check("anything else is refused: an SVG, a TIFF, a page, half a file, a picture of 9 million points", all(map(refused, (b"<svg xmlns='http://www.w3.org/2000/svg'/>", drawing(400, 300, "TIFF"), b"<html>", drawing(768, 511)[:900], b"", drawing(3000, 3001, "PNG")))))
+
+def try_address(url):
+    try: main._khu_picture(url); return "asked"
+    except ValueError: return "refused"
+    except Exception: return "asked"
+main._download_logo, main.polite_delay = lambda url: (b"x", "image/png"), lambda: None
+check("only pictures on KHU's site are asked for", [try_address(u) for u in (f"{UP}/a.jpg", f"{K}/wp-admin/x.jpg", "https://evil.example/wp-content/a.jpg", "http://169.254.169.254/wp-content/a")] == ["asked", "refused", "refused", "refused"])
+
+site = [post(i, f"2026-{i:02}-10", f"Post {i}", f"2026/{i:02}/Hockey-Jamii-Issue-{i}.pdf") for i in range(1, 6)]
+wanted, files = [], {f"{UP}/2026/{i:02}/p{i}-768x511.jpg": drawing(768, 511 + i) for i in range(1, 6)}
+def picture_of(url):
+    wanted.append(url)
+    if isinstance(files[url], Exception): raise files[url]
+    return files[url]
+main._khu_picture = picture_of
+def read(posts):
+    wanted.clear(); answer["now"] = posts; main._news_job(accept=True); main._news_pictures_job()
+    return {x["id"]: x.get("pic", "") for x in c.get("/api/news").json()["items"]}
+get = lambda pic, size="small": c.get(f"/api/news/pic/{pic}-{size}.webp")
+def sql(line):
+    conn = db.get_connection()
+    try: done = conn.execute(line); found = done.fetchall() if line.startswith("SELECT") else []; conn.commit(); return found
+    finally: conn.close()
+sql("DELETE FROM khu_news"); kn._items = None
+files[f"{UP}/2026/05/p5-768x511.jpg"] = ConnectionError("slow"); files[f"{UP}/2026/04/p4-768x511.jpg"] = b"<html>one moment</html>"
+pics = read(site)
+check("each post's picture is fetched once; one that fails holds up nothing", len(wanted) == 5 and [bool(pics[i]) for i in range(1, 6)] == [True, True, True, False, False], pics)
+r = get(pics[1]); cover = get(pics[1], "cover")
+check("served as a picture that a phone may keep and that cannot run as a page", r.status_code == cover.status_code == 200 and (seen(r.content)[1], seen(cover.content)[1]) == ((288, 216), (720, 405))
+      and r.headers["content-type"] == "image/webp" and "max-age=604800" in r.headers["cache-control"] and "sandbox" in r.headers["content-security-policy"] and r.headers["x-content-type-options"] == "nosniff", dict(r.headers))
+files[f"{UP}/2026/05/p5-768x511.jpg"] = files[f"{UP}/2026/04/p4-768x511.jpg"] = drawing(768, 511)
+again = read(site)
+check("the next reading asks only for those that are missing", len(wanted) == 2 and all(again.values()) and {i: again[i] for i in (1, 2, 3)} == {i: pics[i] for i in (1, 2, 3)}, wanted)
+new = post(1, "2026-01-10", "Post 1", "2026/01/Hockey-Jamii-Issue-1.pdf")
+new["_embedded"]["wp:featuredmedia"][0]["media_details"]["sizes"]["medium_large"]["source_url"] = f"{UP}/2026/01/better.jpg"
+files[f"{UP}/2026/01/better.jpg"] = drawing(768, 511, top="white")
+after = read([new, *site[1:]])
+check("another picture on KHU's site gets another address, and the old one is gone", wanted == [f"{UP}/2026/01/better.jpg"] and after[1] not in ("", pics[1]) and get(after[1]).status_code == 200 and get(pics[1]).status_code == 404)
+c.post("/api/admin/news/2/hide", headers=ADMIN)
+check("a hidden post's picture is not given out", get(pics[2]).status_code == 404)
+c.post("/api/admin/news/2/show", headers=ADMIN)
+check("...and comes back with the post", get(pics[2]).status_code == 200)
+read([new, *site[2:]])
+rows = lambda: {r["post_id"] for r in sql("SELECT post_id FROM khu_news_pics")}
+check("a post KHU deleted takes its picture with it", get(pics[2]).status_code == 404 and 2 not in rows() and 3 in rows(), rows())
+check("no other name finds anything", [c.get(f"/api/news/pic/{n}").status_code for n in ("x", "3-small.webp", f"{pics[3]}-large.webp", f"{pics[3]}-small.png", "3-00000000-small.webp", f"{pics[3]}-small.webp%00")] == [404] * 6)
+def vanishing(url):  # KHU deletes the post while its picture is on the way
+    answer["now"] = [new, *site[2:]]; main._news_job(accept=True); return drawing(768, 511)
+extra = post(6, "2026-06-10", "Post 6", "2026/06/Hockey-Jamii-Issue-6.pdf"); answer["now"] = [new, *site[2:], extra]; main._news_job(accept=True)
+main._khu_picture = vanishing; main._news_pictures_job()
+check("a post that went meanwhile does not come back", 6 not in [x["id"] for x in c.get("/api/news").json()["items"]] and 6 not in rows())
+def elsewhere(url):  # another server notices it: this one still has the post in its memory
+    sql("DELETE FROM khu_news WHERE id = 6"); return drawing(768, 511)
+answer["now"] = [new, *site[2:], extra]; main._news_job(accept=True)
+main._khu_picture = elsewhere; there = [x["id"] for x in kn.shown(db)]; main._news_pictures_job()
+check("...nor when another server noticed it", 6 in there and 6 not in [x["id"] for x in c.get("/api/news").json()["items"]] and 6 not in rows() and not sql("SELECT id FROM khu_news WHERE id = 6"))
 
 print(f"\n{'ALL PASSED' if not fails else str(len(fails)) + ' FAILED: ' + '; '.join(fails)}")
 sys.exit(1 if fails else 0)
