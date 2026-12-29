@@ -9,6 +9,7 @@ vi.mock("../api", () => ({
 import { FollowContext } from "../utils/navContext";
 import FollowingView from "./FollowingView";
 import MatchActions from "./MatchActions";
+import TopicSwitch from "./TopicSwitch";
 
 const M = "https://www.kenyahockeyunion.org/joomsport_match/a-b/";
 const alerts = (o) => ({ supported: true, permission: "default", on: false, busy: false, turnOn: vi.fn(() => Promise.resolve(true)), turnOff: vi.fn(), ...o });
@@ -18,9 +19,10 @@ afterEach(() => vi.restoreAllMocks());
 describe("the page behind the bell", () => {
   let last;
   const Page = ({ start = {}, teams = [], ...props }) => {
-    const [f, setF] = useState({ players: {}, matches: {}, nations: {}, teams: Object.fromEntries(teams.map((t) => [t, t])), only: false, ...start });
+    const [f, setF] = useState({ players: {}, matches: {}, nations: {}, news: {}, teams: Object.fromEntries(teams.map((t) => [t, t])), only: false, ...start });
     last = f;
     const follow = { ...f, alerts: start.alerts || alerts(), hearAll: start.hearAll, open: () => {},
+      tellNews: (topic, on) => setF((p) => ({ ...p, news: on ? { ...p.news, [topic]: true } : {} })),
       toggle: (kind, key, info) => setF((p) => { const n = { ...p[kind] }; if (key in n) delete n[key]; else n[key] = info; return { ...p, [kind]: n }; }) };
     return <FollowContext.Provider value={follow}><FollowingView teams={Object.entries(f.teams).map(([team_url, team_name]) => ({ team_url, team_name }))} onBack={() => {}} {...props} /></FollowContext.Provider>;
   };
@@ -49,6 +51,29 @@ describe("the page behind the bell", () => {
     fireEvent.click(region("National teams").getByText("Kenya"));
     expect(openKenya).toHaveBeenCalled();
   });
+  it("news alerts: each topic has its switch, which turns the phone's alerts on when they are off", async () => {
+    const off = alerts({ turnOn: vi.fn(() => Promise.resolve(false)) });
+    const { unmount } = render(<Page start={{ alerts: off }} />);
+    expect(region("News alerts").getAllByRole("switch").map((b) => b.getAttribute("aria-label"))).toEqual(["Weekend round-up", "News from KHU", "New highlights", "Players at new clubs", "Games to predict"]);
+    fireEvent.click(screen.getByRole("switch", { name: "Weekend round-up" }));
+    expect(await screen.findByText(/^Alerts could not be turned on/)).toBeInTheDocument();
+    expect(last.news).toEqual({});
+    unmount();
+    const on = alerts({ on: true });
+    render(<Page start={{ alerts: on }} />);
+    fireEvent.click(screen.getByRole("switch", { name: "New highlights" }));
+    expect(screen.getByRole("switch", { name: "New highlights" })).toBeChecked();
+    expect([last.news, on.turnOn.mock.calls.length]).toEqual([{ videos: true }, 0]);
+    fireEvent.click(screen.getByRole("switch", { name: "New highlights" }));
+    expect(last.news).toEqual({});
+  });
+  it("on a phone that cannot get alerts the topics cannot be chosen, and a single one is not there at all", () => {
+    render(<Page start={{ alerts: alerts({ permission: "denied" }) }} />);
+    expect(screen.getByRole("switch", { name: "News from KHU" })).toBeDisabled();
+    const follow = { news: {}, tellNews: () => {}, alerts: alerts({ supported: false }) };
+    const { container } = render(<FollowContext.Provider value={follow}><TopicSwitch topic="khu" title="Alert me" alone /></FollowContext.Provider>);
+    expect(container.innerHTML).toBe("");
+  });
   it("turns alerts on and off, and says when that failed", async () => {
     const a = alerts({ turnOn: vi.fn(() => Promise.resolve(false)) });
     const { unmount } = render(<Page start={{ alerts: a }} />);
@@ -57,14 +82,14 @@ describe("the page behind the bell", () => {
     unmount();
     const on = alerts({ on: true });
     render(<Page teams={["Kisumu Queens"]} start={{ alerts: on }} />);
-    expect(screen.getByRole("switch")).toBeChecked();
-    fireEvent.click(screen.getByRole("switch"));
+    expect(screen.getByRole("switch", { name: "Alerts" })).toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Alerts" }));
     expect(on.turnOff).toHaveBeenCalled();
   });
   it("explains what stands in the way: blocked, an iPhone's browser, another browser", () => {
     const { unmount } = render(<Page start={{ alerts: alerts({ permission: "denied" }) }} />);
     expect(screen.getByText(/Alerts are blocked/)).toBeInTheDocument();
-    expect(screen.getByRole("switch")).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Alerts" })).toBeDisabled();
     unmount();
     const other = render(<Page start={{ alerts: alerts({ supported: false }) }} />);
     expect(screen.getByText(/This browser cannot show alerts/)).toBeInTheDocument();

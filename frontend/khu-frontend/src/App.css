@@ -1866,6 +1866,13 @@ span.hm-mini{ cursor:default; }
 .fo-note{ margin:12px 0 0; padding:12px; border-radius:var(--r-sm); background:var(--surface); font-size:var(--fs-sm); line-height:1.45; }
 .fo-note .link-btn{ font-weight:700; color:var(--red); }
 :root[data-theme="dark"] .fo-note .link-btn{ color:#ff7a7a; }
+.fo-topic{ display:flex; align-items:center; gap:12px; min-height:60px; box-sizing:border-box; padding:8px 12px; }
+.fo-topic + .fo-topic{ border-top:1px solid var(--border); }
+.fo-topic.mr-lg{ margin:16px 0; }
+.fo-topic > div{ flex:1; min-width:0; }
+.fo-topic b{ display:block; font-size:var(--fs-sm); font-weight:700; line-height:1.3; }
+.fo-topic small{ display:block; margin-top:2px; font-size:var(--fs-xs); line-height:1.4; color:var(--muted); }
+.st-head > small{ flex:none; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
 .fo-row{ display:flex; align-items:center; padding-right:12px; }
 .fo-row .st-row{ flex:1; min-width:0; }
 .pl-hero .tp-fav{ align-self:flex-start; margin-left:auto; }
@@ -1881,6 +1888,13 @@ span.hm-mini{ cursor:default; }
 .ma-more > *{ flex:1 0 calc(74 * var(--u)); }
 .ma button:disabled{ opacity:.6; }
 .ma button:focus-visible, .ma a:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+
+/* The weather when a game starts (components/MatchWeather.jsx) */
+.mw{ display:flex; align-items:center; gap:12px; margin-top:12px; padding:12px 16px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--card); box-shadow:var(--shadow-sm); }
+.mw svg{ flex:none; color:var(--muted); }
+.mw p{ margin:0; font-size:var(--fs-sm); line-height:1.4; }
+.mw small{ display:block; margin-top:4px; font-size:var(--fs-xs); color:var(--muted); }
+.mw a{ color:inherit; text-decoration:underline; text-underline-offset:2px; }
 
 /* "Who will win?" (components/FanVote.jsx): on match pages, in the game sheet of a tournament and on Kenya's pages */
 .fv{ margin-top:12px; padding:16px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--card); box-shadow:var(--shadow-sm); }
@@ -2546,4 +2560,30 @@ span.mh-team{ cursor:default; }
 .pd-sum small,.pd-sum span{ display:block; font-size:var(--fs-xs); font-weight:600; line-height:1.5; color:rgba(255,255,255,.78); }
 .pd-sum small{ color:#f2b84b; }
 .pd-sum b{ display:block; margin:4px 0; font:800 var(--fs-score)/1 'Barlow Condensed',sans-serif; }
+
+/* ── What if? (WhatIf.jsx) ── */
+.wi-table .lt tbody tr{ height:calc(38 * var(--u)); cursor:default; }
+.wi-acts{ display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+.wi-acts button{ flex:1 1 140px; }
+.wi-club{ margin:0 0 4px; }
+.wi-game{ padding:8px 12px 12px; }
+.wi-game p{ margin:0 0 8px; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
+.wi-game > div{ display:grid; grid-template-columns:1fr 56px 1fr; gap:8px; }
+.wi-game > div:first-child{ padding-top:4px; }
+.wi-game button{ display:flex; align-items:center; gap:8px; min-width:0; min-height:48px; padding:4px 8px; border:1px solid var(--border); border-radius:var(--r-sm); background:none; color:var(--red); font:inherit; font-size:var(--fs-xs); font-weight:700; line-height:1.25; text-align:left; cursor:pointer; }
+:root[data-theme="dark"] .wi-game button{ color:#ff7a7a; }
+.wi-game button span{ min-width:0; overflow-wrap:anywhere; }
+.wi-game .wi-draw{ justify-content:center; padding:4px; }
+@media (max-width:359px){ /* the badge above the name: beside it a long name would break in the middle of a word */
+  .wi-game > div{ grid-template-columns:1fr 48px 1fr; gap:4px; }
+  .wi-game button:not(.wi-draw){ flex-direction:column; align-items:flex-start; justify-content:center; gap:4px; }
+}
+.wi-game button.on{ border-color:var(--red); background:rgba(187,0,0,.1); color:var(--white); }
+:root[data-theme="dark"] .wi-game button.on{ border-color:#ff7a7a; background:rgba(255,122,122,.16); color:var(--white); }
+.wi-bar{ position:fixed; left:50%; bottom:calc(92px + env(safe-area-inset-bottom)); z-index:40; display:flex; gap:12px; width:calc(100% - 32px); max-width:560px; min-height:44px; box-sizing:border-box; padding:8px 12px; border:0; border-radius:var(--r-md); background:#2E0F13; color:#fff;
+  font:inherit; font-size:var(--fs-xs); box-shadow:0 8px 24px rgba(0,0,0,.3); transform:translateX(-50%); cursor:pointer; }
+.wi-bar span{ flex:1; min-width:0; display:flex; align-items:center; gap:4px; }
+.wi-bar b{ min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; }
+.wi-bar i{ flex:none; font-style:normal; font-weight:800; color:#f2b84b; }
+.wi-game button:focus-visible,.wi-bar:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 .pd-top button:focus-visible,.pd-out:focus-visible,.pd-side button:focus-visible,.pd-field input:focus-visible,.pd-said summary:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }

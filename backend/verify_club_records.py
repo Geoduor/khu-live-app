@@ -104,5 +104,31 @@ o = c.get("/api/on-this-day", params={"day": "05-23"}).json()
 check("on this day: games of earlier years, the top leagues first", o["day"] == "05-23" and o["total"] >= 3 and all(g["date"][5:] == "05-23" and g["date"] < str(datetime.now().year) for g in o["games"]) and o["games"][0]["league_short"] in ("PLM", "NLW", "PLW"), o["games"][:1])
 check("today without a day; a wrong day is refused", c.get("/api/on-this-day").json()["day"] == datetime.now(main._seo.EAT).strftime("%m-%d") and [c.get("/api/on-this-day", params={"day": v}).status_code for v in ("13-01", "5-23", "x")] == [422] * 3)
 
+print("6. What if: the games that are left")
+G4 = ("Alpha", "Kisii University", "Gamma", "Delta")
+main.cache["standings"]["super_league_women"] = {"league": "Super League Women", "short": "SLW", "season": "2026", "standings": [row(i, t, 0, 0) for i, t in enumerate(G4, 1)]}
+def m(h, a, day, score=None, **k): return {"home_team": h, "away_team": a, "date": day, "league_short": "SLW", "home_score": score and score[0], "away_score": score and score[1], "venue": "City Park", **k}
+before, stat, clock = main.cache.get("fixtures_results"), main._statuses, main._kenya_time
+main._kenya_time = lambda: main.datetime(2026, 8, 1)
+main.cache["fixtures_results"] = {"live": [], "results": [m("Alpha", "Kisii Uni Ladies", "2026-05-01", (1, 0)), m("Gamma", "Delta", "2026-05-01", (2, 2))],
+                                  "fixtures": [m("Delta", "Alpha", "2026-08-09 13:00"), m("Kisii Uni", "Alpha", "2026-08-02 11:00"), m("Gamma", "Alpha", "2026-06-01 11:00"), m("Alpha", "Delta", "2026-08-03 11:00"), m("Alpha", "Gamma", "2026-08-04 11:00")]}
+main._statuses = lambda: {main._match_key(x): {"status": s} for x, s in ((m("Alpha", "Delta", "2026-08-03 11:00"), "cancelled"), (m("Alpha", "Gamma", "2026-08-04 11:00"), "postponed"))}
+w = c.get("/api/whatif/super_league_women").json()
+name = lambda g: (G4[g["home"]], G4[g["away"]])
+check("everybody at home to everybody once, without the games played (also under another spelling) and one that was called off", len(w["left"]) == 12 - 2 - 1 and not {("Alpha", "Kisii University"), ("Gamma", "Delta"), ("Alpha", "Delta")} & {name(g) for g in w["left"]}, [name(g) for g in w["left"]])
+check("those with a day first; a day that is over or was put off is none", [(name(g), g["date"]) for g in w["left"] if "date" in g] == [(("Kisii University", "Alpha"), "2026-08-02 11:00"), (("Delta", "Alpha"), "2026-08-09 13:00")] and "date" in w["left"][0] and "date" in w["left"][1], w["left"])
+check("with the table, and what its places lead to also before the season has begun", [r["team"] for r in w["standings"]] == list(G4) and w["short"] == "SLW" and c.get("/api/whatif/premier_league_men").json()["zones"][0]["to"] == 3 and c.get("/api/whatif/nope").status_code == 404, w["standings"])
+main._statuses = lambda: {}
+main.cache["fixtures_results"] = {"live": [m("Alpha", "Gamma", "2026-08-01 14:00")],
+                                  "results": [m("Alpha", "Kisii Uni Ladies", "2026-05-01", (1, 0)), m("Alpha", "Kisii University", "2026-05-02", (0, 3)), m("Gamma", "Delta", "2026-05-01", (2, 2)), m("Alpha", "Delta", "2025-05-01", (2, 2))],
+                                  "fixtures": [m("Gamma", "Delta", "2026-08-09 13:00"), m("Alpha", "Gamma", "2026-08-01 14:00"), m("Kisii University", "Delta", "2026-08-08 11:00"), m("Kisii University", "Delta", "2026-08-16 11:00"), m("Delta", "Beyond", "2026-08-16 11:00")]}
+w = c.get("/api/whatif/super_league_women").json()
+got = sorted((name(g), g.get("date", "")) for g in w["left"])
+check("two games between two clubs are both legs, also when KHU lists them at the same club; last year's do not count", not [g for g, _ in got if set(g) == {"Alpha", "Kisii University"}] and len([g for g, _ in got if set(g) == {"Alpha", "Delta"}]) == 2, got)
+check("the leg that is left has its day also when KHU lists it at the same club again, and then as KHU says", [x for x in got if set(x[0]) == {"Gamma", "Delta"}] == [(("Gamma", "Delta"), "2026-08-09 13:00")], got)
+check("both legs listed at the same club: one of them the other way round, so that they are two", [x for x in got if set(x[0]) == {"Kisii University", "Delta"}] == [(("Delta", "Kisii University"), "2026-08-16 11:00"), (("Kisii University", "Delta"), "2026-08-08 11:00")], got)
+check("a game that is on now is one game, though it is also among those to come", [x for x in got if set(x[0]) == {"Alpha", "Gamma"}] == [(("Alpha", "Gamma"), "2026-08-01 14:00"), (("Gamma", "Alpha"), "")], got)
+main.cache["fixtures_results"], main._statuses, main._kenya_time = before, stat, clock
+
 print(f"\n{'ALL PASSED' if not fails else str(len(fails)) + ' FAILED: ' + '; '.join(fails)}")
 sys.exit(1 if fails else 0)

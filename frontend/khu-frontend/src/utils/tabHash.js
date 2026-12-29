@@ -18,6 +18,7 @@
 //   ...?o=ground&k=<key>                           enter a game's score at the ground. The key is taken out of the address at once
 //   ...?o=predict&v=groups   ...?o=predict&g=<code>   score predictions, the groups, one of them
 //   ...?o=predict&me=<number>                      go on with somebody's predictions on another phone. Taken out of the address at once, too
+//   ...?o=whatif&l=<league>                        pick the results that are left in a league
 //   ...?o=eleven&u=<khu url>&n=<name>&l=<league>   a club's players to pick an eleven from; &k=women: Kenya's
 //   ...?o=poster&w=results&l=<league code>         a weekend's results or fixtures as pictures (no league: all)
 //   ...?o=review&l=<league code>&n=<club>&s=<year>  a season in numbers (no club: the league's; no year: this season)
@@ -68,6 +69,7 @@ function parseOverlay(q) {
     const code = (p.get("g") || "").toUpperCase(), v = p.get("v");
     return { type: "predict", view: PREDICT_VIEWS.includes(v) ? v : "games", ...(CODE_RE.test(code) ? { code } : {}), ...(/^[0-9a-f]{32}$/.test(p.get("me") || "") ? { me: p.get("me") } : {}) };
   }
+  if (o === "whatif") return KEY_RE.test(p.get("l") || "") ? { type: "whatif", league: p.get("l") } : null;
   if (o === "search") return { type: "search", q: clean(p.get("q"), 60) };
   if (o === "player") { const id = p.get("id"); return id && ID_RE.test(id) ? { type: "player", id } : null; }
   if (o === "match") { const u = gamePage(p.get("u")); return u ? { type: "match", url: u } : null; }
@@ -167,6 +169,7 @@ export function buildHash(place) {
   let q = null;
   if (o && (PLAIN.includes(o.type) || o.type === "ground")) q = new URLSearchParams({ o: o.type }); // never the key
   else if (o && o.type === "predict") q = new URLSearchParams({ o: "predict", ...(CODE_RE.test(o.code || "") ? { g: o.code } : PREDICT_VIEWS.includes(o.view) && o.view !== "games" ? { v: o.view } : {}) });
+  else if (o && o.type === "whatif" && KEY_RE.test(o.league || "")) q = new URLSearchParams({ o: "whatif", l: o.league });
   else if (o && o.type === "search") q = new URLSearchParams({ o: "search", ...(clean(o.q, 60) ? { q: clean(o.q, 60) } : {}) });
   else if (o && o.type === "player" && ID_RE.test(String(o.id || ""))) q = new URLSearchParams({ o: "player", id: String(o.id) });
   else if (o && o.type === "match" && gamePage(o.url)) q = new URLSearchParams({ o: "match", u: o.url });
@@ -211,6 +214,7 @@ function opensScreen(from, to) {
   if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
   if (to.overlay?.type === "ground" && from.overlay?.type === "ground") return false; // the address with the key goes, also out of the history
   if (to.overlay?.type === "predict" && from.overlay?.type === "predict" && !(to.overlay.code && !from.overlay.code)) return false; // so does a player's number
+  if (to.overlay?.type === "whatif" && from.overlay?.type === "whatif") return false; // another league, as on the Table tab
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
   if (to.past && !from.past && !to.overlay && !from.overlay) return true;
   if (!to.overlay && (depth(to.cups) > depth(from.cups) || (wide(to.cups) && !wide(from.cups)))) return true;

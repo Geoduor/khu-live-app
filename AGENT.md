@@ -281,6 +281,9 @@ same form: the entry is kept because it carries scorers. Tested in
 - Fan votes (`fan_votes.py`) store no phone number, name, address or unscrambled id. Keep it so, and never present them as odds.
 - Score predictions (`predictions.py`): the player's number is a key. It travels in the header `x-player` only, is stored scrambled, and
   no answer may hold it or the scrambled copy. What somebody said is told to the group only once the game has started. Never money, prizes or odds.
+- The weather (`weather.py`) follows MET Norway's terms: a person in charge accepts them (never a program, never by default), each place is asked
+  at most every three hours and only by the server, and MET Norway and its licence are named where the weather shows. Keep all three.
+- News alerts (`news_push.py`): only for topics a phone asked for, each thing once, never at night. A new topic goes into `TOPICS` there and in `TopicSwitch.jsx`.
 - Live data must not be served stale: in `edge/worker.js` live routes carry the
   `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint. Every new
   public read needs a rule there, and `read` or `kept` in `src/api.js`: without

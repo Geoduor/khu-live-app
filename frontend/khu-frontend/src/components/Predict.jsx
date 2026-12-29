@@ -13,6 +13,7 @@ import Flag from "./Flag";
 import LoadingState from "./LoadingState";
 import { groupMatches } from "./MatchRows";
 import TeamLogo from "./TeamLogo";
+import TopicSwitch from "./TopicSwitch";
 
 /*
  * Score predictions: three pages (the games, the groups of friends, my points), and the page of one group.
@@ -94,6 +95,7 @@ function Games({ all, at, onOpenMatch, onOpenCup, onShow }) {
       ))}
       {shown.length < days.length && <button type="button" className="btn-quiet pd-wide" onClick={() => setEvery(true)}>Show all {list.games.length} games</button>}
       {some && me && !me.groups.length && <button type="button" className="btn-main pd-wide" onClick={() => onShow({ view: "groups" })}>Play against your friends</button>}
+      <TopicSwitch topic="predict" title="Remind me" sub="The evening before a weekend with games" alone />
       <p className="pd-note">For fun only, never for money. Nobody sees what you predict before a game starts.</p>
     </>
   );

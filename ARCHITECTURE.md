@@ -40,6 +40,8 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `database.py` | All persistence (through `dbconn.py`) — cache, PDF fixtures, manual results, agents/sessions, tournaments, shop, archive |
 | `push.py` | Web Push (VAPID) subscriptions, favourites, and sending; `push_events` records alerts already sent |
 | `matchday_push.py` | Match-day alerts from changes between two snapshots: starting soon (5-minute job), live, goal (score goes up), full time (today's matches only). Followers of either team; devices following nobody get "live" only. Sent once each; a burst over the limit is held back; `MATCHDAY_PUSH_ENABLED=0` switches off |
+| `news_push.py` | Alerts about no game, for the phones that asked for a topic: the round-up and KHU's posts (looked at every 20 minutes), and at 18:10 new highlights, games to predict from tomorrow and, on Wednesdays, players at new clubs. Each thing once (`push.claim_event`), nothing older than three days |
+| `weather.py` | The weather when a league game starts, from MET Norway's forecast for its town. Asks nothing until the admin has accepted MET's terms, then each place at most every three hours; the forecasts and the switch are in the table `weather` |
 | `dbconn.py` | One connection layer: Postgres (`DATABASE_URL`, Supabase pooler) or SQLite, with SQL translation between them |
 | `backup.py` | Builds the backup file; nightly upload to an S3-compatible bucket (see `docs/BACKUP_SETUP.md`) |
 | `insights.py` | Private analytics counts and the sponsor slot |

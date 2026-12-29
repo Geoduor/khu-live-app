@@ -100,13 +100,18 @@ def on_page(games, page: str):
     return best
 
 
+def known(venue: str) -> str:
+    """The ground's name in PLACES or ONLY_THE_TOWN, "" for one that is in neither."""
+    plain = " ".join(re.sub(r"[^a-z0-9]+", " ", (venue or "").lower()).split())
+    return plain if plain in ONLY_THE_TOWN else next((start for start in PLACES if plain == start or plain.startswith(start + " ")), "")
+
+
 def ground(venue: str) -> dict:
     """{place: its full name for a map, sure: whether we know it, url: directions, or a search when not sure}, or None."""
-    name = " ".join((venue or "").split())
-    plain = " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split())
-    if plain in NOWHERE:
+    name, key = " ".join((venue or "").split()), known(venue)
+    if " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split()) in NOWHERE:
         return None
-    place = ONLY_THE_TOWN.get(plain) or next((full for start, full in PLACES.items() if plain == start or plain.startswith(start + " ")), "")
+    place = ONLY_THE_TOWN.get(key) or PLACES.get(key, "")
     if place:
         return {"place": f"{place}, Kenya", "sure": True, "url": "https://www.google.com/maps/dir/?" + urlencode({"api": 1, "destination": f"{place}, Kenya"})}
     place = name if "," in name else f"{name}, Kenya"

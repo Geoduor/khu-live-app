@@ -207,6 +207,7 @@ const CACHE_RULES = [
   [/^\/api\/kenya(\/(?!umpires$|clubs$)[a-z0-9-]{1,20}|\/game\/\d{1,8})?$/, 15, LIVE],   // Kenya's national teams and single games, with the score of one that is on
   [/^\/api\/seo\/(leagues|teams|seasons|news|tournaments|kenya|results|fixtures)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
   [/^\/api\/(roundups\/latest|highlights\/latest|news|on-this-day)$/, 300],
+  [/^\/api\/whatif\/[a-z_]{1,40}$/, 60, SOON],            // a league's table with the games that are left
   [/^\/api\/predict\/games$/, 60, SOON],                  // the games to predict; everything about one player comes from the API alone
   [/^\/api\/search\/index$/, 600],                          // the list the app searches on the phone
   [/^\/api\/seo\/sitemap\.xml$/, 900],
