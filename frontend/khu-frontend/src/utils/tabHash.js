@@ -15,6 +15,7 @@
 //   ...?o=match&u=<khu url>  ?o=player&id=<id>  ?o=shop  ?o=bracket  ?o=news  ?o=following
 //   ...?o=search&q=<what was typed>                the search (this part of an address stays on the phone)
 //   ...?o=vs&a=<team>&b=<team>&l=<league code>     two teams' head-to-head
+//   ...?o=review&l=<league code>&n=<club>&s=<year>  a season in numbers (no club: the league's; no year: this season)
 // Home with nothing open keeps the clean address. Every part is checked against a
 // strict pattern (and team/match links must point at kenyahockeyunion.org), so a
 // hand-edited or hostile address can never do anything but open Home.
@@ -57,6 +58,10 @@ function parseOverlay(q) {
     const a = clean(p.get("a"), 80).trim(), b = clean(p.get("b"), 80).trim();
     const l = p.get("l") && SHORT_RE.test(p.get("l")) ? p.get("l") : "";
     return a.length >= 2 && b.length >= 2 ? { type: "versus", a, b, league: l } : null;
+  }
+  if (o === "review") {
+    const l = p.get("l"), s = p.get("s") || "";
+    return l && SHORT_RE.test(l) && (!s || /^\d{4}$/.test(s)) ? { type: "review", club: clean(p.get("n"), 80).trim(), league: l, season: s } : null;
   }
   if (o === "team") {
     const u = p.get("u") ? khuUrl(p.get("u")) : "";
@@ -145,6 +150,11 @@ export function buildHash(place) {
   else if (o && o.type === "versus" && clean(o.a, 80).trim().length >= 2 && clean(o.b, 80).trim().length >= 2) {
     q = new URLSearchParams({ o: "vs", a: clean(o.a, 80), b: clean(o.b, 80) });
     if (o.league && SHORT_RE.test(o.league)) q.set("l", o.league);
+  }
+  else if (o && o.type === "review" && SHORT_RE.test(o.league || "")) {
+    q = new URLSearchParams({ o: "review", l: o.league });
+    if (o.club) q.set("n", clean(o.club, 80));
+    if (/^\d{4}$/.test(o.season || "")) q.set("s", o.season);
   }
   else if (o && o.type === "team" && (khuUrl(o.url) || (!o.url && o.name))) {
     q = new URLSearchParams({ o: "team" });

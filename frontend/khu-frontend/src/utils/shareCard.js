@@ -23,7 +23,7 @@ const FONT = "'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 // preview URL, a partner site). Override with REACT_APP_PUBLIC_URL if the
 // app moves to a custom domain.
 const APP_URL = (process.env.REACT_APP_PUBLIC_URL || "https://khulive.co.ke").replace(/\/+$/, "");
-function appLink() {
+export function appLink() {
   return APP_URL.replace(/^https?:\/\//, "");
 }
 
@@ -46,7 +46,7 @@ function tryLoad(src, timeoutMs) {
  * headers), and a cached copy like that can't be drawn into a canvas
  * we later export.
  */
-async function loadImage(src, timeoutMs = 12000) {
+export async function loadImage(src, timeoutMs = 12000) {
   if (!src) return null;
   // Backend logo proxy URLs: ask for the image as a data URL instead (via
   // the same CORS-enabled API calls the app already makes). A data URL is
@@ -70,11 +70,11 @@ async function loadImage(src, timeoutMs = 12000) {
   return tryLoad(`${src}${sep}cors=${Date.now()}`, timeoutMs);
 }
 
-function khuCrestUrl() {
+export function khuCrestUrl() {
   return `${process.env.PUBLIC_URL || ""}/khu-crest.png`;
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -85,7 +85,7 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 /** Wraps text into at most maxLines lines that fit maxWidth. */
-function wrapLines(ctx, text, maxWidth, maxLines = 2) {
+export function wrapLines(ctx, text, maxWidth, maxLines = 2) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
   const lines = [];
   let cur = "";
@@ -116,7 +116,7 @@ function initials(name) {
   return ((parts[0] || "?")[0] + (parts[1] ? parts[1][0] : "")).toUpperCase();
 }
 
-function drawLogo(ctx, img, name, cx, cy, size) {
+export function drawLogo(ctx, img, name, cx, cy, size) {
   const r = size / 2;
   ctx.save();
   ctx.shadowColor = "rgba(40,10,15,0.18)";
@@ -460,27 +460,31 @@ export async function renderScorersCard({ title, subtitle, rows }, sourceLine = 
   return canvas;
 }
 
-/** Share via the native share sheet (WhatsApp, etc.); download as fallback. */
-export async function shareCanvas(canvas, filename, text) {
-  const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
-  if (!blob) throw new Error("Could not create the image.");
-  const file = new File([blob], filename, { type: "image/png" });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+export const toBlob = (canvas) => new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("Could not create the image."))), "image/png"));
+
+/** Share pictures via the phone's share sheet (WhatsApp, etc.); download them as fallback. pictures: [{blob, name}] */
+export async function sharePictures(pictures, text) {
+  const files = pictures.map(({ blob, name }) => new File([blob], name, { type: "image/png" }));
+  if (navigator.canShare && navigator.canShare({ files })) {
     try {
-      await navigator.share({ files: [file], text });
+      await navigator.share({ files, text });
       return "shared";
     } catch (e) {
       if (e && e.name === "AbortError") return "cancelled";
       // any other failure → fall through to download
     }
   }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  files.forEach((file) => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url; a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  });
   return "downloaded";
 }
+
+export const shareCanvas = async (canvas, name, text) => sharePictures([{ blob: await toBlob(canvas), name }], text);
 
 export function slug(s) {
   return String(s || "share").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);

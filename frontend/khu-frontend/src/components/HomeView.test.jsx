@@ -3,6 +3,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 
 const day = vi.hoisted(() => ({ now: null }));
 vi.mock("../api", () => ({
+  peekAllStandings: () => null,
   getAllStandings: () => Promise.resolve({ standings: { premier_league_men: { standings: [{ team: "Western Jaguars", points: "38", team_logo_url: "" }] } } }),
   getLatestRoundup: () => Promise.resolve({ title: "Kenya hockey round-up, Sat 12 – Sun 13 Dec 2026: TUK Men 1–6 Ulinzi Patriots", url: "/news/kenya-hockey-round-up-2026-12-13" }),
   getSponsors: () => Promise.resolve({ sponsors: [] }),

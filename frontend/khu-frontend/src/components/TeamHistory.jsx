@@ -3,16 +3,19 @@ import { getTeamHistory, peekTeamHistory } from "../api";
 import ClubHonours from "./ClubHonours";
 import { pillLabel } from "./LeaguePills";
 import LoadingState from "./LoadingState";
+import ReviewLink from "./ReviewLink";
 import TeamLogo from "./TeamLogo";
 import { useCrests } from "../hooks/useCrests";
 import { shortDate } from "../utils/khuDate";
 import { wdl } from "../utils/record";
 
-/** The league a team played a season in: the one of most of its games. */
+export const FULL_SINCE = 2022; // from then on we have every game of nearly every league, enough for a season in numbers
+
+/** A game out of the league that a team played a season in: the one of most of its games. */
 function leagueOf(matches) {
   const n = {};
-  matches.forEach((m) => { const l = pillLabel(m.league, m.league_short); if (l) n[l] = (n[l] || 0) + 1; });
-  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || "";
+  matches.forEach((m) => { n[m.league_short] = (n[m.league_short] || 0) + 1; });
+  return matches.reduce((a, b) => (a && n[a.league_short] >= n[b.league_short] ? a : b), null) || {};
 }
 
 /**
@@ -61,7 +64,7 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
       </div>
       <ClubHonours teamName={teamName} data={data} league={league} onOpenVersus={onOpenVersus} />
       {seasons.map((s) => {
-        const isOpen = current === s.season, main = leagueOf(s.matches);
+        const isOpen = current === s.season, one = leagueOf(s.matches), main = pillLabel(one.league, one.league_short);
         const other = (m) => { const l = pillLabel(m.league, m.league_short); return l === main ? "" : l; }; // the play-offs, a cup
         return (
           <section key={s.season} className="th-season">
@@ -72,6 +75,9 @@ export default function TeamHistory({ teamName, league, onOpenVersus }) {
             </button>
             {isOpen && (
               <div className="tp-list th-list">
+                {Number(s.season) >= FULL_SINCE && s.played >= 5 && (
+                  <ReviewLink club={one.home ? one.home_team : one.away_team} league={one.league_short} season={s.season}>{s.season} in numbers</ReviewLink>
+                )}
                 {s.matches.map((m) => (
                   <button
                     type="button"

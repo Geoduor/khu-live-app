@@ -6,7 +6,9 @@ import { renderScorersCard, shareCanvas, slug, shareText } from "../utils/shareC
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import LoadingState from "./LoadingState";
+import ReviewLink from "./ReviewLink";
 import ShareButton from "./ShareButton";
+import { FULL_SINCE } from "./TeamHistory";
 import TeamLogo from "./TeamLogo";
 
 const FIRST = 5; // rows of a list before "Show all"
@@ -135,6 +137,7 @@ export default function StatsView({ season = "", leagueShort, leagueName, onOpen
           {[["Games", g.games], ["Goals", g.goals], ["A game", (g.goals / g.games).toFixed(1)], ["Draws", g.draws]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
       )}
+      {teams.complete && g.games >= 20 && (now || Number(season) >= FULL_SINCE) && <ReviewLink league={leagueShort} season={season}>{season || "This season"} in numbers</ReviewLink>}
       <Card title="Top scorers" empty={`KHU's match sheets name no scorers for this league${now ? " yet" : ""}.`}
         rows={data.scorers.map((p) => ({ ...player(p, { value: p.goals }), value: p.goals, ranked: true }))}
         action={(

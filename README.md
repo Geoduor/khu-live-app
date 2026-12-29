@@ -65,6 +65,7 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Row-diff animations** — standings visibly flash and show rank-change arrows on each live poll, so the table feels alive instead of just reloading
 
 ### Sharing & tournaments
+- **Season in numbers** — a club's season, or a league's, as four or five pictures for WhatsApp Status (1080×1920): place, points and record, the place after every weekend, goals, biggest win and longest runs, scorers. From a club's page, *All seasons*, Stats, the search, and between two seasons from the home page. Counted on the phone from the games (`utils/seasonReview.js`), also for past seasons since 2022; one whose games don't add up to KHU's table is not shown
 - **Share cards** — a "Share result" button on finished/live matches and a "Share table" button on league and tournament group tables. They render a clean 1080×1350 image on-device (Canvas, no extra dependency) carrying the app name and the "Unofficial Fan App" line, then open the native share sheet (WhatsApp, etc.) or fall back to a download.
 - **Cups tab** — hosted tournaments (e.g. festivals, cups) with matches grouped by stage and computed group tables (3-1-0 points; tiebreak: points → goal difference → goals for). Tournament data is stored separately from league data and never affects league standings.
 - **Tournament cards** — each tournament shows a date block, a colour-coded status (live red, upcoming amber, finished green), venue and a ring showing matches played
