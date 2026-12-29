@@ -62,6 +62,18 @@ describe("dates", () => {
 const at = (y, mo, d) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(y, mo, d, 9, 0)); };
 
 describe("HomeView", () => {
+  it("leads to the score predictions while there is a game to predict", () => {
+    at(2026, 11, 14);
+    const openPage = vi.fn(), home = (props) => <OpenPageContext.Provider value={openPage}><HomeView {...base} {...props} /></OpenPageContext.Provider>;
+    const { rerender } = render(home({}));
+    const link = screen.getByRole("link", { name: /Predict the scores/ });
+    expect(link).toHaveAttribute("href", "#/?o=predict"); // works before the app has loaded
+    fireEvent.click(link);
+    expect(openPage).toHaveBeenCalledWith({ type: "predict", view: "games", at: "" });
+    rerender(home({ fixtures: { fixtures: [] } }));
+    vi.useRealTimers();
+    expect(screen.queryByRole("link", { name: /Predict the scores/ })).toBeNull();
+  });
   it("features the top-flight match of the last matchday", () => {
     at(2026, 11, 14);
     render(<HomeView {...base} />);

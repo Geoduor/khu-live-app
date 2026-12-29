@@ -5,11 +5,13 @@ import HeadToHead from "./HeadToHead";
 import { VideoModal } from "./HighlightsCarousel";
 import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
+import { PredictLink } from "./ReviewLink";
 import { roundOf, shootout, statusLine, winnerOf } from "./MatchRows";
 import { clockText } from "../utils/clock";
 import { daysBetween, inDays, todayKey } from "../utils/days";
 import { isoDay, friendlyDate, kickoff, parseKhuDate } from "../utils/khuDate";
 import { OpenPageContext } from "../utils/navContext";
+import { canPredict } from "../utils/predict";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import TeamLogo from "./TeamLogo";
@@ -196,6 +198,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
           {data.source === "ground" && <p className="md-ground">Entered live at the ground.{!data.playoff && " Official once KHU publishes it."}</p>}
           <Watch m={data} />
           {(data.is_live || stateOf(data) === "Upcoming") && <MatchActions match={{ ...data, match_url: matchUrl }} main={!watchNow(data)} />}
+          {data.home_score == null && canPredict([{ ...data, match_url: matchUrl }]) && <PredictLink at={matchUrl}>Predict the score</PredictLink>}
           {data.votes && <FanVote votes={data.votes} home={data.home_team} away={data.away_team} won={data.is_live ? "" : winnerOf(data) || winner(data.home_score, data.away_score)} />}
 
           {buildEvents(data.scorers, data.cards).length > 0 && (

@@ -28,6 +28,8 @@ import { useInstallPrompt } from "./hooks/useInstallPrompt";
 import ConsentBanner, { PrivacyLinks } from "./components/ConsentBanner";
 import { readInitial, writeHash, parseHash } from "./utils/tabHash";
 import { FollowContext, OpenPageContext, OpenVersusContext } from "./utils/navContext";
+import { canPredict } from "./utils/predict";
+import { PredictLink } from "./components/ReviewLink";
 import { lazyPage, preloadWhenIdle } from "./utils/lazyPage";
 
 // Pages that are not needed at the start load on their own, fetched quietly once the app is open.
@@ -38,6 +40,7 @@ const FollowingView = lazyPage(() => import("./components/FollowingView"));
 const SeasonReview = lazyPage(() => import("./components/SeasonReview"));
 const Eleven = lazyPage(() => import("./components/Eleven"));
 const Ground = lazyPage(() => import("./components/Ground"));
+const Predict = lazyPage(() => import("./components/Predict"));
 const WeekendPoster = lazyPage(() => import("./components/WeekendPoster"));
 import NewsView from "./components/KhuNews";
 import { VersusView } from "./components/HeadToHead";
@@ -101,7 +104,7 @@ function App() {
   // "Back" from a player returns to the screen they were opened from (e.g. the team page).
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
-  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView, SeasonReview, WeekendPoster, Eleven]), []);
+  useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView, SeasonReview, WeekendPoster, Eleven, Predict]), []);
   // Head-to-head page for two teams; Back returns to whatever was open before it.
   const openVersus = useCallback(({ a, b, league = "" }) => {
     if (!a || !b) return;
@@ -149,7 +152,7 @@ function App() {
   // Count which screen is open (see utils/track.js — no cookies, no ids).
   // The Cups tab counts itself, since it has two screens inside.
   useEffect(() => {
-    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground" }[overlay.type]; if (v) trackView(v); }
+    if (overlay) { const v = { team: "team", player: "player", match: "match", bracket: "playoffs", news: "news", search: "search", following: "following", review: "review", poster: "poster", eleven: "eleven", ground: "ground", predict: "predict" }[overlay.type]; if (v) trackView(v); }
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
@@ -185,6 +188,7 @@ function App() {
     else if (["news", "following", "bracket", "shop"].includes(x.id)) setOverlay({ type: x.id, from });
     else if (x.id === "review") setOverlay({ type: "review", club: "", league: "PLM", season: "", from });
     else if (x.id === "eleven") setOverlay({ type: "eleven", side: "men", from });
+    else if (x.id === "predict") setOverlay({ type: "predict", view: "games", from });
     else goTab(() => setTab(x.id));
     window.scrollTo(0, 0);
   };
@@ -486,6 +490,11 @@ function App() {
         {overlay?.type === "ground" && (
           <Suspense fallback={<LoadingState message="Opening..." />}><Ground key={overlay.token} token={overlay.token} onBack={() => setOverlay(overlay.from || null)} /></Suspense>
         )}
+        {overlay?.type === "predict" && (
+          <Suspense fallback={<LoadingState message="Opening..." />}>
+            <Predict view={overlay.view} code={overlay.code} at={overlay.at} me={overlay.me} onShow={(p) => openPage({ type: "predict", ...p })} onOpenMatch={openMatch} onOpenCup={tickerOpenTournament} onBack={() => setOverlay(overlay.from || null)} />
+          </Suspense>
+        )}
         {overlay?.type === "poster" && (
           <Suspense fallback={<LoadingState message="Opening..." />}>
             <WeekendPoster what={overlay.what} league={overlay.league} leagues={leagues} onChange={(p) => openPage({ type: "poster", ...p })} onBack={() => setOverlay(overlay.from || null)} />
@@ -610,6 +619,7 @@ function FixturesView({ fixtures, live, leagues, loading, onOpenMatch, isFavorit
       ) : (
         <>
           <LeaguePills all leagues={leagueButtons(leagues)} value={league} onChange={setLeague} />
+          {!league && canPredict(fixtures?.fixtures) && <PredictLink />}
           {loading ? (
             <LoadingState message="Loading fixtures..." />
           ) : fixtures?.error ? (

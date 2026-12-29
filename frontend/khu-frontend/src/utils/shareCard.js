@@ -520,6 +520,20 @@ export async function sharePictures(pictures, text) {
 
 export const shareCanvas = async (canvas, name, text) => sharePictures([{ blob: await toBlob(canvas), name }], text);
 
+/** Share words via the phone's share sheet (WhatsApp, etc.), or copy them: "shared", "copied" or "cancelled". */
+export async function shareWords(text) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
+      return "shared";
+    } catch (e) {
+      if (e && e.name === "AbortError") return "cancelled";
+    }
+  }
+  await navigator.clipboard.writeText(text);
+  return "copied";
+}
+
 export function slug(s) {
   return String(s || "share").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 }

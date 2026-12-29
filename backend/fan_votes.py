@@ -20,9 +20,9 @@ _kept = {}  # {game: {home, draw, away}}
 _ready = False  # the tables are there
 
 
-def is_open(start: datetime, timed: bool, now: datetime) -> bool:
+def is_open(start: datetime, timed: bool, now: datetime, days: int = OPEN_DAYS) -> bool:
     """Can one still vote? A game of which only the day is known closes at the midnight before it."""
-    return start > datetime.min and now < (start if timed else datetime.combine(start.date(), datetime.min.time())) <= now + timedelta(days=OPEN_DAYS)
+    return start > datetime.min and now < (start if timed else datetime.combine(start.date(), datetime.min.time())) <= now + timedelta(days=days)
 
 
 def _open(db):

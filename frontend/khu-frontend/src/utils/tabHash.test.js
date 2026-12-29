@@ -90,6 +90,20 @@ describe("tabHash", () => {
     writeHash(P("home", { overlay: { type: "ground", token: key } }), win);
     expect(calls).toEqual([["replace", "/#/?o=ground"]]);
   });
+  it("predictions: their pages, a group, and a player's number that leaves the address at once", () => {
+    const me = "0123456789abcdef0123456789abcdef", o = (h) => parseHash(h).overlay;
+    expect(o("#/?o=predict")).toEqual({ type: "predict", view: "games" });
+    expect(o("#/?o=predict&v=points")).toEqual({ type: "predict", view: "points" });
+    expect(o("#/?o=predict&g=k7m2qx")).toEqual({ type: "predict", view: "games", code: "K7M2QX" });
+    expect([o("#/?o=predict&v=money"), o("#/?o=predict&g=<b>&me=zz")]).toEqual([{ type: "predict", view: "games" }, { type: "predict", view: "games" }]);
+    expect(o(`#/?o=predict&me=${me}`)).toEqual({ type: "predict", view: "games", me });
+    expect(buildHash(P("fixtures", { overlay: { type: "predict", view: "groups" } }))).toBe("#/fixtures?o=predict&v=groups");
+    expect(buildHash(P("home", { overlay: { type: "predict", view: "groups", code: "K7M2QX", at: "game:x" } }))).toBe("#/?o=predict&g=K7M2QX");
+    const calls = [], win = { location: { hash: `#/?o=predict&me=${me}`, pathname: "/", search: "" }, history: { replaceState: (_, __, u) => calls.push(["replace", u]), pushState: (_, __, u) => calls.push(["push", u]) } };
+    writeHash(P("home", { overlay: { type: "predict", view: "games", me } }), win);
+    win.location.hash = "#/?o=predict&v=groups"; writeHash(P("home", { overlay: { type: "predict", code: "K7M2QX" } }), win); // a group is a page of its own for the phone's Back button
+    expect(calls).toEqual([["replace", "/#/?o=predict"], ["push", "/#/?o=predict&g=K7M2QX"]]);
+  });
   it("refuses overlays that point anywhere but kenyahockeyunion.org, or carry junk", () => {
     for (const h of ["#/?o=team&u=https%3A%2F%2Fevil.com%2Fx", "#/?o=match&u=javascript%3Aalert(1)", "#/?o=match&u=https%3A%2F%2Fkenyahockeyunion.org.evil.com%2F",
       "#/?o=player&id=%3Cscript%3E", "#/?o=admin", "#/?o=team"]) expect(parseHash(h).overlay).toBe(null);

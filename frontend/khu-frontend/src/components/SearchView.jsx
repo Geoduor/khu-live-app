@@ -19,6 +19,7 @@ const PAGES = [
   ["results", "Results", "results scores full time"],
   ["stats", "Top scorers and stats", "top scorers stats goals cards clean sheets"],
   ["review", "Season in numbers", "season in numbers review year wrapped statistics share pictures"],
+  ["predict", "Score predictions", "predict predictions guess the scores points friends group table game"],
   ["eleven", "Pick your eleven", "pick your eleven team line-up lineup formation starting"],
   ["moves", "Transfers", "transfers moves new players"],
   ["champions", "League champions", "champions winners titles history"],

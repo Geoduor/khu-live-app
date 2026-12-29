@@ -286,7 +286,23 @@ export const playerPhotoUrl = (id, version = "") => `${API_BASE}/api/players/${e
 export const getGround = (key) => api.get("/api/ground", { headers: { "x-score-key": key }, timeout: 20000 }).then((r) => r.data);
 export const sendGround = (key, steps) => api.post("/api/ground", { steps }, { headers: { "x-score-key": key }, timeout: 20000 }).then((r) => r.data);
 
-// ── Health check ──
+// ── Score predictions (backend: predictions.py). The player's number is a key, so it goes in a header, never in an address. ──
+/** The games whose score can be predicted now, the same for everybody. */
+export const getPredictGames = () => kept("/api/predict/games");
+export const peekPredictGames = () => peek("/api/predict/games");
+const asPlayer = (number) => ({ headers: number ? { "x-player": number } : {}, timeout: 20000 });
+/** What this player said, the points, the played games and the groups. */
+export const myPredictions = (number) => api.get("/api/predict", asPlayer(number)).then((r) => r.data);
+/** said: [home, away]. */
+export const sendPrediction = (number, game, [home, away]) => api.post("/api/predict", { game, home, away }, asPlayer(number)).then((r) => r.data);
+export const forgetPredictions = (number) => api.post("/api/predict/forget", {}, asPlayer(number)).then((r) => r.data);
+const groupPath = (code, act = "") => `/api/predict/groups/${encodeURIComponent(code)}${act && `/${act}`}`;
+export const makeGroup = (number, name, nick) => api.post("/api/predict/groups", { name, nick }, asPlayer(number)).then((r) => r.data);
+export const getGroup = (number, code) => api.get(groupPath(code), asPlayer(number)).then((r) => r.data);
+export const joinGroup = (number, code, nick) => api.post(groupPath(code, "join"), { nick }, asPlayer(number)).then((r) => r.data);
+export const leaveGroup = (number, code) => api.post(groupPath(code, "leave"), {}, asPlayer(number)).then((r) => r.data);
+export const removeFromGroup = (number, code, n) => api.post(groupPath(code, "remove"), { n }, asPlayer(number)).then((r) => r.data);
+
 // ── Shop ──
 export const getShopStores = () => api.get("/api/shop/stores").then(r => r.data);
 export const getShopStore = (id) => api.get(`/api/shop/stores/${encodeURIComponent(id)}`).then(r => r.data);

@@ -15,6 +15,7 @@ const DATA = {
     scorers: [{ team: "home", player_name: "Allan Kiprono", minute: 8, how: "PC" }, { team: "away", player_name: "", minute: 36 }, { team: "home", player_name: "", minute: null }], cards: [{ team: "away", player_name: "", card_type: "green", minute: 22 }] },
   face: { home_team: "Gorillas", away_team: "Black Tigers", home_score: 2, away_score: 1, date: "2027-01-24 15:00", league_short: "NLM-EZ", video: "https://www.facebook.com/khu/videos/1" },
   bad: { home_team: "Gorillas", away_team: "Black Tigers", home_score: 2, away_score: 1, date: "2027-01-24 15:00", league_short: "NLM-EZ", video: "javascript:alert(1)" },
+  soon: { home_team: "Kenya Police", away_team: "Sikh Union Nairobi", home_score: null, away_score: null, date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10) + " 15:00", league: "Premier League Men", league_short: "PLM" },
   live: { home_team: "Kabras", away_team: "Sailors", home_score: 1, away_score: 0, is_live: true, date: "16-12-2026 15:00", league: "Super League Men", league_short: "SLM" },
 };
 const asked = vi.hoisted(() => []);
@@ -31,8 +32,19 @@ vi.mock("../api", () => ({
 }));
 vi.mock("../utils/shareCard", () => ({ renderMatchCard: vi.fn(), shareCanvas: vi.fn(), slug: (s) => s, shareText: (s) => s }));
 import MatchDetail from "./MatchDetail";
+import { OpenPageContext } from "../utils/navContext";
 
 describe("MatchDetail score card", () => {
+  it("a game within five weeks leads to the score predictions, and shows this game there first", async () => {
+    const openPage = vi.fn(), page = (url) => <OpenPageContext.Provider value={openPage}><MatchDetail matchUrl={url} onBack={() => {}} onOpenTeam={() => {}} /></OpenPageContext.Provider>;
+    const { unmount } = render(page("soon"));
+    fireEvent.click(await screen.findByRole("link", { name: /Predict the score/ }));
+    expect(openPage).toHaveBeenCalledWith({ type: "predict", view: "games", at: "soon" });
+    unmount();
+    render(page("ns")); // in 2099
+    await screen.findByText("Upcoming");
+    expect(screen.queryByRole("link", { name: /Predict the score/ })).toBeNull();
+  });
   it("no comparison once the game has been played", async () => {
     render(<MatchDetail matchUrl="ft" onBack={() => {}} onOpenTeam={() => {}} />);
     await screen.findByText("Full time");
