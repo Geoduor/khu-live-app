@@ -20,6 +20,9 @@ export const PaperIcon = (p) => (
 export const ChartIcon = (p) => (
   <Svg {...p}><path d="M4 17l5-6 4 3.5L20 6" /><path d="M15.5 6H20v4.5" /><path d="M4 21h16" /></Svg>
 );
+export const TargetIcon = (p) => (
+  <Svg {...p}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r=".5" /></Svg>
+);
 /** A team on the pitch. */
 export const TeamIcon = (p) => (
   <Svg {...p}><circle cx="12" cy="4.5" r="2" /><circle cx="5" cy="11" r="2" /><circle cx="19" cy="11" r="2" /><circle cx="12" cy="13" r="2" /><circle cx="12" cy="20" r="2" /></Svg>

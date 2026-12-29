@@ -279,6 +279,8 @@ same form: the entry is kept because it carries scorers. Tested in
 - Two things about Kenya have no source a program can read and are changed by hand: a new edition of Africa's club cup
   (`past_data/africa_clubs.json`, with its source) and the panels on FIH's list of umpires, a PDF (`panel` in `past_data/officials.json`).
 - Fan votes (`fan_votes.py`) store no phone number, name, address or unscrambled id. Keep it so, and never present them as odds.
+- Score predictions (`predictions.py`): the player's number is a key. It travels in the header `x-player` only, is stored scrambled, and
+  no answer may hold it or the scrambled copy. What somebody said is told to the group only once the game has started. Never money, prizes or odds.
 - Live data must not be served stale: in `edge/worker.js` live routes carry the
   `LIVE` flag in `CACHE_RULES`. Keep it on any new live endpoint. Every new
   public read needs a rule there, and `read` or `kept` in `src/api.js`: without

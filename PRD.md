@@ -62,6 +62,7 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
 - Match-day push notifications for followed teams: starting soon
   (about 30 minutes before), live, each goal, and full time. Tapping one
   opens the match page.
+- Score predictions with points, and groups of friends who compare them.
 - Team profiles: league position, recent form (W/D/L), upcoming fixtures,
   every result this season with a season record — built entirely from data already scraped and trusted
   elsewhere in the app (see Architecture.md for why).

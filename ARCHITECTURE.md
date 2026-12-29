@@ -65,6 +65,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `playoffs.py` | The National League play-offs, for which KHU's site has no league: the games of a season from KHU's list (`GAMES`), the clubs from the zones' tables (`club_records.certain`), the winners from the results, and what the admin put in. Their results are kept with those entered by hand under NLM-PO, which is not one of `LEAGUES`: use `playoffs.LEAGUE` |
 | `match_plan.py` | A game's own page in the app (`own_page`), the ground on a map, the calendar |
 | `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
+| `predictions.py` | Score predictions: what was said, points, groups of friends. A game is kept under its season, league and two clubs, not its day, because KHU moves games. A job looks every minute for games that are over, corrected or moved (`main._predictions_job`) |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |
 | `home_videos.py` | Highlight videos that rotate on the home screen (Kenyan games only) |
 | `verify_*.py` | Offline test scripts, one per area; run by hand before deploying |

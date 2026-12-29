@@ -8,6 +8,7 @@ import { isKenya, flagFor } from "../utils/flags";
 import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import FanVote from "./FanVote";
+import { PredictLink } from "./ReviewLink";
 import { Lineups, Officials, Shootout } from "./GameDetail";
 import { renderTableCard, shareCanvas, slug, shareText } from "../utils/shareCard";
 import { daysBetween, parseDate, startsLabel, todayKey, weekdayRange } from "../utils/days";
@@ -397,6 +398,7 @@ function MatchSheet({ tid, m, fih, onClose, onWatch }) {
             ))}
           </div>
         )}
+        {votes?.open && <div className="ms-vote"><PredictLink at={m.match_id}>Predict the score</PredictLink></div>}
         {votes && <div className="ms-vote"><FanVote votes={votes} home={m.home_team} away={m.away_team} won={done ? (winnerOf(m) === m.home_team ? "home" : winnerOf(m) === m.away_team ? "away" : "draw") : ""} /></div>}
         {det !== null && (
           <div className="ms-body">

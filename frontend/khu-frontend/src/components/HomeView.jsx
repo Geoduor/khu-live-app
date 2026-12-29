@@ -6,6 +6,7 @@ import { shortHeadline } from "./RoundupLink";
 import { HomeNews } from "./KhuNews";
 import HomeKenya from "./HomeKenya";
 import HomeSeason from "./HomeSeason";
+import { PredictLink } from "./ReviewLink";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
@@ -13,6 +14,7 @@ import { placesOnly, winnerOf } from "./MatchRows";
 import { clockText } from "../utils/clock";
 import { myGames } from "../utils/ground";
 import { parseKhuDate } from "../utils/khuDate";
+import { canPredict } from "../utils/predict";
 import { OpenPageContext, FollowContext, OpenVersusContext } from "../utils/navContext";
 import { buildHash } from "../utils/tabHash";
 import { getAllStandings, peekAllStandings, getLatestRoundup, getHighlights, getOnThisDay, peekLeaders, leadersOf, peekLatestRoundup, peekHighlights, peekOnThisDay } from "../api";
@@ -24,6 +26,7 @@ import { getAllStandings, peekAllStandings, getLatestRoundup, getHighlights, get
  *      match as the first card; without videos, one featured match instead.
  *   2. Four tiles: last matchday, next matchday, the weekend round-up and your
  *      team. Each opens the full page for it.
+ *      Under them the way to the score predictions, while there is a game to predict.
  *   3. Kenya's national teams, from a month before a tournament until it is over (HomeKenya.jsx).
  *   4. Between two seasons, each club's season in numbers (HomeSeason.jsx).
  *   5. Results and fixtures as small side-scrolling cards, so a busy weekend
@@ -350,6 +353,7 @@ export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixt
         )}
       </div>
 
+      {canPredict(fixtureList) && <PredictLink />}
       <HomeKenya onOpen={onOpenKenya} />
       <HomeSeason tables={tables} mine={(r) => favs.some((f) => involves({ home_team: r.team, home_team_url: r.team_url }, f))} />
       <Rail title="Last weekend" sub={spanLabel(lastDay.map((x) => x.d))} more="All results" moreHref="/results/" onMore={onGoToResults}

@@ -60,7 +60,8 @@ describe("pick your eleven", () => {
     expect(drawn.calls[0].logos).toEqual({ "": ["full:otters.png", "small:otters.png"], p1: "photo:p1", k1: "small:kites.png" }); // a photo, and the crest of another club
     await waitFor(() => expect(drawn.shared).toHaveBeenCalled());
     expect(drawn.shared.mock.calls[0][1]).toBe("My eleven: Otters\nPick yours: https://khulive.co.ke/#/?o=eleven&n=Otters&l=PLM");
-    fireEvent.change(screen.getByRole("combobox", { name: "Title" }), { target: { value: "Starting eleven v Herons, Sat 16 Jan 2027" } });
+    const title = screen.getByRole("combobox", { name: "Title" });
+    fireEvent.change(title, { target: { value: [...title.options].find((o) => /^Starting eleven v Herons, Sat 16 Jan/.test(o.value)).value } }); // with the year only while it is another one
     await waitFor(() => expect(drawn.calls.at(-1).alt).toMatch(/^Starting eleven, Otters/));
   });
   it("comes back with the team this phone kept, and undoes a new start", async () => {

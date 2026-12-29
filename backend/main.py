@@ -64,6 +64,7 @@ import tournaments as tn
 import tournament_ingest as ti
 import fih_feed
 import fan_votes
+import predictions as _pred
 import ground as _ground
 import playoffs as _po
 import africa_clubs
@@ -225,8 +226,8 @@ _RATE_MAX_KEYS = 20000
 SHARED_TIMES = 3
 
 
-def _rate_limit(request: Request, bucket: str, limit: int, window_seconds: int = 60):
-    """Raise 429 if this client already made `limit` calls to `bucket` in the window."""
+def _rate_limit(request: Request, bucket: str, limit: int, window_seconds: int = 60, count: bool = True):
+    """Raise 429 if this client already made `limit` calls to `bucket` in the window. count False: this call is not one of them."""
     if _from_edge(request) and request.headers.get("x-edge-shared") == "1":
         limit *= SHARED_TIMES
     now = time.time()
@@ -236,6 +237,8 @@ def _rate_limit(request: Request, bucket: str, limit: int, window_seconds: int =
         _rate_hits[key] = hits
         raise HTTPException(status_code=429, detail="Too many requests — slow down and try again shortly.",
                             headers={"Retry-After": str(window_seconds)})
+    if not count:
+        return
     hits.append(now)
     _rate_hits[key] = hits
     if len(_rate_hits) > _RATE_MAX_KEYS:  # never grow without bound. Each counter goes when its own window is over
@@ -451,7 +454,7 @@ async def _security_headers(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if request.url.path.startswith(("/api/admin", "/api/ground")) or request.url.path.endswith("login"):
+    if request.url.path.startswith(("/api/admin", "/api/ground")) or request.headers.get("x-player") or request.url.path.endswith("login"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -556,7 +559,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=False,  # auth uses headers, never cookies
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "x-admin-token", "x-agent-token", "x-turnstile-token", "x-score-key"],
+    allow_headers=["Content-Type", "x-admin-token", "x-agent-token", "x-turnstile-token", "x-score-key", "x-player"],
 )
 
 # ── In-memory mirror of the DB cache, for fast reads ──
@@ -8221,6 +8224,279 @@ def vote_on_game(payload: VoteInput, request: Request):
 
 scheduler.add_job(lambda: fan_votes.tidy(db, _seo_today()), "interval", hours=24, id="fan_votes", replace_existing=True, max_instances=1,
                   coalesce=True, next_run_time=datetime.now() + timedelta(minutes=12))
+
+
+# ── Score predictions, and groups of friends who compare their points (predictions.py) ──
+PREDICTIONS_PER_ADDRESS = 4000  # saved in a day; whole neighbourhoods share one address on the mobile networks
+GAMES_IN_A_GROUP = 10  # of which a group sees what everybody said
+_club_key = functools.lru_cache(maxsize=4000)(team_loose_key)
+
+
+def _kenya_time() -> datetime:
+    return datetime.now(_seo.EAT).replace(tzinfo=None)
+
+
+def _prediction_key(m: dict) -> str:
+    """A league game's name in the predictions. KHU gives games other days, but a club is at home to another once a season."""
+    return f"{_season_of(m)} {(m.get('league_short') or '').upper()} {_club_key(m['home_team'])} v {_club_key(m['away_team'])}"
+
+
+def _cup_games() -> dict:
+    """{name in the predictions: game} of all tournaments, with the tournament's name."""
+    names, out = {t["id"]: t["name"] for t in db.load_tournaments()}, {}
+    for m in db.load_tournament_matches():
+        out[f"cup {m['match_id']} {_club_key(m['home_team'])} v {_club_key(m['away_team'])}"] = {
+            **m, "league": names.get(m["tournament_id"], ""), "cup": {"id": m["tournament_id"], "match": m["match_id"]}, "knockout": not (m.get("group_name") or "").strip()}
+    return out
+
+
+def _to_predict(now: datetime) -> dict:
+    """{name: game} of the games to come that can be predicted, soonest first. Not those that name a place instead of a team."""
+    fr, out = cache.get("fixtures_results") or {}, {}
+    played = {_prediction_key(m) for m in fr.get("results") or [] if m.get("home_team") and m.get("away_team")}
+    games = [(_prediction_key(m), m) for m in [*_paged(_upcoming_with_notices(fr)), *(m for m in _playoff_fixtures() if m["match_url"])] if m.get("home_team") and m.get("away_team")]
+    games += [(key, m) for key, m in _cup_games().items() if m.get("home_score") is None and not fih_feed.live_for(m["match_id"])]
+    for key, m in sorted(games, key=lambda g: _parse_match_date(g[1].get("date") or "")):
+        day = m.get("date") or ""
+        if (key not in out and key not in played and (m.get("status_info") or {}).get("status") in (None, "rescheduled")
+                and not any(_NO_TEAM.search((m[side] or "").strip()) for side in ("home_team", "away_team"))
+                and fan_votes.is_open(_parse_match_date(day), ":" in day, now, _pred.OPEN_DAYS)):
+            out[key] = m
+    return out
+
+
+def _about_prediction(m: dict) -> dict:
+    """What the app shows of a game that was predicted; kept, so that it is still known when no list has the game any more."""
+    said = {"home": m["home_team"], "away": m["away_team"], "home_logo_url": m.get("home_logo_url"), "away_logo_url": m.get("away_logo_url"), "date": m.get("date"),
+            "league": m.get("league"), "league_short": m.get("league_short"), "round": m.get("matchday") if m.get("playoff") else m.get("stage") if m.get("cup") else "",
+            "venue": m.get("venue"), "page": "" if m.get("cup") else m.get("match_url"), "cup": m.get("cup"), "knockout": bool(m.get("knockout") or m.get("playoff"))}
+    return {k: v for k, v in said.items() if v}
+
+
+def _start_of(m: dict) -> str:
+    return _parse_match_date(m.get("date") or "").isoformat(timespec="minutes")
+
+
+def _player(number: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{32}", number or ""):
+        raise HTTPException(status_code=401, detail="Your phone has not told us who you are. Open the page again.")
+    return _pred.who(number)
+
+
+@app.get("/api/predict/games")
+def games_to_predict(request: Request):
+    """The games whose score can be predicted now, the same for everybody; `next`: the first one after them when there are none."""
+    _rate_limit(request, "predict-read", 120, 60)
+    now = _kenya_time()
+    games, coming = _to_predict(now), None
+    if not games:
+        ahead = [m for m in _filter_future_fixtures((cache.get("fixtures_results") or {}).get("fixtures") or []) if _parse_match_date(m.get("date") or "") > now + timedelta(days=_pred.OPEN_DAYS)]
+        first = min(ahead, key=lambda m: _parse_match_date(m["date"]), default=None)
+        coming = first and {"home": first["home_team"], "away": first["away_team"], "date": first["date"], "opens": (_parse_match_date(first["date"]) - timedelta(days=_pred.OPEN_DAYS)).strftime("%Y-%m-%d")}
+    return {"games": [{"game": key, **_about_prediction(m), "closes": int(_parse_match_date(m["date"]).replace(tzinfo=_seo.EAT).timestamp())} for key, m in games.items()],
+            "next": coming, "now": int(time.time())}
+
+
+@app.get("/api/predict")
+def my_predictions(request: Request, x_player: str = Header(default="")):
+    """What a player predicted, the points of this month and year with the place among all, and the groups."""
+    _rate_limit(request, "predict-read", 120, 60)
+    me, now = _player(x_player), _kenya_time()
+    known, to_come, mine = _pred.games(db), _to_predict(now), _pred.said_by(db, me)
+    over = sorted((game for game in mine if game not in to_come and game in known and known[game]["start"] <= now.isoformat()), key=lambda game: known[game]["start"], reverse=True)
+    tables = {k: _pred.table(db, *days) for k, days in _pred.periods(now.date()).items()}
+    return {"said": {game: mine[game]["said"] for game in mine if game in to_come},
+            "played": [{"game": game, **_shown(known[game]), **mine[game]} for game in over[:60]],
+            **{k: _pred.standing(t, me) for k, t in tables.items()},
+            "groups": [{"code": g["code"], "name": g["name"], **{k: _pred.standing(t, me, g["players"]) for k, t in tables.items()}} for g in _pred.groups_of(db, me)],
+            "now": int(time.time())}
+
+
+class PredictionInput(BaseModel):
+    game: str = Field(min_length=5, max_length=300)
+    home: Optional[int] = Field(default=None, ge=0, le=_pred.MOST_GOALS)
+    away: Optional[int] = Field(default=None, ge=0, le=_pred.MOST_GOALS)
+
+
+@app.post("/api/predict")
+def predict_a_score(payload: PredictionInput, request: Request, x_player: str = Header(default="")):
+    """Save a prediction, or change it until the game starts. Without goals: take it back."""
+    _rate_limit(request, "predict", 120, 60)
+    _rate_limit(request, "predict-day", PREDICTIONS_PER_ADDRESS, 86400)
+    me, said = _player(x_player), (payload.home, payload.away)
+    if (said[0] is None) != (said[1] is None):
+        raise HTTPException(status_code=400, detail="Enter the goals of both teams.")
+    m = _to_predict(_kenya_time()).get(payload.game)
+    if not m:
+        raise HTTPException(status_code=409, detail="This game has started or was moved, so its score cannot be predicted now.")
+    _pred.save(db, me, payload.game, _start_of(m), _about_prediction(m), None if said[0] is None else said)
+    return {"game": payload.game, "said": None if said[0] is None else said}
+
+
+def _shown(rec: dict) -> dict:
+    """A game somebody predicted, as the app shows it: with the day it is played on now, and its score."""
+    return {**rec["about"], "date": rec["start"].replace("T00:00", "").replace("T", " "), "score": rec["score"]}
+
+
+def _group_or_404(request: Request, code: str) -> dict:
+    _rate_limit(request, "predict-wrong", 30, 600, count=False)  # nobody finds a group by trying codes
+    g = _pred.group(db, code.strip().upper())
+    if not g:
+        _rate_limit(request, "predict-wrong", 30, 600)
+        raise HTTPException(status_code=404, detail="There is no group with this code. Check it, or ask for the link again.")
+    return g
+
+
+def _group_view(g: dict, me: str) -> dict:
+    """A group as somebody sees it: from outside only its name and how many are in it."""
+    people, inside = g["people"], any(p["player"] == me for p in g["people"])
+    out = {"code": g["code"], "name": g["name"], "people": len(people), "inside": inside}
+    if not inside:
+        return out
+    now, names, players = _kenya_time(), {p["player"]: p for p in people}, [p["player"] for p in people]
+    for k, days in _pred.periods(now.date()).items():
+        t = _pred.table(db, *days)
+        rows = [{"n": p["n"], "nick": p["nick"], **({"me": True} if p["player"] == me else {}), **_pred.standing(t, p["player"], players)} for p in people]
+        out[k] = sorted(rows, key=lambda r: (r["place"], r["nick"].casefold()))
+    known, to_come = _pred.games(db), _to_predict(now)
+    started = sorted((game for game, rec in known.items() if rec["start"] <= now.isoformat() and game not in to_come), key=lambda game: known[game]["start"], reverse=True)[:3 * GAMES_IN_A_GROUP]
+    said = {}
+    for x in _pred.said_in(db, players, started):
+        said.setdefault(x["game"], []).append({"nick": names[x["player"]]["nick"], **({"me": True} if x["player"] == me else {}), "said": x["said"], "points": x["points"]})
+    out["games"] = [{"game": game, **_shown(known[game]), "said": sorted(said[game], key=lambda x: (-(x["points"] or 0), x["nick"].casefold()))}
+                    for game in started if game in said][:GAMES_IN_A_GROUP]
+    return {**out, "owner": people[0]["player"] == me}
+
+
+class NewGroup(BaseModel):
+    name: str = Field(max_length=80)
+    nick: str = Field(max_length=60)
+
+
+class GroupName(BaseModel):
+    nick: str = Field(max_length=60)
+
+
+class GroupPerson(BaseModel):
+    n: int = Field(ge=1, le=100000)
+
+
+def _refuse(e: ValueError):
+    raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/predict/groups")
+def new_prediction_group(payload: NewGroup, request: Request, x_player: str = Header(default="")):
+    me = _player(x_player)
+    _rate_limit(request, "predict-group", 60, 3600)
+    try:
+        code = _pred.make_group(db, me, payload.name, payload.nick, _seo_today())
+    except _pred.Refused as e:
+        _refuse(e)
+    return _group_view(_pred.group(db, code), me)
+
+
+@app.get("/api/predict/groups/{code}")
+def prediction_group(code: str, request: Request, x_player: str = Header(default="")):
+    _rate_limit(request, "predict-read", 120, 60)
+    me = _pred.who(x_player) if x_player else ""
+    return _group_view(_group_or_404(request, code), me)
+
+
+@app.post("/api/predict/groups/{code}/join")
+def join_prediction_group(code: str, payload: GroupName, request: Request, x_player: str = Header(default="")):
+    """Come into a group, or take another name in it."""
+    me = _player(x_player)
+    _rate_limit(request, "predict-join", 120, 3600)
+    g = _group_or_404(request, code)
+    try:
+        _pred.join(db, g["code"], me, payload.nick)
+    except _pred.Refused as e:
+        _refuse(e)
+    return _group_view(_pred.group(db, g["code"]), me)
+
+
+@app.post("/api/predict/groups/{code}/leave")
+def leave_prediction_group(code: str, request: Request, x_player: str = Header(default="")):
+    me = _player(x_player)
+    _rate_limit(request, "predict", 120, 60)
+    _pred.leave(db, _group_or_404(request, code)["code"], me)
+    return {"message": "You are out of the group."}
+
+
+@app.post("/api/predict/groups/{code}/remove")
+def remove_from_prediction_group(code: str, payload: GroupPerson, request: Request, x_player: str = Header(default="")):
+    """The one who looks after a group takes somebody out of it."""
+    me = _player(x_player)
+    _rate_limit(request, "predict", 120, 60)
+    g = _group_or_404(request, code)
+    if g["people"][0]["player"] != me:
+        raise HTTPException(status_code=403, detail="Only the one who made the group can do that.")
+    gone = next((p["player"] for p in g["people"] if p["n"] == payload.n and p["player"] != me), None)
+    if gone:
+        _pred.leave(db, g["code"], gone)
+    return _group_view(_pred.group(db, g["code"]), me)
+
+
+@app.post("/api/predict/forget")
+def forget_player(request: Request, x_player: str = Header(default="")):
+    """Delete everything of a player: predictions, points and names in groups."""
+    me = _player(x_player)
+    _rate_limit(request, "predict", 120, 60)
+    _pred.forget(db, me)
+    return {"message": "Deleted."}
+
+
+def _final_scores(now: datetime) -> dict:
+    """{name in the predictions: (score or None, start, why it gives no points)} of the games that are over."""
+    out, fr = {}, cache.get("fixtures_results") or {}
+    for m in _with_status(fr.get("results") or []):
+        status = (m.get("status_info") or {}).get("status")
+        if m.get("home_team") and m.get("away_team") and m.get("home_score") is not None and m.get("away_score") is not None and status not in ("suspended", "abandoned"):
+            note = "awarded" if status == "awarded" else ""
+            out[_prediction_key(m)] = (None if note else (int(m["home_score"]), int(m["away_score"])), _start_of(m), note)
+    for m in _with_status([*(fr.get("fixtures") or []), *(fr.get("live") or [])]):
+        if (m.get("status_info") or {}).get("status") == "cancelled" and m.get("home_team") and m.get("away_team"):
+            out.setdefault(_prediction_key(m), (None, _start_of(m), "cancelled"))
+    for key, m in _cup_games().items():
+        if m.get("home_score") is not None and m.get("away_score") is not None and not fih_feed.live_for(m["match_id"]):
+            out[key] = ((int(m["home_score"]), int(m["away_score"])), _start_of(m), "")
+    return out
+
+
+def _other_way_round(game: str) -> str:
+    """The name of the same two clubs' game at the other club, "" for a tournament's game."""
+    m = re.fullmatch(r"(\d{4} \S* )(\S*) v (\S*)", game)
+    return f"{m[1]}{m[3]} v {m[2]}" if m else ""
+
+
+def _predictions_job():
+    """Points for the games that are over; again when a score is corrected, and none when it was taken out. A game with a new
+    day keeps its predictions, and they stay secret until it starts."""
+    try:
+        now = _kenya_time()
+        due = _pred.to_settle(db, now)
+        if not due or not cache.get("fixtures_results"):
+            return
+        over, to_come = _final_scores(now), _to_predict(now)
+        for game, rec in due.items():
+            turned = over.get(_other_way_round(game))
+            if game not in over and turned and turned[0] and turned[1][:10] == rec["start"][:10]:
+                over[game] = (turned[0][::-1], rec["start"], "")  # the fixture list had the other club at home that day
+            score, start, note = over.get(game) or (None, "", "")
+            if game not in over:
+                if game not in to_come:
+                    continue  # still being played, or in no list for the moment: as it was
+                start = _start_of(to_come[game])
+            if (score, start, note) != (rec["score"], rec["start"], rec["about"].get("note", "")) and (score or note or game in to_come):
+                _pred.settle(db, game, score, start, note)
+    except Exception as e:  # noqa: BLE001: the points wait for the next minute
+        logger.warning(f"Predictions not settled: {type(e).__name__}: {e}")
+
+
+scheduler.add_job(_predictions_job, "interval", seconds=60, id="predictions", replace_existing=True, max_instances=1, coalesce=True)
+scheduler.add_job(lambda: _pred.tidy(db, _seo_today()), "interval", hours=24, id="predictions_tidy", replace_existing=True, max_instances=1,
+                  coalesce=True, next_run_time=datetime.now() + timedelta(minutes=14))
 
 
 @app.get("/api/match")

@@ -207,6 +207,7 @@ const CACHE_RULES = [
   [/^\/api\/kenya(\/(?!umpires$|clubs$)[a-z0-9-]{1,20}|\/game\/\d{1,8})?$/, 15, LIVE],   // Kenya's national teams and single games, with the score of one that is on
   [/^\/api\/seo\/(leagues|teams|seasons|news|tournaments|kenya|results|fixtures)(\/[A-Za-z0-9_-]{1,90})?$/, 300],    // search-engine pages
   [/^\/api\/(roundups\/latest|highlights\/latest|news|on-this-day)$/, 300],
+  [/^\/api\/predict\/games$/, 60, SOON],                  // the games to predict; everything about one player comes from the API alone
   [/^\/api\/search\/index$/, 600],                          // the list the app searches on the phone
   [/^\/api\/seo\/sitemap\.xml$/, 900],
   [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools
@@ -218,7 +219,7 @@ const STALE_OK_S = 1800;      // serve-and-refresh window beyond "fresh" (see th
 const ERROR_OK_S = 3600;      // serve an old copy if the API is failing
 const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 const EPOCH_KEY = "https://edge.internal/epoch";
-const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "x-score-key", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
+const SECRET_HEADERS = ["x-admin-token", "x-agent-token", "x-score-key", "x-player", "authorization", "cookie", "x-turnstile-token", "x-push-key"];
 
 // The same question from nobody in particular: without a login or a cookie.
 function anonymous(request) {
