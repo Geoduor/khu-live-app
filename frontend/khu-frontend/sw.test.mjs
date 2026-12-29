@@ -35,8 +35,15 @@ check("pictures are left to the browser, which keeps them itself", ["logo?url=x"
   await ask(site, async () => new Response("newer"));
   const got = [await ask(site, offline), await ask(edge, offline)];
   check("without a connection: no saved copy at the first address, the newest one at the second", got.join() === "no answer,newer" && [...saved.keys()].filter((k) => k.endsWith(path)).length === 1, got.join());
+  // What is for one person only must not be there for the next one who uses the phone.
+  const mine = "https://khu-edge.x.workers.dev/api/predict", put = saved.size;
+  await ask(mine, async () => new Response("my points", { headers: { "Cache-Control": "no-store" } }));
+  check("one fan's predictions are never saved", saved.size === put && await ask(mine, offline) === "no answer");
+  await ask(`${mine}/games`, async () => new Response("games", { headers: { "Cache-Control": "no-cache" } }));
+  check("the games to predict, the same for everybody, still are", await ask(`${mine}/games`, offline) === "games");
   Object.assign(ctx.caches, { open, match });
 }
+check("a game being scored at the ground is never touched", !handled("https://khu-edge.x.workers.dev/api/ground"));
 // The page itself: the site's answer, unless the site is failing or unreachable, then the copy saved last time.
 async function openPage(answer, saved) {
   ctx.caches.match = async () => (saved ? new Response(saved) : undefined);

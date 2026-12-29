@@ -4,7 +4,7 @@ import { usePredictions } from "../hooks/usePredictions";
 import { flagFor } from "../utils/flags";
 import { dayHeading, friendlyDate, kickoff } from "../utils/khuDate";
 import { ordinal } from "../utils/ordinal";
-import { becomePlayer, keepNick, kept, nick, playerNumber, pointsText } from "../utils/predict";
+import { becomePlayer, keepNick, nick, playerNumber, pointsText } from "../utils/predict";
 import { shareText, shareWords } from "../utils/shareCard";
 import { buildHash } from "../utils/tabHash";
 import EmptyState from "./EmptyState";
@@ -313,14 +313,15 @@ function Points({ all, onForgotten }) {
   );
 }
 
-/** Somebody opened a personal link: this phone goes on as that player. It asks first when it has predictions of its own. */
+/** Somebody opened a personal link: this phone goes on as that player. A phone that is a player already is asked first, also
+ *  when nothing of it is saved here: its number is the only key to its points and groups, and anybody can send such a link. */
 function Moved({ number, onDone }) {
-  const own = playerNumber(), same = own === number, asks = own && !same && Object.keys(kept()).length > 0;
+  const own = playerNumber(), same = own === number, asks = own && !same;
   useEffect(() => { if (!asks) { if (!same) becomePlayer(number); onDone(); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return asks ? (
     <div className="mr-lg pd-form">
       <h3>Use the predictions from this link?</h3>
-      <p>This phone has predictions of its own. They will not show here any more.</p>
+      <p>This phone has predictions, points or groups of its own. They will not show here any more.</p>
       <button type="button" className="btn-main" onClick={() => { becomePlayer(number); onDone(); }}>Use the ones from the link</button>
       <button type="button" className="btn-quiet" onClick={onDone}>Keep mine</button>
     </div>

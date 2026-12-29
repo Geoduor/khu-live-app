@@ -235,7 +235,7 @@ def delete_sponsor(sponsor_id: str) -> bool:
 
 def _public(row) -> dict:
     return {"id": row["id"], "name": row["name"], "tagline": row["tagline"], "link_url": row["link_url"],
-            "has_logo": bool(row["logo_b64"])}
+            "has_logo": bool(row["has_logo"])}
 
 
 def list_sponsors(admin: bool = False) -> list:
@@ -243,7 +243,9 @@ def list_sponsors(admin: bool = False) -> list:
     conn = db.get_connection()
     try:
         _ensure(conn)
-        rows = conn.execute("SELECT * FROM sponsors ORDER BY created_at DESC").fetchall()
+        # Not the logos themselves: every view of a sponsor asks for this list, and the database counts what it sends.
+        rows = conn.execute("""SELECT id, name, tagline, link_url, active, start_date, end_date,
+                               CASE WHEN logo_b64 <> '' THEN 1 ELSE 0 END AS has_logo FROM sponsors ORDER BY created_at DESC""").fetchall()
     finally:
         conn.close()
     today = today_eat()

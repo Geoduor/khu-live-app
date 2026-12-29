@@ -148,6 +148,7 @@ khu-app/
 │   ├── dbconn.py                Database connection layer / SQL translation
 │   ├── backup.py                Backup file + nightly off-site upload
 │   ├── insights.py              Private analytics + sponsor slot
+│   ├── pictures.py              Photos, shop pictures and logos kept in memory once asked for
 │   ├── playerprofiles.py        Player profiles and photos
 │   ├── khusquads.py             Squad import from the KHU website
 │   ├── player_lists.py          KHU's player lists by season: who plays where, who changed club
@@ -308,6 +309,7 @@ python verify_roundups.py          # weekly round-up: real-results text, drafts,
 python verify_audit6.py            # security audit 6
 python verify_security_dec2026.py  # security review of December 2026
 python verify_security_dec2026b.py # the second one: each attack tried again
+python verify_security_dec2026c.py # the third one: the features added after the second
 cd .. && node edge/worker.test.mjs # Worker rate-limit keys, cache and retry (run from the repo root)
 cd frontend/khu-frontend && node sw.test.mjs   # service worker rules
 cd ../../backend

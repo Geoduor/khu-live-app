@@ -41,13 +41,15 @@
  *
  * (v15) Any page of this website opens without a connection: if it was never saved here, the app opens instead of it.
  *
+ * (v16) What is for one person only is not saved any more.
+ *
  * We also bump CACHE_VERSION on every meaningful change to this file,
  * which forces old cache buckets to be deleted on activate — the
  * previous version never actually changed, so old caches never got
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v15"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v16"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count
@@ -99,7 +101,10 @@ self.addEventListener("activate", (event) => {
 // Only GET requests are cached (the Cache API rejects everything else).
 // Admin/agent calls, manual refresh and pictures are never cached here:
 // they're private, one-off, or kept by the browser itself for a week.
-const NEVER_CACHE = ["/api/admin/", "/api/agent/", "/api/push/", "/api/refresh", "/api/logo", "/api/yt-thumb/", "/api/news/pic/", "/api/live", "/api/shop/orders"];
+const NEVER_CACHE = ["/api/admin/", "/api/agent/", "/api/push/", "/api/refresh", "/api/logo", "/api/yt-thumb/", "/api/news/pic/", "/api/live", "/api/shop/orders", "/api/ground"];
+// What the server sends to one person only (a fan's predictions and groups) says so itself. It is never saved: the next
+// one to use this phone would see it, also after "Delete my predictions".
+const forOne = (response) => /no-store/i.test(response.headers.get("Cache-Control") || "");
 
 // Without a connection: the copy of the last time. For a page that was never opened on this phone, the app itself with the
 // last scores: in the app from Google Play the browser's own "no connection" page counts as a crash.
@@ -174,7 +179,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && !forOne(response)) {
             const clone = response.clone();
             caches.open(DATA_CACHE_NAME).then((cache) => cache.put(name, clone)).catch(() => {});
           }

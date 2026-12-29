@@ -83,6 +83,7 @@ import league_seasons as _lseasons
 import match_centre
 import push
 import matchday_push
+import pictures
 
 # league_short (e.g. "PLM") -> that league's full LEAGUES entry —
 # built once here since several places (manual results, admin
@@ -458,6 +459,8 @@ async def _security_headers(request: Request, call_next):
     resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if request.url.path.startswith(("/api/admin", "/api/ground")) or request.headers.get("x-player") or request.url.path.endswith("login"):
         resp.headers["Cache-Control"] = "no-store"
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith("/api/admin") and resp.status_code < 400:
+        pictures.clear()  # a photo or a product may just have been changed, hidden or taken away
     return resp
 
 # ── Request size limits (before anything is read into memory) ──
@@ -2908,6 +2911,7 @@ def archive_current_matches():
         items = _each_once(m for games in (fr.get("live"), fr.get("results"), fr.get("fixtures"), db.load_pdf_fixtures()) for m in games or [] if m.get("source") != "ground")
         n = db.archive_matches(items)
         if n:
+            _due_kept.clear()
             logger.info(f"Match archive: {n} new/updated record(s)")
         moved = _th.moved_copies(items)
         if moved:
@@ -3901,6 +3905,7 @@ def export_manual_results_seed(x_admin_token: str = Header(default="")):
 _ground_lock = threading.RLock()  # one change at a time: the record, the lists everybody sees and the result belong together
 _ground_told: dict = {}           # {key: the game as its followers last heard of it}
 GROUND_HOLD = 10                  # seconds a goal waits before the alerts go out, so that a slip of the finger can be taken back
+_ground_fresh: dict = {}          # {key: when a game last made the Worker throw its copies away}
 GROUND_AHEAD = 14                 # days before a game that a link for it can be made
 
 
@@ -4104,7 +4109,7 @@ def ground_state(request: Request, x_score_key: str = Header(default="")):
 @app.post("/api/ground")
 def ground_steps(payload: GroundSteps, request: Request, response: Response, x_score_key: str = Header(default="")):
     """Steps entered at the ground (ground.step), oldest first. Each has a number of its own, so sending one again is safe."""
-    _rate_limit(request, "ground", 240, 60)
+    _rate_limit(request, "ground-steps", 90, 60)  # one tap is one request, and the page sends again what was refused
     with _ground_lock:
         now = _ground.clock()
         before = rec = _ground_key(request, x_score_key)
@@ -4115,9 +4120,12 @@ def ground_steps(payload: GroundSteps, request: Request, response: Response, x_s
                 logger.info("Step from a ground refused: %s", e)  # the others still count: they may have waited for a connection
         if rec is not before:
             _ground.save(db, rec)
-            if rec["phase"] == "FT" or before["phase"] == "FT":
+            result = lambda r: _ground.as_result(r, "") if r["phase"] == "FT" else None  # noqa: E731
+            if result(rec) != result(before) or (rec["phase"] == "FT" and not _ground_kept(rec)):
                 _ground_final(rec, before)
-                response.headers["X-Edge-Refresh"] = "1"  # the Worker's copies of the results and the table are old now
+                if time.time() - _ground_fresh.get(rec["key"], 0) > 10:  # going back and forth must not leave the Worker without copies
+                    _ground_fresh[rec["key"]] = time.time()
+                    response.headers["X-Edge-Refresh"] = "1"  # the Worker's copies of the results and the table are old now
             _ground_show()
         return _ground_page(rec, now)
 
@@ -4664,16 +4672,10 @@ def _for_kenya(seen: dict) -> dict:
 
 
 @app.get("/api/players/{player_id}/photo")
-def get_player_photo(player_id: str):
+def get_player_photo(player_id: str, request: Request):
     if not re.fullmatch(r"[0-9a-f]{12}", player_id):
         raise HTTPException(status_code=404, detail="No photo.")
-    photo = _pp.get_photo(player_id)
-    if not photo:
-        raise HTTPException(status_code=404, detail="No photo.")
-    mime, raw = photo
-    return Response(content=raw, media_type=mime, headers={
-        "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox"})
+    return _image_response(request, "player", player_id, _pp.get_photo, 86400)
 
 
 @app.get("/api/admin/players/list")
@@ -4865,12 +4867,20 @@ def _safe_id(v: str, n: int = 20) -> str:
     return re.sub(r"[^A-Za-z0-9-]", "", v or "")[:n]
 
 
-def _image_response(found):
+def _image_response(request: Request, kind: str, of: str, read, seconds: int = 3600):
+    """A picture from the database: read(of) gives (mime, bytes) or None. Those already asked for are in memory (pictures.py);
+    only the others count towards a limit, which also stops somebody who goes through all of them again and again."""
+    found = pictures.get((kind, of))
     if not found:
-        raise HTTPException(status_code=404, detail="No picture.")
+        _rate_limit(request, "picture-read", 200, 600)
+        asked = pictures.round_()
+        found = read(of)
+        if not found:
+            raise HTTPException(status_code=404, detail="No picture.")
+        pictures.keep((kind, of), found, asked)
     mime, raw = found
     return Response(content=raw, media_type=mime, headers={
-        "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": f"public, max-age={seconds}", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
@@ -4895,13 +4905,13 @@ def shop_store(store_id: str, request: Request):
 
 
 @app.get("/api/shop/stores/{store_id}/logo")
-def shop_store_logo(store_id: str):
-    return _image_response(_shop.get_store_logo(_safe_id(store_id)))
+def shop_store_logo(store_id: str, request: Request):
+    return _image_response(request, "store", _safe_id(store_id), _shop.get_store_logo)
 
 
 @app.get("/api/shop/images/{image_id}")
-def shop_image(image_id: str):
-    return _image_response(_shop.get_image(_safe_id(image_id)))
+def shop_image(image_id: str, request: Request):
+    return _image_response(request, "shop", _safe_id(image_id), _shop.get_image)
 
 
 @app.get("/api/shop/products/{product_id}")
@@ -5957,13 +5967,32 @@ def _table_name(name: str, short: str, clubs: tuple) -> str:
     return name if name in clubs else next((c for c in clubs if _th_same_team(c, name)), name)
 
 
+_due_kept: dict = {}  # {league, "" for all: (when it was read, its games)}
+_due_lock = threading.Lock()
+DUE_SECONDS = 60
+
+
+def _due_games(league: str, today: str) -> list:
+    """This season's games before today that were never played, read once a minute: it is a whole season's list, and the
+    database counts what it sends."""
+    league = league.upper()
+    if league and league not in LEAGUES_BY_SHORT and league != _po.SHORT:
+        return []
+    with _due_lock:
+        at, games = _due_kept.get(league, (0, []))
+        if time.time() - at > DUE_SECONDS:
+            games = db.query_match_archive(league, "", "", "", {lg["short"]: lg["year"] for lg in LEAGUES.values()}, 2000, 0, "fixtures", today)["matches"]
+            _due_kept[league] = (time.time(), games)
+        return games
+
+
 def _without_score(league: str, team: str, date_from: str, date_to: str, limit: int, offset: int, today: str) -> dict:
     """This season's games that were due and have no score, newest first.
 
     The archive also keeps the days KHU's calendar gave for a game before it was moved, some under another spelling of a
     club. So a game counts as played once these two clubs have a result with the same home side, or two results in all;
     and of several days for one game only the last is shown."""
-    due = db.query_match_archive(league, "", "", "", {lg["short"]: lg["year"] for lg in LEAGUES.values()}, 2000, 0, "fixtures", today)["matches"]
+    due = _due_games(league, today)
     clubs = {b.get("short"): tuple(r.get("team") or "" for r in b.get("standings") or []) for b in cache["standings"].values()}
 
     def pair(m):
@@ -6502,14 +6531,8 @@ def active_sponsors(response: Response):
 
 
 @app.get("/api/sponsors/{sponsor_id}/logo")
-def sponsor_logo(sponsor_id: str):
-    logo = _insights.get_logo(sponsor_id[:20])
-    if not logo:
-        raise HTTPException(status_code=404, detail="No logo.")
-    mime, raw = logo
-    return Response(content=raw, media_type=mime, headers={
-        "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox"})
+def sponsor_logo(sponsor_id: str, request: Request):
+    return _image_response(request, "sponsor", sponsor_id[:20], _insights.get_logo)
 
 
 @app.post("/api/sponsors/{sponsor_id}/{event}", status_code=204)
@@ -7934,7 +7957,7 @@ class UpdateFavoritesPayload(BaseModel):
 def _checked_follows(follows: Optional[FollowsPayload]) -> Optional[dict]:
     if follows is None:
         return None
-    if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and (_is_khu_image_url(m) or _mplan.OWN_PAGE.fullmatch(m)) for m in follows.matches)):
+    if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and (_is_khu_image_url(m) or _mplan.is_own(m)) for m in follows.matches)):
         raise HTTPException(status_code=400, detail="Unknown player or match.")
     return {**follows.dict(), "news": [t for t in news_push.TOPICS if t in follows.news]}
 
@@ -8114,7 +8137,7 @@ def get_team_profile(request: Request, url: str = "", name: str = "", league: st
 
 def _saved_match(url: str):
     """A played game's page from what we hold, or None. Games of earlier seasons open this way: they never change."""
-    g = _th.game(db.load_played_archive, url) or (_mplan.on_page(_th.games(db.load_played_archive), url) if _mplan.OWN_PAGE.fullmatch(url) else None)
+    g = _th.game(db.load_played_archive, url) or (_mplan.on_page(_th.games(db.load_played_archive), url) if _mplan.is_own(url) else None)
     if not g:
         return None
     out = {"match_url": g["match_url"] or url, **{k: g[k] for k in ("league", "league_short", "season", "home_team", "away_team", "home_score", "away_score",
@@ -8621,7 +8644,7 @@ def get_match_detail(url: str, request: Request):
 
 
 def _match_page(url: str) -> dict:
-    own = _mplan.OWN_PAGE.fullmatch(url)  # a game KHU has, or had, no page for
+    own = _mplan.is_own(url)  # a game KHU has, or had, no page for
     if not (own or _is_khu_image_url(url)) or len(url) > 500:  # host check (works for any KHU page URL)
         raise HTTPException(status_code=400, detail="Invalid match URL — must be a kenyahockeyunion.org link")
     # Only fetch pages we already know are matches (from the cached fixtures/

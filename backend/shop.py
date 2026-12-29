@@ -134,9 +134,14 @@ def delete_store(store_id: str) -> str:
         conn.close()
 
 
+# A store without its logo: that is a hundred kilobytes or more, and every look at the shop asks for the stores.
+_STORE = """SELECT store_id, name, tagline, whatsapp, delivery_fee, delivery_note, active, sort,
+            CASE WHEN logo_b64 <> '' THEN 1 ELSE 0 END AS has_logo FROM shop_stores"""
+
+
 def _store_public(r, admin=False) -> dict:
     d = {"store_id": r["store_id"], "name": r["name"], "tagline": r["tagline"] or "", "delivery_fee": r["delivery_fee"] or 0,
-         "delivery_note": r["delivery_note"] or "", "has_logo": bool(r["logo_b64"]), "whatsapp": r["whatsapp"] or ""}
+         "delivery_note": r["delivery_note"] or "", "has_logo": bool(r["has_logo"]), "whatsapp": r["whatsapp"] or ""}
     if admin:
         d.update({"active": bool(r["active"]), "sort": r["sort"] or 0})
     return d
@@ -146,7 +151,7 @@ def list_stores(admin=False) -> list:
     conn = db.get_connection()
     try:
         _ensure(conn)
-        q = "SELECT * FROM shop_stores" + ("" if admin else " WHERE active = 1") + " ORDER BY sort, name"
+        q = _STORE + ("" if admin else " WHERE active = 1") + " ORDER BY sort, name"
         out = []
         for r in conn.execute(q).fetchall():
             d = _store_public(r, admin)
@@ -162,7 +167,7 @@ def get_store(store_id: str, admin=False):
     conn = db.get_connection()
     try:
         _ensure(conn)
-        r = conn.execute("SELECT * FROM shop_stores WHERE store_id = ?" + ("" if admin else " AND active = 1"), (store_id,)).fetchone()
+        r = conn.execute(_STORE + " WHERE store_id = ?" + ("" if admin else " AND active = 1"), (store_id,)).fetchone()
         return _store_public(r, admin) if r else None
     finally:
         conn.close()
@@ -308,12 +313,18 @@ def _new_order_id(conn) -> str:
 
 
 def _release_stock(conn, order_row):
-    """Give the reserved items back, once."""
-    if not order_row["stock_held"]:
+    """Give the reserved items back, once, also when two requests come to it at the same moment: the first to change the
+    order gives them back. With only a look at the row both did, and the shop sold goods it did not have."""
+    if not conn.execute("UPDATE shop_orders SET stock_held = 0 WHERE order_id = ? AND stock_held = 1", (order_row["order_id"],)).rowcount:
         return
     for it in json.loads(order_row["items_json"]):
         conn.execute("UPDATE shop_products SET stock = stock + ? WHERE product_id = ?", (int(it["qty"]), it["product_id"]))
-    conn.execute("UPDATE shop_orders SET stock_held = 0 WHERE order_id = ?", (order_row["order_id"],))
+
+
+def _move(conn, row, status: str, reason: str = "") -> bool:
+    """Another status for an order, if it still has the one that was read. False: somebody else was first."""
+    return bool(conn.execute("UPDATE shop_orders SET status = ?, failure_reason = ?, updated_at = ? WHERE order_id = ? AND status = ?",
+                             (status, reason, _now(), row["order_id"], row["status"])).rowcount)
 
 
 def expire_stale(conn=None):
@@ -324,9 +335,8 @@ def expire_stale(conn=None):
         _ensure(conn)
         cutoff = (datetime.now() - timedelta(minutes=ORDER_HOLD_MINUTES)).isoformat()
         for r in conn.execute("SELECT * FROM shop_orders WHERE status = 'pending_payment' AND created_at < ?", (cutoff,)).fetchall():
-            _release_stock(conn, r)
-            conn.execute("UPDATE shop_orders SET status = 'expired', failure_reason = ?, updated_at = ? WHERE order_id = ? AND status = 'pending_payment'",
-                         ("Payment was not completed in time.", _now(), r["order_id"]))
+            if _move(conn, r, "expired", "Payment was not completed in time."):
+                _release_stock(conn, r)
         conn.commit()
     finally:
         if own:
@@ -374,7 +384,7 @@ def create_order(store_id, items, customer_name, phone, town, address, note, att
             if prev and prev["status"] in ("pending_payment", "paid") and _same_items(prev, merged):
                 return {"order_id": prev["order_id"], "phone": phone, "total": prev["total"], "subtotal": prev["subtotal"],
                         "delivery_fee": prev["delivery_fee"], "store_name": prev["store_name"], "status": prev["status"], "reused": True}
-        store = conn.execute("SELECT * FROM shop_stores WHERE store_id = ? AND active = 1", (store_id,)).fetchone()
+        store = conn.execute(_STORE + " WHERE store_id = ? AND active = 1", (store_id,)).fetchone()
         if not store:
             raise ValueError("That store is not available.")
         # Anyone can type any number, so cap how often one phone can be sent payment requests.
@@ -429,10 +439,8 @@ def fail_order(order_id: str, reason: str):
     try:
         _ensure(conn)
         r = conn.execute("SELECT * FROM shop_orders WHERE order_id = ? AND status = 'pending_payment'", (order_id,)).fetchone()
-        if r:
+        if r and _move(conn, r, "failed", _clean(reason, 160)):
             _release_stock(conn, r)
-            conn.execute("UPDATE shop_orders SET status = 'failed', failure_reason = ?, updated_at = ? WHERE order_id = ?",
-                         (_clean(reason, 160), _now(), order_id))
             conn.commit()
     finally:
         conn.close()
@@ -464,6 +472,9 @@ def apply_payment_result(checkout_request_id: str, ok: bool, reason: str = "", r
                              (f"Payment of {amount} received but the order total is {r['total']}: check M-Pesa {receipt}.", _now(), r["order_id"]))
                 conn.commit()
                 return "amount_mismatch"
+            if not _move(conn, r, "paid"):
+                _rollback(conn)  # it ran out, or was paid, at this very moment: look again
+                return apply_payment_result(checkout_request_id, ok, reason, receipt, amount, require_amount)
             if r["status"] != "pending_payment":
                 # Paid after we gave up on it (late callback): take the stock again if we can, otherwise flag it for a refund.
                 ok_stock = True
@@ -473,14 +484,11 @@ def apply_payment_result(checkout_request_id: str, ok: bool, reason: str = "", r
                     ok_stock = ok_stock and bool(cur.rowcount)
                 note = "" if ok_stock else "Paid after the hold expired and some items are out of stock: refund or fulfil by hand."
                 conn.execute("UPDATE shop_orders SET stock_held = ?, admin_note = ? WHERE order_id = ?", (1 if ok_stock else 0, note, r["order_id"]))
-            conn.execute("UPDATE shop_orders SET status = 'paid', mpesa_receipt = ?, failure_reason = '', updated_at = ? WHERE order_id = ?",
-                         (_clean(receipt, 30), _now(), r["order_id"]))
+            conn.execute("UPDATE shop_orders SET mpesa_receipt = ? WHERE order_id = ?", (_clean(receipt, 30), r["order_id"]))
             conn.commit()
             return "paid"
-        if r["status"] == "pending_payment":
+        if r["status"] == "pending_payment" and _move(conn, r, "failed", _clean(reason or "Payment was not completed.", 160)):
             _release_stock(conn, r)
-            conn.execute("UPDATE shop_orders SET status = 'failed', failure_reason = ?, updated_at = ? WHERE order_id = ?",
-                         (_clean(reason or "Payment was not completed.", 160), _now(), r["order_id"]))
             conn.commit()
             return "failed"
         return "ignored"
@@ -556,14 +564,15 @@ def set_fulfilment(order_id: str, status: str, note: str = "") -> str:
             raise ValueError("Order not found.")
         if r["status"] not in ADMIN_STEPS[status]:
             raise ValueError(f"A {r['status'].replace('_', ' ')} order cannot be marked {status}.")
+        if not _move(conn, r, status, r["failure_reason"] or ""):
+            raise ValueError("This order has just changed. Load the orders again.")
         if status == "cancelled" and r["status"] in ("paid", "processing"):
             _release_stock(conn, r)
         extra = _clean(note, 200)
         if status == "cancelled":
             ref = f" for M-Pesa {r['mpesa_receipt']}" if r["mpesa_receipt"] else f" ({r['total']} KES, paid by {r['phone']})"
             extra = (extra + " " if extra else "") + f"REFUND DUE{ref}."
-        conn.execute("UPDATE shop_orders SET status = ?, admin_note = ?, updated_at = ? WHERE order_id = ?",
-                     (status, extra or r["admin_note"] or "", _now(), order_id))
+        conn.execute("UPDATE shop_orders SET admin_note = ? WHERE order_id = ?", (extra or r["admin_note"] or "", order_id))
         conn.commit()
         return status
     finally:

@@ -79,22 +79,33 @@ def own_page(m: dict) -> str:
     """The address of a league game's page in the app when KHU has none, "" for a game without a day or without its teams.
     A game that was moved keeps the one with its first day."""
     day, home, away = match_calendar_date_key(m.get("original_date") or m.get("date") or ""), _plain(m.get("home_team")), _plain(m.get("away_team"))
-    return f"game:{_plain(m.get('league_short'))}-{day}-{home}-v-{away}"[:200] if re.fullmatch(r"\d{4}-\d\d-\d\d", day) and home and away else ""
+    return f"game:{_plain(m.get('league_short'))}-{day}-{home}-v-{away}"[:OWN_LONGEST] if re.fullmatch(r"\d{4}-\d\d-\d\d", day) and home and away else ""
 
 
 OWN_PAGE = re.compile(r"game:([a-z0-9-]*?)-(\d{4}-\d\d-\d\d)-([a-z0-9-]+)")
+OWN_LONGEST = 200  # look at the length first: a long address full of days kept OWN_PAGE, and with it the whole server, busy for seconds
+
+
+def is_own(page: str) -> bool:
+    return len(page or "") <= OWN_LONGEST and bool(OWN_PAGE.fullmatch(page or ""))
 
 
 def on_page(games, page: str):
     """The game a page is about, or None. KHU moves games: when no game of that day is left, the nearest day the two meet."""
-    asked = OWN_PAGE.fullmatch(page or "")
-    if not asked:
+    if not is_own(page):
         return next((m for m in games if page and m.get("match_url") == page), None)
+    asked = OWN_PAGE.fullmatch(page)
+    try:
+        day = date.fromisoformat(asked[2])
+    except ValueError:  # "2026-99-99"
+        return None
     best, off = None, 200  # days; the same clubs a season later are another game
     for m in games:
+        if not f"{_plain(m.get('home_team'))}-v-{_plain(m.get('away_team'))}".startswith(asked[3]):
+            continue  # other clubs: seen at once, where own_page for every game since 2009 takes a quarter of a second
         has = OWN_PAGE.fullmatch(own_page(m))
         if has and has[1] == asked[1] and has[3] == asked[3]:
-            days = abs((date.fromisoformat(has[2]) - date.fromisoformat(asked[2])).days)
+            days = abs((date.fromisoformat(has[2]) - day).days)
             if days < off:
                 best, off = m, days
     return best
