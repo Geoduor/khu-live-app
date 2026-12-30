@@ -3,158 +3,156 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#0D0709" />
-<title>KHU Live — Agent Portal</title>
+<meta name="theme-color" content="#1A1414" />
+<title>KHU Live agents</title>
 <meta name="robots" content="noindex, nofollow" />
 <style>
+  /* Colours, icons and the flag stripe are the app's own (src/App.css, src/components/Icons.jsx). Light by default, because
+     it is read outdoors at the ground; dark when the phone is set to dark. */
   :root {
-    --red: #C4161C; --red-dim: rgba(196,22,28,0.16); --green: #1f9d55; --green-dim: rgba(31,157,85,0.16);
-    --bg: #0D0709; --card: #181114; --card-2: #211820; --border: rgba(255,255,255,0.09);
-    --text: #F5F0F0; --muted: #9A8E90; --amber: #F0A500; --radius: 14px;
+    color-scheme: light dark;
+    --bg: #FFFFFF; --field: #FFFFFF; --soft: #F6F3F1; --border: #DDD6D4; --line: #8F8385; --text: #1A1414; --muted: #6E5F61;
+    --red: #BB0000; --red-text: #BB0000; --green: #006600; --amber: #8F5A00; --stripe: #1A1414; --stripe-2: #FFFFFF;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0E0B0C; --field: #181314; --soft: #181314; --border: #372E30; --line: #7D6F71; --text: #F5F0F0; --muted: #A59496;
+      --red-text: #FF7A7A; --green: #4CD27A; --amber: #F0A500; --stripe: #000000; --stripe-2: #F5F0F0;
+    }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html { scroll-behavior: smooth; }
-  body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.4;
-    padding: 0 0 96px; max-width: 560px; margin: 0 auto;
-  }
-  .wrap { padding: 0 16px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--red-text); outline-offset: 2px; }
 
-  /* ── top bar ── */
-  .topbar {
-    position: sticky; top: 0; z-index: 20; background: rgba(13,7,9,0.92); backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--border); padding: 12px 16px; display: flex; align-items: center; gap: 12px;
-  }
-  .brand { flex: 1; min-width: 0; }
-  .brand h1 { font-size: 16px; margin: 0; letter-spacing: 0.2px; }
-  .brand .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .who { display: none; align-items: center; gap: 8px; }
-  .avatar {
-    width: 32px; height: 32px; border-radius: 50%; background: var(--red-dim); color: #ff8a8e;
-    display: grid; place-items: center; font-weight: 800; font-size: 13px;
-  }
-  .ghost-btn {
-    background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 10px;
-    padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; width: auto; margin: 0;
-  }
+  /* ── top ── */
+  .stripe { height: 4px; background: linear-gradient(90deg, var(--stripe) 25%, #BB0000 25% 50%, var(--stripe-2) 50% 75%, #006600 75%); }
+  .topbar { display: flex; align-items: center; gap: 12px; max-width: 1040px; min-height: 56px; margin: 0 auto; padding: 4px 16px; }
+  .topbar img { width: 32px; height: 32px; }
+  .topbar h1 { flex: 1; margin: 0; font-size: 18px; line-height: 1.2; }
+  .who { display: none; align-items: center; gap: 4px; min-width: 0; font-size: 14px; color: var(--muted); }
+  .who span { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; padding: 0 8px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .tabs { display: none; position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .tabs > div { display: flex; width: 100%; max-width: 1040px; margin: 0 auto; }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 56px; margin: 0; padding: 4px 2px; border: 0; border-bottom: 3px solid transparent;
+    background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .tab.on { border-bottom-color: var(--red-text); color: var(--text); }
 
-  /* ── tabs ── */
-  .tabs { display: none; flex-wrap: wrap; gap: 6px; padding: 12px 16px 4px; }
-  .tab {
-    flex: 1 1 28%; background: var(--card); border: 1px solid var(--border); color: var(--muted);
-    padding: 11px 6px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; margin: 0; width: auto;
-  }
-  .tab.on { background: var(--red); border-color: var(--red); color: #fff; }
-  .panel { display: none; padding: 12px 16px 0; }
+  /* ── a page ── */
+  #mainScreen, #loginScreen { display: none; max-width: 1040px; margin: 0 auto; padding: 0 16px 72px; }
+  .panel { display: none; padding-top: 20px; }
   .panel.on { display: block; }
+  h2 { margin: 0 0 4px; font-size: 20px; line-height: 1.25; }
+  h3 { margin: 0 0 8px; font-size: 16px; line-height: 1.3; }
+  .hint, .subtitle { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+  .part { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .kinds { display: none; gap: 24px; padding-top: 8px; border-bottom: 1px solid var(--border); }
+  .kinds.on { display: flex; }
+  .kind { min-height: 44px; margin: 0 0 -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .kind.on { border-bottom-color: var(--text); color: var(--text); }
 
-  /* ── generic ── */
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
-  .card h2 { font-size: 15px; margin: 0 0 4px; }
-  .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
-  label { display: block; font-size: 11px; color: var(--muted); margin: 12px 0 5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
-  input, select {
-    width: 100%; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
-    background: var(--card-2); color: var(--text); font-size: 15px; font-family: inherit;
-  }
-  select { appearance: none; -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%239A8E90' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
-  input:focus, select:focus { outline: none; border-color: var(--amber); }
-  .row { display: flex; gap: 10px; }
+  /* ── fields ── */
+  label, .label { display: block; margin: 16px 0 4px; font-size: 14px; font-weight: 600; }
+  label i, h3 i { font-style: normal; font-weight: 400; color: var(--muted); }
+  input, select, textarea { width: 100%; height: 48px; margin: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); font: inherit; }
+  textarea { height: auto; min-height: 140px; padding: 12px; }
+  input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+  select { appearance: none; -webkit-appearance: none; padding-right: 32px; text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238F8385' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center; }
+  input[type=file] { height: auto; padding: 10px 12px; font-size: 14px; }
+  input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--red); }
+  .tick { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-top: 8px; font-size: 16px; font-weight: 400; }
+  .row { display: flex; gap: 12px; }
   .row > div { flex: 1; min-width: 0; }
-  .btn {
-    width: 100%; height: 46px; border-radius: 12px; border: none; background: var(--red); color: #fff;
-    font-weight: 800; font-size: 15px; cursor: pointer; margin-top: 16px;
-  }
-  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-  .msg { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-top: 12px; display: none; }
-  .msg.success { background: var(--green-dim); border: 1px solid var(--green); display: block; }
-  .msg.error { background: var(--red-dim); border: 1px solid var(--red); display: block; }
-  .empty-note { color: var(--muted); font-size: 13px; text-align: center; padding: 24px 0; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 24px 0 0; padding: 0 16px; border: 1px solid var(--red); border-radius: 6px; background: var(--red); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .btn.plain { margin-top: 12px; border-color: var(--line); background: none; color: var(--text); font-weight: 600; }
+  .btn[hidden] { display: none; }
+  .btn:disabled, .save:disabled { opacity: .5; cursor: not-allowed; }
+  .msg { display: none; margin-top: 12px; padding: 4px 0 4px 12px; border-left: 3px solid var(--muted); font-size: 15px; }
+  .msg.success, .msg.error, .msg.warn { display: block; }
+  .msg.success { border-color: var(--green); }
+  .msg.error { border-color: var(--red-text); }
+  .msg.warn { border-color: var(--amber); }
+  .empty-note { padding: 16px 0; color: var(--muted); font-size: 15px; }
 
-  /* ── tournament: filters ── */
-  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .filters .full { grid-column: 1 / -1; }
-  .filters label { margin-top: 0; }
-  .pills { display: flex; gap: 6px; }
-  .pill {
-    flex: 1; height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--card-2);
-    color: var(--muted); font-weight: 700; font-size: 12px; cursor: pointer; margin: 0; width: auto;
-  }
-  details.paste { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
-  details.paste summary { cursor: pointer; font-weight: 700; font-size: 14px; min-height: 40px; display: flex; align-items: center; }
-  details.paste textarea { width: 100%; min-height: 140px; box-sizing: border-box; background: var(--card-2); color: var(--text);
-    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 16px; font-family: inherit; }
-  .paste-report { margin-top: 10px; display: grid; gap: 6px; }
-  .paste-line { font-size: 13px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); }
-  .paste-line b { display: block; font-size: 12px; margin-bottom: 2px; }
-  .paste-line.apply { border-color: var(--green); }
-  .paste-line.problem { border-color: var(--red); }
-  .pill.on { background: var(--red-dim); border-color: var(--red); color: #ffb3b6; }
-  .count { color: var(--muted); font-size: 12px; margin: 14px 2px 6px; }
-
-  /* ── tournament: game cards ── */
-  .group-head {
-    position: sticky; top: 58px; z-index: 5; background: var(--bg); padding: 10px 2px 6px;
-    font-size: 11px; font-weight: 800; color: var(--amber); text-transform: uppercase; letter-spacing: 0.6px;
-  }
-  .game { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; }
-  .game.done { border-color: rgba(31,157,85,0.45); }
-  .game-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
-  .game-top .time { color: var(--text); font-weight: 800; font-size: 13px; }
-  .game-top .no { margin-left: auto; opacity: 0.7; }
-  .side { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
-  .side + .side { border-top: 1px dashed var(--border); }
-  .side .team { flex: 1; min-width: 0; font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
-  .side select { flex: 1; min-width: 0; height: 42px; font-size: 14px; }
-  .side input.score {
-    width: 62px; flex: 0 0 62px; text-align: center; font-size: 20px; font-weight: 800; padding: 0;
-  }
-  .so-row { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; border-top: 1px dashed var(--border); font-size: 13px; color: var(--muted); }
+  /* ── a score: the team, and its goals beside it ── */
+  .side { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+  .side .team { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .side select { flex: 1; min-width: 0; }
+  input.score { flex: none; width: 64px; padding: 0; text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+  input.score::-webkit-inner-spin-button { display: none; }
+  .so-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; color: var(--muted); }
   .so-row[hidden] { display: none; }
   .so-row span { flex: 1; }
-  .so-row input.score { width: 54px; flex: 0 0 54px; text-align: center; font-size: 17px; font-weight: 800; padding: 0; height: 40px; }
-  .game-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-  .game-foot .status { flex: 1; font-size: 12px; color: var(--muted); }
-  .game-foot .status.ok { color: #6fd39a; }
-  .game-foot .save {
-    width: auto; margin: 0; height: 38px; padding: 0 22px; border-radius: 10px; border: none;
-    background: var(--red); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer;
+  .so-row input.score { width: 52px; height: 44px; font-size: 18px; }
+
+  /* ── goals and cards of a league game ── */
+  .dyn-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .dyn-row > input[type=text] { flex: 1 1 100%; }
+  .dyn-row > select { flex: 1 1 0; min-width: 0; }
+  .dyn-row > input[type=number] { flex: 0 0 64px; padding: 0 8px; }
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 48px; height: 48px; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+  .add-row-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--red-text); font: inherit; font-weight: 600; cursor: pointer; }
+  #panel-league .se-pick { margin: 0; padding: 0; }
+  #panel-league .se-team, #panel-league .se-none, #panel-league .se-tally, #panel-league .se-note { font-size: 14px; }
+  #panel-league .se-group + .se-group { margin-top: 20px; }
+  #panel-league .se-chip { min-height: 44px; padding: 8px 12px; border-color: var(--border); border-radius: 6px; background: var(--soft); font-family: inherit; font-size: 15px; font-weight: 400; }
+  #panel-league .se-chip.on { border-color: var(--text); font-weight: 600; }
+  #panel-league .se-chip b { color: inherit; }
+
+  /* ── tournament games ── */
+  details.paste { margin-top: 16px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  details.paste[open] { padding-bottom: 20px; }
+  details.paste summary { display: flex; align-items: center; gap: 8px; min-height: 48px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+  details.paste summary::-webkit-details-marker { display: none; }
+  .paste .row .btn { margin-top: 12px; }
+  .paste-line { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .paste-line b { display: block; }
+  .paste-line.apply b { color: var(--green); }
+  .paste-line.problem b { color: var(--red-text); }
+  .count { padding-top: 16px; color: var(--muted); font-size: 14px; }
+  .group-head { margin-top: 20px; padding-bottom: 8px; border-bottom: 2px solid var(--text); font-weight: 700; }
+  .game { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .game-top { display: flex; gap: 8px; color: var(--muted); font-size: 14px; }
+  .game-top .time { color: var(--text); font-weight: 700; }
+  .game-top .no { margin-left: auto; }
+  .game-foot { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+  .game-foot .status { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+  .game-foot .status.ok { color: var(--green); }
+  .save { min-width: 88px; min-height: 44px; margin: 0; padding: 0 16px; border: 1px solid var(--red); border-radius: 6px; background: var(--red); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .done .save { border-color: var(--line); background: none; color: var(--text); font-weight: 600; }
+
+  /* ── results entered before ── */
+  .result-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 15px; }
+  .result-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .result-meta { color: var(--muted); font-size: 14px; }
+
+  /* ── live from the ground (ground-links.js brings its own styles) ── */
+  .gd-game .gd-top .gd-on { color: var(--red-text); }
+  #groundLinks .gd-btn { border-color: var(--line); border-radius: 6px; font-size: 15px; }
+  #groundLinks .gd-btn.gd-main { border-color: var(--red); }
+  #groundLinks .gd-day { color: var(--text); font-size: 16px; }
+  #groundLinks .result-meta { font-size: 14px; }
+
+  #toast { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 50; max-width: 480px; margin: 0 auto; padding: 12px 16px; border-radius: 6px; background: #1A1414; color: #fff; border: 1px solid #5B4F51; border-left: 4px solid #8F8385; font-size: 15px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  #toast.show { opacity: 1; }
+  #toast.ok { border-left-color: #4CD27A; }
+  #toast.err { border-left-color: #FF5A5A; }
+
+  #loginScreen { max-width: 392px; padding-top: 40px; }
+  .part, .narrow { max-width: 560px; }
+  /* A computer: what was entered stands beside the form, and the games stand two in a row. */
+  @media (min-width: 860px) {
+    .tab { flex: none; flex-direction: row; gap: 8px; padding: 4px 20px; font-size: 15px; }
+    .tabs > div { padding: 0 4px; }
+    #panel-league.on { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 0 64px; align-items: start; }
+    #panel-league .entries { margin-top: 0; padding-top: 0; border-top: 0; }
+    #trList { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; }
+    #trList > .group-head, #trList > .empty-note { grid-column: 1 / -1; }
   }
-  .game-foot .save:disabled { opacity: 0.5; }
-
-  /* ── league form extras ── */
-  .subsection { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
-  .subsection-title { font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 8px; }
-  .optional-tag { font-weight: 400; text-transform: none; opacity: 0.7; }
-  .dyn-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
-  .dyn-row select { flex: 1.1; height: 40px; font-size: 13px; }
-  .dyn-row input[type=text], .dyn-row input:not([type]) { flex: 1.4; height: 40px; font-size: 13px; }
-  .dyn-row input[type=number] { flex: 0.6; height: 40px; font-size: 13px; }
-  .remove-row-btn { width: 36px; height: 40px; margin: 0; flex-shrink: 0; background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 10px; cursor: pointer; }
-  .add-row-btn { width: auto; margin: 0; padding: 9px 14px; font-size: 12px; font-weight: 700; background: transparent; border: 1px dashed var(--border); color: var(--amber); border-radius: 10px; cursor: pointer; }
-
-  /* ── my entries ── */
-  .result-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-  .result-row:last-child { border-bottom: none; }
-  .result-meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
-  .del-btn { width: auto; padding: 7px 12px; font-size: 12px; margin: 0; background: transparent; border: 1px solid var(--red); color: #ff8a8e; border-radius: 10px; cursor: pointer; font-weight: 700; }
-
-  /* ── toast ── */
-  #toast {
-    position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
-    background: #2a1f23; border: 1px solid var(--border); color: var(--text); padding: 12px 16px; border-radius: 12px;
-    font-size: 13px; font-weight: 600; max-width: 92vw; z-index: 50; transition: all .22s ease; box-shadow: 0 8px 30px rgba(0,0,0,.5);
-  }
-  #toast.show { opacity: 1; transform: translate(-50%, 0); }
-  #toast.ok { border-color: var(--green); }
-  #toast.err { border-color: var(--red); }
-
-  #loginScreen, #mainScreen { display: none; }
-  #loginScreen { padding: 24px 16px; }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 <script src="/edge-config.js"></script>
 <script src="/turnstile.js"></script>
@@ -163,72 +161,127 @@
 </head>
 <body>
 
-<div class="topbar">
-  <div class="brand">
-    <h1>KHU Live · Agent Portal</h1>
-    <div class="sub">Unofficial fan app</div>
+<!-- The app's line icons (src/components/Icons.jsx), used below and by icon() in the script. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-results" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 5v14M6.5 10.5 8 9.5v5M16 9.5h2v2.5h-2v2.5h2" /></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" /><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14" /></symbol>
+  <symbol id="i-notice" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4L12 4z" /><path d="M12 10v4.2M12 17.1v.1" /></symbol>
+  <symbol id="i-players" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5" /></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 5H6v16h12V5h-3" /><path d="M9 3h6v4H9zM9 12h6M9 16h4" /></symbol>
+</svg>
+
+<header>
+  <div class="stripe"></div>
+  <div class="topbar">
+    <img src="/khu-crest-small.png" alt="" />
+    <h1>KHU Live</h1>
+    <div class="who" id="who">
+      <span id="whoName"></span>
+      <button type="button" class="text-btn" onclick="logout()"><svg class="ic" aria-hidden="true"><use href="#i-logout" /></svg>Log out</button>
+    </div>
   </div>
-  <div class="who" id="who">
-    <div class="avatar" id="avatar"></div>
-    <button class="ghost-btn" onclick="logout()">Log out</button>
-  </div>
-</div>
+</header>
 
 <!-- LOGIN -->
-<div id="loginScreen">
-  <div class="card">
-    <h2>Welcome back</h2>
-    <p class="hint">Log in with the account the admin created for you.</p>
+<main id="loginScreen">
+  <h2>Log in</h2>
+  <p class="hint">Use the username and password the admin gave you.</p>
+  <form onsubmit="login(); return false;">
     <label for="username">Username</label>
-    <input id="username" placeholder="Your username" autocomplete="username" />
+    <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" />
     <label for="password">Password</label>
-    <input id="password" type="password" placeholder="Your password" autocomplete="current-password" />
-    <div id="tsBox" style="margin:10px 0;"></div>
-    <button class="btn" id="loginBtn" onclick="login()">Log in</button>
-    <div id="loginMsg" class="msg"></div>
-  </div>
-</div>
+    <input id="password" type="password" autocomplete="current-password" />
+    <div id="tsBox" style="margin-top: 16px;"></div>
+    <button type="submit" class="btn" id="loginBtn">Log in</button>
+    <div id="loginMsg" class="msg" role="alert"></div>
+  </form>
+</main>
 
 <!-- MAIN -->
-<div id="mainScreen">
-  <div class="tabs" id="tabs">
-    <button class="tab" data-tab="tour" onclick="showTab('tour')">🏆 Tournament</button>
-    <button class="tab" data-tab="league" onclick="showTab('league')">⚽ League</button>
-    <button class="tab" data-tab="ground" onclick="showTab('ground')">📡 Live</button>
-    <button class="tab" data-tab="mine" onclick="showTab('mine')">🕘 Entries</button>
-    <button class="tab" data-tab="notices" onclick="showTab('notices')">📣 Notices</button>
-    <button class="tab" data-tab="players" onclick="showTab('players')">👤 Players</button>
+<nav class="tabs" id="tabs" aria-label="Sections"><div>
+  <button type="button" class="tab" data-tab="results" onclick="showTab(RESULTS_KIND)"><svg class="ic" aria-hidden="true"><use href="#i-results" /></svg>Results</button>
+  <button type="button" class="tab" data-tab="ground" onclick="showTab('ground')"><svg class="ic" aria-hidden="true"><use href="#i-live" /></svg>Live</button>
+  <button type="button" class="tab" data-tab="notices" onclick="showTab('notices')"><svg class="ic" aria-hidden="true"><use href="#i-notice" /></svg>Notices</button>
+  <button type="button" class="tab" data-tab="players" onclick="showTab('players')"><svg class="ic" aria-hidden="true"><use href="#i-players" /></svg>Players</button>
+</div></nav>
+
+<main id="mainScreen">
+  <div class="kinds" id="kinds">
+    <button type="button" class="kind" data-kind="league" onclick="showTab('league')">League</button>
+    <button type="button" class="kind" data-kind="tour" onclick="showTab('tour')">Tournament</button>
   </div>
 
-  <!-- Tournament -->
-  <div class="panel" id="panel-tour">
-    <div class="card">
-      <h2>Tournament results</h2>
-      <p class="hint">Type the score for a game and press Save. Teams are picked from a list, never typed.</p>
-      <div class="filters">
-        <div class="full">
-          <label for="trTournament">Tournament</label>
-          <select id="trTournament" onchange="loadTournamentFixtures()"><option value="">Loading…</option></select>
-        </div>
-        <div class="full">
-          <label for="trStage">Stage</label>
-          <select id="trStage" onchange="renderTournamentFixtures()"></select>
-        </div>
-        <div class="full pills">
-          <button type="button" class="pill on" id="pillAll" onclick="setOpenOnly(false)">All games</button>
-          <button type="button" class="pill" id="pillOpen" onclick="setOpenOnly(true)">Still to score</button>
-        </div>
+  <!-- Results: league -->
+  <div class="panel" id="panel-league">
+    <div class="narrow">
+      <h2>Add a league result</h2>
+      <p class="hint">Pick a recent match and most of the form is filled in for you.</p>
+
+      <label for="league">League</label>
+      <select id="league" data-leagues onchange="populateTeamDropdowns()"></select>
+
+      <div class="label">Score</div>
+      <div class="side">
+        <select id="homeTeam" aria-label="Home team"><option value="">Home team</option></select>
+        <input id="homeScore" class="score" type="number" inputmode="numeric" min="0" aria-label="Home score" />
       </div>
+      <div class="side">
+        <select id="awayTeam" aria-label="Away team"><option value="">Away team</option></select>
+        <input id="awayScore" class="score" type="number" inputmode="numeric" min="0" aria-label="Away score" />
+      </div>
+
+      <div class="row">
+        <div><label for="matchDate">Date</label><input id="matchDate" type="date" /></div>
+        <div><label for="matchTime">Time</label><input id="matchTime" type="time" /></div>
+      </div>
+      <label for="venue">Venue <i>(optional)</i></label>
+      <input id="venue" placeholder="Dashmesh Stadium" />
+
+      <div class="part">
+        <h3>Goal scorers <i>(optional)</i></h3>
+        <div id="scorersList"></div>
+        <button type="button" class="add-row-btn" onclick="addScorerRow()"><svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>Add a scorer by name</button>
+      </div>
+      <div class="part">
+        <h3>Cards <i>(optional)</i></h3>
+        <div id="cardsList"></div>
+        <button type="button" class="add-row-btn" onclick="addCardRow()"><svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>Add a card</button>
+      </div>
+
+      <button type="button" class="btn" id="submitBtn" onclick="submitResult()">Add result</button>
+      <div id="addMsg" class="msg" role="status"></div>
+    </div>
+    <div class="part entries">
+      <h3>Entered before</h3>
+      <div id="resultsList"></div>
+    </div>
+  </div>
+
+  <!-- Results: tournament -->
+  <div class="panel" id="panel-tour">
+    <div class="narrow">
+      <h2>Tournament results</h2>
+      <p class="hint">Type the score of a game and save it.</p>
+      <label for="trTournament">Tournament</label>
+      <select id="trTournament" onchange="loadTournamentFixtures()"><option value="">Loading…</option></select>
+      <label for="trStage">Stage</label>
+      <select id="trStage" onchange="renderTournamentFixtures()"></select>
+      <label class="tick"><input type="checkbox" id="trOpen" onchange="setOpenOnly(this.checked)" /> Only games without a score</label>
       <details class="paste" id="pasteBox">
-        <summary>Paste several results at once</summary>
+        <summary><svg class="ic" aria-hidden="true"><use href="#i-paste" /></svg>Paste several results at once</summary>
         <p class="hint">One game per line, like <b>Kenya 3-1 Poland</b>. Put <b>Men</b> or <b>Women</b> on its own line first, or add <b>(Women)</b> at the end of a line. For a level game won on a shoot-out, add the shoot-out in brackets: <b>BMF 2-2 HEHA (4-3)</b>. It only fills games already listed for this tournament and never changes a score that is already saved.</p>
         <label for="pasteText">Results</label>
         <textarea id="pasteText" placeholder="Women&#10;Kenya 3-1 Poland&#10;Men&#10;Kenya 2-2 Austria"></textarea>
-        <div class="row" style="margin-top: 10px;">
-          <div><button type="button" class="btn" id="pasteCheckBtn" onclick="pasteResults(false)">Check first</button></div>
+        <div class="row">
+          <div><button type="button" class="btn plain" id="pasteCheckBtn" onclick="pasteResults(false)">Check first</button></div>
           <div><button type="button" class="btn" id="pasteSaveBtn" onclick="pasteResults(true)" disabled>Save results</button></div>
         </div>
-        <div id="pasteMsg" class="msg"></div>
+        <div id="pasteMsg" class="msg" role="status"></div>
         <div id="pasteReport" class="paste-report"></div>
       </details>
     </div>
@@ -238,173 +291,101 @@
 
   <!-- Live from the ground -->
   <div class="panel" id="panel-ground">
-    <div class="card">
+    <div class="narrow">
       <h2>Live from the ground</h2>
-      <p class="hint">Make a link for a game and open it at the ground, or send it to somebody who is there. What is tapped shows in the app within seconds.</p>
+      <p class="hint">Make a link for a game and open it at the ground, or send it to somebody who is there. Fans see each tap within seconds.</p>
       <div id="groundLinks"></div>
-    </div>
-  </div>
-
-  <!-- League -->
-  <div class="panel" id="panel-league">
-    <div class="card">
-      <h2>Add a league result</h2>
-      <p class="hint">Fills gaps the live scraper hasn't caught yet.</p>
-
-      <label for="league">League</label>
-      <select id="league" onchange="populateTeamDropdowns()">
-        <option value="PLM">Premier League Men</option>
-        <option value="PLW">Premier League Women</option>
-        <option value="SLM">Super League Men</option>
-        <option value="SLW">Super League Women</option>
-        <option value="NLM-EZ">National League Men — Eastern Zone</option>
-        <option value="NLM-CZ">National League Men — Central Zone</option>
-        <option value="NLM-WZ">National League Men — Western Zone</option>
-        <option value="NLM-SZ">National League Men — Southern Zone</option>
-      </select>
-
-      <div class="row">
-        <div><label for="homeTeam">Home team</label><select id="homeTeam"><option value="">Select a team...</option></select></div>
-        <div><label for="awayTeam">Away team</label><select id="awayTeam"><option value="">Select a team...</option></select></div>
-      </div>
-      <div class="row">
-        <div><label for="homeScore">Home score</label><input id="homeScore" type="number" inputmode="numeric" min="0" placeholder="0" /></div>
-        <div><label for="awayScore">Away score</label><input id="awayScore" type="number" inputmode="numeric" min="0" placeholder="0" /></div>
-      </div>
-      <div class="row">
-        <div><label for="matchDate">Date</label><input id="matchDate" type="date" /></div>
-        <div><label for="matchTime">Time</label><input id="matchTime" type="time" /></div>
-      </div>
-      <label for="venue">Venue (optional)</label>
-      <input id="venue" placeholder="e.g. Dashmesh Stadium" />
-
-      <div class="subsection">
-        <div class="subsection-title">Goal scorers <span class="optional-tag">optional</span></div>
-        <div id="scorersList"></div>
-        <button type="button" class="add-row-btn" onclick="addScorerRow()">+ Add scorer</button>
-      </div>
-      <div class="subsection">
-        <div class="subsection-title">Cards <span class="optional-tag">optional</span></div>
-        <div id="cardsList"></div>
-        <button type="button" class="add-row-btn" onclick="addCardRow()">+ Add card</button>
-      </div>
-
-      <button class="btn" id="submitBtn" onclick="submitResult()">Add result</button>
-      <div id="addMsg" class="msg"></div>
     </div>
   </div>
 
   <!-- Match notices: postponed, rescheduled, suspended, abandoned, cancelled, awarded -->
   <div class="panel" id="panel-notices">
-    <div class="card" id="statusCard">
-  <div class="section-title">Postponed, stopped or cancelled matches</div>
-  <div class="subtitle">Tell fans what happened to a match. This only adds a notice on the match: it never changes the table. If a result stands or is awarded, enter the score as usual.</div>
-  <label>League</label>
-  <select id="msLeague" onchange="msLoaded = true; msSearch()">
-    <option value="">All leagues</option>
-    <option value="PLM">Premier League Men</option>
-    <option value="PLW">Premier League Women</option>
-    <option value="SLM">Super League Men</option>
-    <option value="SLW">Super League Women</option>
-    <option value="NLM-EZ">National League Men - Eastern Zone</option>
-    <option value="NLM-CZ">National League Men - Central Zone</option>
-    <option value="NLM-WZ">National League Men - Western Zone</option>
-    <option value="NLM-SZ">National League Men - Southern Zone</option>
-  </select>
-  <label>Team (optional, to narrow the list)</label>
-  <input id="msTeam" placeholder="e.g. Strathmore" maxlength="60" oninput="msLoaded = true; msDebounce()" />
-  <label>Match</label>
-  <select id="msPick" onfocus="msEnsure()" onmousedown="msEnsure()" onchange="msPickChange()">
-    <option value="">Tap here to load matches</option>
-  </select>
-  <div class="subtitle" style="margin-top: 6px;">Shows matches from the last 3 weeks to the next 3 months.</div>
-  <div id="msForm" style="display:none; margin-top: 12px;">
-    <div id="msChosen" class="subtitle"></div>
-    <label>What happened?</label>
-    <select id="msStatus" onchange="msToggle()">
-      <option value="postponed">Postponed (new date not known yet)</option>
-      <option value="rescheduled">Rescheduled (new date known)</option>
-      <option value="suspended">Suspended mid-game (to be resumed)</option>
-      <option value="abandoned">Abandoned mid-game (not finished)</option>
-      <option value="cancelled">Cancelled</option>
-      <option value="awarded">Result awarded by organisers</option>
-    </select>
-    <label>Reason fans will see</label>
-    <input id="msReason" placeholder="e.g. Pitch waterlogged, floodlight failure" maxlength="200" />
-    <div id="msDateBox" style="display:none;">
-      <label>New date and time</label>
-      <input id="msNewDate" placeholder="2026-11-08 15:00" maxlength="30" />
+    <div class="narrow" id="statusCard">
+      <h2>Postponed or stopped matches</h2>
+      <p class="hint">Fans see the notice on the match. It never changes the table: if a result stands or is awarded, enter the score under Results too.</p>
+      <div class="row">
+        <div><label for="msLeague">League</label><select id="msLeague" data-leagues="All leagues" onchange="msLoaded = true; msSearch()"></select></div>
+        <div><label for="msTeam">Team <i>(optional)</i></label><input id="msTeam" placeholder="Strathmore" maxlength="60" oninput="msLoaded = true; msDebounce()" /></div>
+      </div>
+      <label for="msPick">Match <i>(last 3 weeks to next 3 months)</i></label>
+      <select id="msPick" onfocus="msEnsure()" onmousedown="msEnsure()" onchange="msPickChange()">
+        <option value="">Tap here to load matches</option>
+      </select>
+      <div id="msForm" class="part" style="display:none;">
+        <h3 id="msChosen"></h3>
+        <label for="msStatus">What happened?</label>
+        <select id="msStatus" onchange="msToggle()">
+          <option value="postponed">Postponed, new date not known</option>
+          <option value="rescheduled">Moved to a new date</option>
+          <option value="suspended">Stopped, to be resumed</option>
+          <option value="abandoned">Abandoned, not finished</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="awarded">Result awarded by organisers</option>
+        </select>
+        <div id="msDateBox" style="display:none;">
+          <label for="msNewDate">New date and time</label>
+          <input id="msNewDate" placeholder="2026-11-08 15:00" maxlength="30" />
+        </div>
+        <div id="msStopBox" style="display:none;">
+          <div class="row">
+            <div><label for="msMinute">Minute</label><input id="msMinute" type="number" inputmode="numeric" min="0" max="130" /></div>
+            <div><label for="msHome">Home score</label><input id="msHome" type="number" inputmode="numeric" min="0" max="99" /></div>
+            <div><label for="msAway">Away score</label><input id="msAway" type="number" inputmode="numeric" min="0" max="99" /></div>
+          </div>
+        </div>
+        <label for="msReason">Reason fans will see</label>
+        <input id="msReason" placeholder="Pitch waterlogged" maxlength="200" />
+        <label for="msNote">Extra note <i>(optional)</i></label>
+        <input id="msNote" placeholder="Replay on 14 Nov" maxlength="300" />
+        <button type="button" class="btn" id="msSaveBtn" onclick="msSave()">Save notice</button>
+        <button type="button" class="btn plain" id="msClearBtn" onclick="msClear()">Remove notice</button>
+      </div>
+      <div id="msMsg" class="msg" role="status"></div>
     </div>
-    <div id="msStopBox" style="display:none;">
-      <label>Minute it stopped</label>
-      <input id="msMinute" type="number" min="0" max="130" />
-      <label>Score when it stopped (home - away)</label>
-      <input id="msHome" type="number" min="0" max="99" placeholder="Home" />
-      <input id="msAway" type="number" min="0" max="99" placeholder="Away" style="margin-top: 8px;" />
-    </div>
-    <label>Extra note (optional)</label>
-    <input id="msNote" placeholder="e.g. Replay on 14 Nov" maxlength="300" />
-    <button id="msSaveBtn" style="margin-top: 10px;" onclick="msSave()">Save notice</button>
-    <button style="margin-top: 8px; background: transparent; color: inherit; border: 1px solid currentColor;" onclick="msClear()">Remove notice</button>
-  </div>
-  <div id="msMsg" class="msg"></div>
-</div>
   </div>
 
   <!-- Player profiles -->
   <div class="panel" id="panel-players">
-    <div class="card">
-      <div class="section-title">Player profiles</div>
-      <div class="subtitle">Add a player's shirt number, position, short bio and photo. These show on the team's Squad list and on the player's own page. A shirt number belongs to one player in a team. To rename a player, pick them from the list and change the name. Only add a photo with the player's permission (a parent or guardian's for anyone under 18). Do not enter dates of birth, addresses or phone numbers.</div>
-      <label>League</label>
-      <select id="ppLeague" onchange="ppLeagueChanged()">
-        <option value="PLM">Premier League Men</option>
-        <option value="PLW">Premier League Women</option>
-        <option value="SLM">Super League Men</option>
-        <option value="SLW">Super League Women</option>
-        <option value="NLM-EZ">National League Men - Eastern Zone</option>
-        <option value="NLM-CZ">National League Men - Central Zone</option>
-        <option value="NLM-WZ">National League Men - Western Zone</option>
-        <option value="NLM-SZ">National League Men - Southern Zone</option>
-      </select>
-      <label>Team</label>
-      <select id="ppTeam" onchange="ppLoadPlayers()"><option value="">Select a team...</option></select>
-      <label>Players already on record for this team</label>
-      <select id="ppExisting" onchange="ppPick()"><option value="">Choose a player to edit, or type a new name below</option></select>
-      <label>Player name</label>
-      <input id="ppName" maxlength="80" placeholder="e.g. Amina Odhiambo" />
-      <div class="row">
-        <div><label>Shirt number</label><input id="ppJersey" type="number" min="0" max="99" /></div>
-        <div>
-          <label>Position</label>
-          <select id="ppPosition">
-            <option value="">Not set</option>
-            <option>Goalkeeper</option><option>Defender</option><option>Midfielder</option><option>Forward</option>
-          </select>
+    <div class="narrow">
+      <h2>Player profiles</h2>
+      <p class="hint">Shown in the team's squad and on the player's own page.</p>
+      <label for="ppLeague">League</label>
+      <select id="ppLeague" data-leagues onchange="ppLeagueChanged()"></select>
+      <label for="ppTeam">Team</label>
+      <select id="ppTeam" onchange="ppLoadPlayers()"><option value="">Select a team</option></select>
+      <label for="ppExisting">Player</label>
+      <select id="ppExisting" onchange="ppPick()"><option value="">New player</option></select>
+
+      <div class="part">
+        <label for="ppName" style="margin-top: 0;">Name</label>
+        <input id="ppName" maxlength="80" placeholder="Amina Odhiambo" />
+        <div class="row">
+          <div><label for="ppJersey">Shirt number</label><input id="ppJersey" type="number" inputmode="numeric" min="0" max="99" /></div>
+          <div>
+            <label for="ppPosition">Position</label>
+            <select id="ppPosition">
+              <option value="">Not set</option>
+              <option>Goalkeeper</option><option>Defender</option><option>Midfielder</option><option>Forward</option>
+            </select>
+          </div>
         </div>
+        <label class="tick"><input id="ppCaptain" type="checkbox" /> Team captain</label>
+        <label for="ppNationality">Nationality <i>(optional)</i></label>
+        <input id="ppNationality" maxlength="40" placeholder="Kenyan" />
+        <label for="ppBio">Short bio <i>(optional, up to 300 characters)</i></label>
+        <input id="ppBio" maxlength="300" placeholder="Club captain since 2024" />
       </div>
-      <label>Nationality (optional)</label>
-      <input id="ppNationality" maxlength="40" placeholder="e.g. Kenyan" />
-      <label>Short bio (optional, up to 300 characters)</label>
-      <input id="ppBio" maxlength="300" placeholder="e.g. Club captain since 2024" />
-      <label style="display:flex; gap:8px; align-items:center; margin-top:12px;"><input id="ppCaptain" type="checkbox" style="width:auto;" /> Team captain</label>
-      <label>Photo (PNG, JPEG or WebP; it is cropped square and shrunk automatically)</label>
-      <input id="ppPhoto" type="file" accept="image/png,image/jpeg,image/webp" />
-      <label style="display:flex; gap:8px; align-items:center; margin-top:12px;"><input id="ppRemovePhoto" type="checkbox" style="width:auto;" /> Remove the current photo</label>
-      <button style="margin-top: 14px;" onclick="ppSave()">Save player profile</button>
-      <div id="ppMsg" class="msg"></div>
+      <div class="part">
+        <h3>Photo <i>(optional)</i></h3>
+        <p class="hint">Only with the player's permission, or a parent or guardian's for anyone under 18. It is cropped square. Never enter dates of birth, addresses or phone numbers in a profile.</p>
+        <input id="ppPhoto" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Photo" />
+        <label class="tick"><input id="ppRemovePhoto" type="checkbox" /> Remove the current photo</label>
+      </div>
+      <button type="button" class="btn" onclick="ppSave()">Save player</button>
+      <div id="ppMsg" class="msg" role="status"></div>
     </div>
   </div>
-
-  <!-- My entries -->
-  <div class="panel" id="panel-mine">
-
-    <div class="card">
-      <h2>Recently entered league results</h2>
-      <div id="resultsList"></div>
-    </div>
-  </div>
-</div>
+</main>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -425,12 +406,23 @@
     return el;
   }
   function setKids(el, ...kids) { el.replaceChildren(...kids.flat().filter((c) => c != null && c !== false)); }
+  /** One of the page's line icons. */
+  function icon(name) {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
+    svg.setAttribute('class', 'ic'); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name);
+    svg.append(use);
+    return svg;
+  }
   function note(msg) { return h('div', { class: 'empty-note' }, msg); }
-  function rowOf(info, ...btns) { return h('div', { class: 'result-row' }, info, btns.length > 1 ? h('div', {}, btns) : btns); }
-  function delBtn(label, fn, style) { return h('button', { class: 'del-btn', style: style || '', onclick: fn }, label); }
-  function removeRowBtn() { return h('button', { type: 'button', class: 'remove-row-btn', onclick: (e) => e.currentTarget.parentElement.remove() }, '✕'); }
+  function rowOf(info, ...btns) { return h('div', { class: 'result-row' }, info, btns); }
+  function delBtn(label, fn) { return h('button', { type: 'button', class: 'icon-btn', 'aria-label': label, title: label, onclick: fn }, icon('bin')); }
+  function removeRowBtn() { return h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove this row', onclick: (e) => e.currentTarget.parentElement.remove() }, icon('close')); }
   function opt(value, text, url) { const o = h('option', { value }, text); if (url !== undefined) o.dataset.url = url; return o; }
-  function sideSelect() { return h('select', { class: 'team-side-select' }, opt('home', teamLabel('home')), opt('away', teamLabel('away'))); }
+  function sideSelect() { return h('select', { class: 'team-side-select', 'aria-label': 'Team' }, opt('home', teamLabel('home')), opt('away', teamLabel('away'))); }
+
+  const LEAGUES = [['PLM', 'Premier League Men'], ['PLW', 'Premier League Women'], ['SLM', 'Super League Men'], ['SLW', 'Super League Women'],
+    ['NLM-EZ', 'National League Men, Eastern Zone'], ['NLM-CZ', 'National League Men, Central Zone'], ['NLM-WZ', 'National League Men, Western Zone'], ['NLM-SZ', 'National League Men, Southern Zone']];
+  document.querySelectorAll('select[data-leagues]').forEach((sel) => setKids(sel, sel.dataset.leagues && opt('', sel.dataset.leagues), LEAGUES.map(([k, name]) => opt(k, name))));
 
   let toastTimer = null;
   function toast(text, kind) {
@@ -465,9 +457,17 @@
   function agentToken() { return store.get('khu_agent_token'); }
   function displayName() { return store.get('khu_agent_display_name'); }
 
-  // ───────── tabs ─────────
+  // ───────── sections ─────────
+  // Results is one section with two pages, league and tournament; its button leads to the one looked at last.
+  let RESULTS_KIND = 'league';
   function showTab(name) {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+    if (!$('panel-' + name)) name = 'league';   // e.g. the section "Entries" of an earlier version, which is under the league form now
+    const results = name === 'league' || name === 'tour';
+    if (results) RESULTS_KIND = name;
+    const mark = (el, on) => { el.classList.toggle('on', on); if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); };
+    document.querySelectorAll('.tab').forEach((t) => mark(t, t.dataset.tab === (results ? 'results' : name)));
+    document.querySelectorAll('.kind').forEach((t) => mark(t, t.dataset.kind === name));
+    $('kinds').classList.toggle('on', results);
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + name));
     try { sessionStorage.setItem('khu_agent_tab', name); } catch (e) { /* private mode */ }
     if (name === 'ground' && agentToken()) khuGroundLinks.show($('groundLinks'), { apiBase, headers: () => ({ 'x-agent-token': agentToken() }) });
@@ -493,7 +493,7 @@
     const sel = $(selectId);
     if (!sel) return;
     const current = sel.value;
-    setKids(sel, opt('', 'Select a team...'), teams.map((t) => opt(t.name, t.name, t.team_url || '')));
+    setKids(sel, opt('', { homeTeam: 'Home team', awayTeam: 'Away team' }[selectId] || 'Select a team'), teams.map((t) => opt(t.name, t.name, t.team_url || '')));
     if (current && teams.some((t) => t.name === current)) sel.value = current;
   }
 
@@ -526,9 +526,9 @@
     const row = document.createElement('div');
     row.className = 'dyn-row';
     row.append(
+      h('input', { type: 'text', placeholder: 'Player name', 'aria-label': 'Player name', class: 'scorer-name' }),
       sideSelect(),
-      h('input', { type: 'text', placeholder: 'Player name', class: 'scorer-name' }),
-      h('input', { type: 'number', placeholder: 'Min', class: 'scorer-minute', min: '0', max: '120' }),
+      h('input', { type: 'number', placeholder: 'Min', 'aria-label': 'Minute', class: 'scorer-minute', min: '0', max: '120' }),
       removeRowBtn(),
     );
     $('scorersList').appendChild(row);
@@ -538,10 +538,10 @@
     const row = document.createElement('div');
     row.className = 'dyn-row';
     row.append(
+      h('input', { type: 'text', placeholder: 'Player name', 'aria-label': 'Player name', class: 'card-name' }),
       sideSelect(),
-      h('input', { type: 'text', placeholder: 'Player name', class: 'card-name' }),
-      h('select', { class: 'card-type-select' }, opt('green', '🟩 Green'), opt('yellow', '🟨 Yellow'), opt('red', '🟥 Red')),
-      h('input', { type: 'number', placeholder: 'Min', class: 'card-minute', min: '0', max: '120' }),
+      h('select', { class: 'card-type-select', 'aria-label': 'Card' }, opt('green', 'Green card'), opt('yellow', 'Yellow card'), opt('red', 'Red card')),
+      h('input', { type: 'number', placeholder: 'Min', 'aria-label': 'Minute', class: 'card-minute', min: '0', max: '120' }),
       removeRowBtn(),
     );
     $('cardsList').appendChild(row);
@@ -626,13 +626,11 @@
     if (agentToken()) {
       $('loginScreen').style.display = 'none';
       $('mainScreen').style.display = 'block';
-      $('tabs').style.display = 'flex';
+      $('tabs').style.display = 'block';
       $('who').style.display = 'flex';
-      const name = displayName();
-      $('avatar').textContent = (name.trim()[0] || '?').toUpperCase();
-      $('avatar').title = name;
-      let tab = 'tour';
-      try { tab = sessionStorage.getItem('khu_agent_tab') || 'tour'; } catch (e) { /* ignore */ }
+      $('whoName').textContent = displayName();
+      let tab = 'league';
+      try { tab = sessionStorage.getItem('khu_agent_tab') || 'league'; } catch (e) { /* ignore */ }
       showTab(tab);
       loadResultForm();
       loadTournamentList();
@@ -744,10 +742,10 @@
       }
       // The backend reports exactly WHY the table did or didn't move.
       const tableNote = data.table_note
-        ? ` ${data.table_updated ? "✅" : "⚠️"} ${data.table_note}`
-        : (data.table_updated ? " ✅ Table updated." : " ⚠️ Saved — table not updated.");
-      msg.textContent = `Added: ${homeTeam} ${homeScore} - ${awayScore} ${awayTeam}${tableNote}`;
-      msg.className = 'msg success';
+        ? ` ${data.table_note}`
+        : (data.table_updated ? ' Table updated.' : ' Saved, but the table was not updated.');
+      msg.textContent = `Added: ${homeTeam} ${homeScore}–${awayScore} ${awayTeam}.${tableNote}`;
+      msg.className = data.table_updated ? 'msg success' : 'msg warn';
       ['homeTeam', 'awayTeam', 'homeScore', 'awayScore', 'venue'].forEach((id) => $(id).value = '');
       clearScorersAndCards();
       clearDraft();
@@ -776,9 +774,9 @@
       }
       setKids(container, data.results.map((r) => rowOf(
         h('div', {},
-          h('div', {}, h('strong', {}, r.home_team), ` ${r.home_score} - ${r.away_score} `, h('strong', {}, r.away_team)),
+          h('div', {}, h('strong', {}, r.home_team), ` ${r.home_score}–${r.away_score} `, h('strong', {}, r.away_team)),
           h('div', { class: 'result-meta' }, `${r.league_short} · ${r.date}${r.entered_by ? ' · by ' + r.entered_by : ''}`)),
-        delBtn('Delete', () => deleteResult(r.match_key)),
+        delBtn(`Delete ${r.home_team} v ${r.away_team}`, () => deleteResult(r.match_key)),
       )));
     } catch (e) {
       setKids(container, note(e.message));
@@ -806,8 +804,6 @@
 
   function setOpenOnly(v) {
     TR_OPEN_ONLY = v;
-    $('pillAll').classList.toggle('on', !v);
-    $('pillOpen').classList.toggle('on', v);
     renderTournamentFixtures();
   }
 
@@ -869,7 +865,7 @@
     const scored = TR_DATA.matches.filter((m) => (!stage || m.stage === stage) && m.state === 'FT').length;
     const total = TR_DATA.matches.filter((m) => !stage || m.stage === stage).length;
     $('trCount').textContent = `${games.length} game${games.length === 1 ? '' : 's'} shown · ${scored} of ${total} scored`;
-    if (!games.length) { setKids(box, note(TR_OPEN_ONLY ? 'Every game here already has a score. 🎉' : 'No games in this stage.')); return; }
+    if (!games.length) { setKids(box, note(TR_OPEN_ONLY ? 'Every game here already has a score.' : 'No games in this stage.')); return; }
     const rosters = TR_DATA.rosters || {};
     const out = [];
     let lastKey = null;
@@ -901,7 +897,7 @@
           h('span', { class: 'no' }, `#${num}`)),
         home.el, away.el, soRow,
         h('div', { class: 'game-foot' },
-          h('div', { class: 'status' + (m.state === 'FT' ? ' ok' : '') }, m.state === 'FT' ? `✓ Saved${m.home_so != null ? ` (shoot-out ${m.home_so}-${m.away_so})` : ''}${m.entered_by ? ' by ' + m.entered_by : ''}` : 'Not scored yet'),
+          h('div', { class: 'status' + (m.state === 'FT' ? ' ok' : '') }, m.state === 'FT' && icon('check'), m.state === 'FT' ? `Saved${m.home_so != null ? ` (shoot-out ${m.home_so}–${m.away_so})` : ''}${m.entered_by ? ' by ' + m.entered_by : ''}` : 'Not scored yet'),
           btn)));
     });
     setKids(box, out);
@@ -992,7 +988,6 @@
 
   $('homeTeam').addEventListener('change', updateTeamLabels);
   $('awayTeam').addEventListener('change', updateTeamLabels);
-  $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
   ['input', 'change'].forEach((ev) => $('panel-league').addEventListener(ev, saveDraft));
   $('panel-league').addEventListener('click', () => setTimeout(saveDraft, 0)); // adding or removing a scorer/card row
   khuScorerEntry.init({ apiBase, addScorerRow, populateTeamDropdowns, updateTeamLabels, onChange: saveDraft });
@@ -1053,7 +1048,7 @@
   }
   function msPick(m) {
     msKey = m.match_key;
-    $('msChosen').textContent = `Selected: ${m.home_team} v ${m.away_team} (${m.league_short}, ${m.date})`;
+    $('msChosen').textContent = `${m.home_team} v ${m.away_team}, ${m.date}`;
     const i = m.status_info || {};
     $('msStatus').value = i.status || 'postponed';
     $('msReason').value = i.reason || '';
@@ -1063,6 +1058,7 @@
     $('msAway').value = i.away_score == null ? '' : i.away_score;
     $('msNote').value = i.note || '';
     $('msForm').style.display = 'block';
+    $('msClearBtn').hidden = !m.status_info;
     msToggle();
   }
   const msNum = (id) => { const v = $(id).value.trim(); return v === '' ? null : parseInt(v, 10); };
@@ -1092,22 +1088,30 @@
     ppLoadPlayers();
   }
   async function ppLoadPlayers() {
-    setKids($('ppExisting'), opt('', 'Choose a player to edit, or type a new name below'));
+    setKids($('ppExisting'), opt('', 'New player'));
     ppPlayers = [];
-    if (!$('ppTeam').value) return;
+    if (!$('ppTeam').value) { ppId = ''; return; }
     try {
       const q = new URLSearchParams({ league: $('ppLeague').value, team: $('ppTeam').value });
       const res = await fetch(`${apiBase()}/api/admin/players/list?${q}`, { headers: MS_HEADERS() });
       const d = await res.json();
-      if (!res.ok) return;
+      if (!res.ok) throw new Error();
       ppPlayers = d.players || [];
-      setKids($('ppExisting'), opt('', 'Choose a player to edit, or type a new name below'),
-        ppPlayers.map((p, i) => opt(String(i), `${p.player_name}${p.jersey != null ? ' #' + p.jersey : ''}${p.has_photo ? ' 📷' : ''}${p.last_listed ? ` (last listed ${p.last_listed})` : ''}`)));
+      setKids($('ppExisting'), opt('', 'New player'),
+        ppPlayers.map((p, i) => opt(String(i), `${p.player_name}${p.jersey != null ? ' #' + p.jersey : ''}${p.has_photo ? ', has a photo' : ''}${p.last_listed ? ` (last listed ${p.last_listed})` : ''}`)));
     } catch (e) { /* list stays empty */ }
+    // The list says who is being edited. Without this a name typed under "New player" renamed the player saved before.
+    const i = ppPlayers.findIndex((p) => p.player_id === ppId);
+    if (i < 0) ppId = ''; else $('ppExisting').value = String(i);
   }
   function ppPick() {
     const v = $('ppExisting').value;
-    if (v === '') { ppId = ''; return; }
+    if (v === '') {
+      ppId = ''; ppPhotoData = '';
+      ['ppName', 'ppJersey', 'ppPosition', 'ppNationality', 'ppBio', 'ppPhoto'].forEach((id) => { $(id).value = ''; });
+      $('ppCaptain').checked = false; $('ppRemovePhoto').checked = false;
+      return;
+    }
     const p = ppPlayers[parseInt(v, 10)];
     ppId = p.player_id;
     $('ppName').value = p.player_name; $('ppJersey').value = p.jersey == null ? '' : p.jersey;
@@ -1174,6 +1178,7 @@
         }),
       });
       const d = await msReadReply(res);
+      if (res.ok) $('msClearBtn').hidden = false;
       msShow(res.ok ? d.message + ' Fans will see it within a minute.'
                     : (typeof d.detail === 'string' ? d.detail : `The server could not save this (error ${res.status}). Please try again in a moment.`));
     } catch (e) { msShow('Could not reach the server: ' + e.message); }
