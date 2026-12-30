@@ -1023,7 +1023,7 @@
   async function ask(path, body, method) {
     const res = await call(`${apiBase()}/api/admin/${path}`, { headers: adminHeaders(), method: method || (body === undefined ? 'GET' : 'POST'), ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail);
+    if (!res.ok) throw Object.assign(new Error(data.detail), { status: res.status });
     return data;
   }
   // Take something away after a question, then show the list again.
@@ -1101,7 +1101,8 @@
     el.className = 'msg ' + (kind === 'warn' ? 'warn' : kind ? 'error' : 'success');
   }
 
-  async function submitResult() {
+  // replace: the answer to "somebody has entered this game already".
+  async function submitResult(replace = false) {
     const btn = $('submitBtn');
     const msg = $('addMsg');
     msg.className = 'msg';
@@ -1113,14 +1114,14 @@
     const homeScore = $('homeScore').value;
     const awayScore = $('awayScore').value;
     const date = $('matchDate').value;
-    const time = $('matchTime').value || '00:00';
+    const time = $('matchTime').value; // left out when it is not known: fans saw a game at midnight
 
     if (!homeTeam || !awayTeam || homeScore === '' || awayScore === '' || !date) {
       showMsg(msg, 'Choose both teams and fill in both scores and the date.', true);
       return;
     }
     if (homeTeam === awayTeam) { showMsg(msg, 'The home and the away team are the same.', true); return; }
-    if (!khuScorerEntry.confirmBeforeSubmit()) return;
+    if (!replace && !khuScorerEntry.confirmBeforeSubmit()) return;
 
     btn.disabled = true;
     btn.textContent = 'Adding...';
@@ -1137,14 +1138,19 @@
           away_team_url: awayTeamUrl,
           home_score: parseInt(homeScore, 10),
           away_score: parseInt(awayScore, 10),
-          date: `${date} ${time}`,
+          date: `${date} ${time}`.trim(),
           venue: $('venue').value.trim(),
           scorers: collectScorers(),
           cards: collectCards(),
+          replace,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && !replace) {
+          if (confirm(`${data.detail} Put your ${homeScore}–${awayScore} in its place?`)) return await submitResult(true);
+          throw new Error(`Not saved. ${data.detail}`);
+        }
         throw new Error(data.detail || 'Something went wrong.');
       }
 
@@ -1440,7 +1446,7 @@
         h('div', {}, h('div', {}, `${m.home_team} v ${m.away_team}`), h('div', { class: 'result-meta' }, `${m.stage} · youtu.be/${m.highlight.youtube_id}${m.highlight.credit ? ' · ' + m.highlight.credit : ''}`)),
         delBtn('Remove', () => deleteHighlight(m.match_id), `the video of ${m.home_team} v ${m.away_team}`),
       )) : note('No videos yet.'));
-      if (!data.matches.length) { setKids(list, note('No games yet.')); return; }
+      if (!data.matches.length) { setKids(list, note('No games yet.')); return []; }
       setKids(list, data.matches.map((m) => rowOf(
         h('div', {},
           h('div', {}, h('strong', {}, m.home_team), ` ${m.state === 'FT' ? m.home_score + '–' + m.away_score : 'v'} `, h('strong', {}, m.away_team), m.home_so != null && ` (${m.home_so}–${m.away_so} on shoot-outs)`),
@@ -1448,6 +1454,7 @@
         rowBtn('Edit', () => tmEdit(m), `${m.home_team} v ${m.away_team}`),
         delBtn('Delete', () => deleteTournamentMatch(m.match_id), `${m.home_team} v ${m.away_team}`),
       )));
+      return data.matches;
     } catch (e) { setKids(list, note(e.message)); }
   }
 
@@ -1497,7 +1504,7 @@
     const date = day ? day + (time ? ' ' + time : '') : was && was.date && !/^\d{4}-\d\d-\d\d/.test(was.date) ? was.date : '';
     try {
       await ask(`tournaments/${encodeURIComponent(currentTournamentId)}/matches/save`, {
-        ...(was ? { match_id: was.match_id } : {}), stage: $('tmStage').value.trim(), group_name: $('tmGroup').value.trim(),
+        ...(was ? { match_id: was.match_id, seen: [was.home_score, was.away_score, was.home_so, was.away_so].map((n) => n ?? null) } : {}), stage: $('tmStage').value.trim(), group_name: $('tmGroup').value.trim(),
         home_team: $('tmHome').value.trim(), away_team: $('tmAway').value.trim(), home_score: num('tmHomeScore'), away_score: num('tmAwayScore'),
         home_so: num('tmHomeSo'), away_so: num('tmAwaySo'), date, venue: $('tmVenue').value.trim() });
       if (was) tmClear();
@@ -1505,7 +1512,10 @@
       showMsg(msg, 'Game saved.', false);
       await loadTournamentMatches();
       loadTournaments();
-    } catch (e) { showMsg(msg, e.message, true); }
+    } catch (e) {
+      showMsg(msg, e.message, true);
+      if (e.status === 409) editingMatch = (await loadTournamentMatches() || []).find((m) => m.match_id === was.match_id) || was; // what is typed stays, and saves the next time
+    }
   }
 
   function deleteTournamentMatch(id) {
@@ -1527,7 +1537,7 @@
   // ── Match status notices (postponed / abandoned / ...). Text only, never innerHTML. ──
   let msKey = null;
   let msLoaded = false;
-  function msEnsure() { if (!msLoaded) { msLoaded = true; msSearch(); } }
+  function msEnsure() { if (!msLoaded || !msKey) { msLoaded = true; msSearch(); } } // read again, an agent may have put up a notice; not under a game that is chosen
   function msToggle() {
     const s = $('msStatus').value;
     $('msDateBox').style.display = s === 'rescheduled' ? 'block' : 'none';
@@ -1652,7 +1662,7 @@
       await ask('sponsors', { id: $('spId').value || null, name: $('spName').value.trim(), tagline: $('spTagline').value.trim(), link_url: $('spLink').value.trim(),
         logo_data_url: spLogoData, active: $('spActive').checked, start_date: $('spStart').value, end_date: $('spEnd').value });
       resetSponsorForm(); loadSponsors();
-      say(msg, 'Sponsor saved. It shows in the app within a minute.');
+      say(msg, 'Sponsor saved. It shows in the app within a few minutes.');
     } catch (e) { say(msg, e.message, true); }
   }
   async function loadSponsors() {
@@ -2157,9 +2167,9 @@
 
   // The sections: name, icon, and what is read when one is opened.
   const SECTIONS = {
-    results: ['Results', 'results', () => { loadResults(); loadFixtures(); }],
-    ground: ['Live from the ground', 'live', () => khuGroundLinks.show($('groundLinks'), { apiBase, headers: adminHeaders })],
-    playoffs: ['Play-offs', 'bracket', () => khuPlayoffs.show($('playoffGames'), { apiBase, headers: adminHeaders })],
+    results: ['Results', 'results', () => { loadResults(); loadFixtures(); khuScorerEntry.reloadRecent(); }],
+    ground: ['Live from the ground', 'live', () => khuGroundLinks.show($('groundLinks'), { apiBase, headers: adminHeaders, call })],
+    playoffs: ['Play-offs', 'bracket', () => khuPlayoffs.show($('playoffGames'), { apiBase, headers: adminHeaders, call })],
     matches: ['Notices', 'notice', () => msEnsure()],
     cups: ['Tournaments', 'cup', () => { loadTournaments(); tfLoad(); }],
     fixes: ['Corrections', 'pencil', () => { loadMatchCorrections(); loadTeamStats(); loadTableModes(); }],
@@ -2205,6 +2215,12 @@
     window.scrollTo({ top: 0 });
     if (token()) SECTIONS[name][2]();
   }
+  // Back on this page after a while: what the agents have entered meanwhile. Only the sections whose lists stand apart from what is being typed.
+  let awaySince = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') awaySince = Date.now();
+    else if (awaySince && Date.now() - awaySince > 60000 && token() && ['results', 'matches', 'fixes', 'people'].includes(openTab)) SECTIONS[openTab][2]();
+  });
   try { openTab = sessionStorage.getItem('khu_admin_tab') || 'results'; } catch (e) { /* storage may be blocked */ }
 
   // ── Import squads from KHU (status text via textContent only) ──
@@ -2438,7 +2454,7 @@
   }
 
   async function toggleAgent(username, active) {
-    if (active && !confirm(`Switch off ${username}? They are logged out at once and cannot enter anything.`)) return;
+    if (active && !confirm(`Switch off ${username}? They are logged out at once, and the live links they made stop working.`)) return;
     try { await ask(`agents/${encodeURIComponent(username)}/${active ? 'deactivate' : 'reactivate'}`, undefined, 'POST'); loadAgents(); } catch (e) { toast(e.message, true); }
   }
 
@@ -2677,7 +2693,7 @@
 
   $('homeTeam').addEventListener('change', updateTeamLabels);
   $('awayTeam').addEventListener('change', updateTeamLabels);
-  khuScorerEntry.init({ apiBase, addScorerRow, populateTeamDropdowns, updateTeamLabels });
+  khuScorerEntry.init({ apiBase, addScorerRow, addCardRow, populateTeamDropdowns, updateTeamLabels });
 
   showScreen();
 </script>

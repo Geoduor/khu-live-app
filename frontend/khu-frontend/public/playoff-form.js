@@ -26,7 +26,7 @@
   const nameOf = (side) => side.name || side.label;
 
   async function ask(body) {
-    const res = await fetch(`${cfg.apiBase()}/api/admin/playoffs`, { method: body ? "POST" : "GET", headers: { ...cfg.headers(), "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const res = await (cfg.call || fetch)(`${cfg.apiBase()}/api/admin/playoffs`, { method: body ? "POST" : "GET", headers: { ...cfg.headers(), "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Please check what you entered.");
     return d;

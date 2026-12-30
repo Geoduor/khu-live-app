@@ -365,6 +365,7 @@ class ManualResultInput(BaseModel):
     venue: Optional[str] = Field(default="", max_length=120)
     scorers: Optional[List[ScorerInput]] = Field(default=[], max_length=40)
     cards: Optional[List[CardInput]] = Field(default=[], max_length=40)
+    replace: bool = False  # yes, take the place of what somebody has entered for this game before
 
 
 class AgentCreateInput(BaseModel):
@@ -2941,6 +2942,17 @@ def _status_changed():
     _status_cache["at"] = 0.0
 
 
+def _played_since(m: dict, info: dict) -> bool:
+    """The game was played after all, so its notice says nothing any more: the app shows a notice instead of a score. True
+    for the score of a moved game once its new time has come, and for a score entered by hand. Not for KHU's own score of a
+    game that was put off or called off (KHU writes 0-0 there), nor for a game that was stopped or awarded."""
+    if m.get("home_score") is None or m.get("state") == "LIVE":
+        return False
+    if info["status"] == "rescheduled" and _parse_match_date(info.get("new_date") or "") <= matchday_push.kenya_now():
+        return True
+    return m.get("source") == "manual" and info["status"] in ("postponed", "rescheduled", "suspended", "cancelled")
+
+
 def _with_status(matches: list) -> list:
     """Copies of matches with `status_info` attached where an admin/agent set one.
     A rescheduled match shows at its NEW date, remembering `original_date`."""
@@ -2953,8 +2965,11 @@ def _with_status(matches: list) -> list:
         if not info:
             out.append(m)
             continue
-        m2 = {**m, "status_info": info}
-        if info["status"] == "rescheduled" and info.get("new_date"):
+        over = _played_since(m, info)
+        m2 = {**m} if over else {**m, "status_info": info}
+        if over and _parse_match_date(info.get("new_date") or "") > matchday_push.kenya_now():
+            pass  # played on its first day after all
+        elif info["status"] == "rescheduled" and info.get("new_date"):
             m2["original_date"] = m.get("date", "")
             m2["date"] = info["new_date"]
         out.append(m2)
@@ -3015,8 +3030,10 @@ def _upcoming_with_notices(data: dict) -> list:
     raw = _with_status(list(data.get("fixtures", [])) + list(data.get("live", [])))
     upcoming = _filter_future_fixtures([m for m in raw if m.get("state") != "LIVE"
                                          or (m.get("status_info") or {}).get("status") in _OFF_LIVE_STATUSES])
-    have = {_match_key(m) for m in upcoming}
+    # Whoever enters a score early in the day does it before the next look at KHU's lists: not a game to come any more.
     played = {_match_key(m) for m in (data.get("results") or []) if m.get("home_score") is not None}
+    upcoming = [m for m in upcoming if not {_match_key(m), _match_key({**m, "date": m.get("original_date") or m.get("date", "")})} & played]
+    have = {_match_key(m) for m in upcoming}
     extra = []
     for m in raw:
         info = m.get("status_info")
@@ -3694,6 +3711,8 @@ def add_manual_result(
 
     if not _parse_match_date(payload.date) or _parse_match_date(payload.date).year == 1:
         raise HTTPException(status_code=400, detail="date must be in 'YYYY-MM-DD HH:MM' format.")
+    if _parse_match_date(payload.date).date() > matchday_push.kenya_now().date():
+        raise HTTPException(status_code=400, detail="That day is still to come. Check the date.")
 
     VALID_CARD_TYPES = {"green", "yellow", "red"}
     for s in payload.scorers:
@@ -3727,6 +3746,12 @@ def add_manual_result(
         "scorers": [{"team": s.team, "player_name": s.player_name.strip(), "minute": s.minute} for s in payload.scorers],
         "cards": [{"team": c.team, "player_name": c.player_name.strip(), "card_type": c.card_type, "minute": c.minute} for c in payload.cards],
     }
+    before = next((r for r in db.load_manual_results(over=True) if _match_key(r) == _match_key(result)), None)
+    if before and not payload.replace and any((before.get(k) or []) != result[k] if k in ("scorers", "cards") else before.get(k) != result[k]
+                                              for k in ("home_score", "away_score", "scorers", "cards")):
+        names = len(before.get("scorers") or []) + len(before.get("cards") or [])
+        raise HTTPException(status_code=409, detail=f"{before.get('entered_by') or 'Somebody'} has entered {before['home_score']}-{before['away_score']} for this game"
+                            + (f", with {names} scorer{'s' if names > 1 else ''} or cards" if names else "") + ".")
     return _put_result(result, league)
 
 
@@ -4711,6 +4736,7 @@ def admin_save_player_profile(payload: PlayerProfileInput, x_admin_token: str = 
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     _plists.set_hidden(db, pid, False)
+    _search_list.cache_clear()
     logger.info(f"Player profile saved by {who}: {pid}")
     return {"message": f"Saved the profile for {payload.player_name.strip()}.", "player_id": pid}
 
@@ -4726,6 +4752,7 @@ def admin_delete_player_profile(player_id: str, x_admin_token: str = Header(defa
         raise HTTPException(status_code=404, detail="That player is not on the app.")
     _plists.set_hidden(db, pid, True)
     _season_index["at"] = 0
+    _search_list.cache_clear()
     return {"message": "Removed from the app. If KHU's website still names this player, the app leaves the name out. To show them again, save them with the form."}
 
 
@@ -5215,7 +5242,14 @@ def admin_deactivate_agent(username: str, x_admin_token: str = Header(default=""
     updated = db.set_agent_active(username, False)
     if not updated:
         raise HTTPException(status_code=404, detail=f"No agent found with username '{username}'.")
-    return {"message": f"Agent '{username}' deactivated."}
+    # The links they made for games are ways in too. What was entered with them stays.
+    name, ended = next((a["display_name"] for a in db.list_agents() if a["username"] == username), None), 0
+    with _ground_lock:
+        for rec in _ground.games(db).values():
+            if rec["link"] and rec["by"] == name:
+                _ground.save(db, {**rec, "link": "", "until": ""})
+                ended += 1
+    return {"message": f"Agent '{username}' deactivated.", "links_ended": ended}
 
 
 @app.post("/api/admin/agents/{username}/reactivate")
@@ -5323,6 +5357,8 @@ class TournamentMatchInput(BaseModel):
     away_so: Optional[int] = Field(default=None, ge=0, le=99)
     date: str = Field(default="", max_length=32)
     venue: str = Field(default="", max_length=150)
+    # The score the page showed, [home, away, shoot-out home, shoot-out away]. When another has been saved since, nothing is.
+    seen: Optional[List[Optional[int]]] = Field(default=None, max_length=4)
 
 
 def _tournament_summary(t: dict, matches: list) -> dict:
@@ -5406,6 +5442,7 @@ def admin_save_tournament(payload: TournamentInput, x_admin_token: str = Header(
     db.save_tournament({"id": tid, "name": name, "start_date": payload.start_date.strip(),
                         "end_date": payload.end_date.strip(), "venue": payload.venue.strip(),
                         "description": payload.description.strip(), "status": payload.status})
+    _search_list.cache_clear()
     return {"message": f"Tournament '{name}' saved.", "id": tid}
 
 
@@ -5416,6 +5453,7 @@ def admin_delete_tournament(tournament_id: str, x_admin_token: str = Header(defa
     if not db.delete_tournament(tournament_id):
         raise HTTPException(status_code=404, detail="Tournament not found.")
     tms_feed.forget(db, tournament_id)
+    _search_list.cache_clear()
     return {"message": "Tournament and its matches deleted."}
 
 
@@ -5429,7 +5467,13 @@ def save_tournament_match_endpoint(tournament_id: str, payload: TournamentMatchI
     is_admin = _is_admin(x_admin_token)
     if not db.get_tournament(tournament_id):
         raise HTTPException(status_code=404, detail="Tournament not found.")
-    data = payload.dict()
+    data = payload.dict(exclude={"seen"})
+    now_ = next((x for x in db.load_tournament_matches(tournament_id) if x["match_id"] == payload.match_id), None) if payload.match_id and payload.seen is not None else None
+    if now_:
+        score = lambda x: [x.get(k) for k in ("home_score", "away_score", "home_so", "away_so")]  # noqa: E731
+        if score(now_) not in ([*payload.seen, None, None, None, None][:4], score(data)):
+            has = f"is {now_['home_score']}-{now_['away_score']} now" if now_.get("home_score") is not None else "has been taken out"
+            raise HTTPException(status_code=409, detail=f"Somebody changed this game while you had it open: the score {has}. Look at it again, then save.")
     data = {k: (v.strip() if isinstance(v, str) else v) for k, v in data.items()}
 
     if not is_admin:
@@ -5953,12 +5997,13 @@ def admin_clear_match_status(match_key: str, x_admin_token: str = Header(default
 @app.get("/api/match-notices")
 def match_notices():
     """Public: recent status notices (postponed, abandoned, ...) for a banner."""
-    out = []
+    out, scored = [], {_match_key(r): r for r in (cache.get("fixtures_results") or {}).get("results") or []}
     for key, info in _statuses().items():
         if not _recent(info.get("updated_at"), 45):
             continue
         m = db.get_archived_match(key)
-        if m:
+        moved = m and info["status"] == "rescheduled" and _match_key({**m, "date": info.get("new_date") or ""}) in scored
+        if m and not moved and not _played_since(scored.get(key, m), info):
             out.append({**m, "match_key": key, "status_info": info})
     out.sort(key=lambda m: m["status_info"].get("updated_at", ""), reverse=True)
     return {"notices": out[:30]}
@@ -6040,7 +6085,7 @@ def match_history(request: Request, league: str = "", team: str = "", season: st
             m[f"{side}_logo_url"] = m.get(f"{side}_logo_url") or _badge_of(m.get(f"{side}_team", ""), m.get("league_short", ""))
     sts = _statuses()
     for m in r["matches"]:
-        if m["match_key"] in sts:
+        if m["match_key"] in sts and not _played_since(m, sts[m["match_key"]]):
             m["status_info"] = sts[m["match_key"]]
     r["seasons"] = db.archive_seasons()
     return r

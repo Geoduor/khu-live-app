@@ -192,7 +192,7 @@ describe("admin page: the right thing is changed", () => {
     press("Edit Kenya v Egypt");
     set({ tmHomeScore: "3" }); $("tmHomeSo").value = $("tmAwaySo").value = "";
     window.addTournamentMatch(); await settle();
-    expect(post("/api/admin/tournaments/t/matches/save")).toEqual({ match_id: "m1", stage: "Pool A", group_name: "Pool A", home_team: "Kenya", away_team: "Egypt", home_score: 3, away_score: 2, home_so: null, away_so: null, date: "2026-10-10 14:30", venue: "City Park" });
+    expect(post("/api/admin/tournaments/t/matches/save")).toEqual({ seen: [2, 2, 4, 3], match_id: "m1", stage: "Pool A", group_name: "Pool A", home_team: "Kenya", away_team: "Egypt", home_score: 3, away_score: 2, home_so: null, away_so: null, date: "2026-10-10 14:30", venue: "City Park" });
     press("Edit Cup"); window.tnClear();
     set({ tnName: "Another" }); window.saveTournament(); await settle();
     expect(post("/api/admin/tournaments/save").id).toBeUndefined();
