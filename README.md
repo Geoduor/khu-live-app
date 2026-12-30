@@ -192,7 +192,7 @@ khu-app/
     └── khu-frontend/           React PWA
         ├── public/
         │   ├── admin.html         Admin portal (tabs: results, matches, cups, stats, people, sponsors, backups)
-        │   ├── agent.html         Agent portal (results, notices, player profiles)
+        │   ├── agent.html         Agent portal (Results, Live, Notices, Players)
         │   ├── khu-crest.png       KHU crest (transparent background; icons are generated from it)
         │   ├── khu-crest-small.png The same, small, for the top bar and the pictures fans share
         │   ├── manifest.json
