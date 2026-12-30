@@ -114,7 +114,7 @@ environment variable.
 | POST | `/api/admin/ground/video` | admin or agent | `{key, url}`: the live stream on YouTube or Facebook; an empty `url` takes it away |
 | GET, POST | `/api/admin/playoffs` | admin only | The National League play-offs: who stands where, whether that is sure, and what was entered. POST `{game, home?, away?, date?, venue?, home_score?, away_score?, home_so?, away_so?}`: whatever is empty is as KHU's list, the tables and the results have it, so a score left out is taken away. A level score needs its shoot-out |
 | GET, POST | `/api/admin/weather` | admin only | The weather on a game's page: `on`, `since`, `terms` (the address of MET Norway's terms), `places` with a forecast and when it was read, `error`. POST `{on, read_terms}`: 400 when it is switched on without `read_terms`, which only the person in charge can say. `WEATHER_ENABLED=0` on the server switches it off as well |
-| POST | `/api/admin/results/add` | admin or agent | Add/correct one result. Body: `{league_short, home_team, away_team, home_score, away_score, date, venue?}`. Applied to the live cache immediately |
+| POST | `/api/admin/results/add` | admin or agent | Add/correct one result. Body: `{league_short, home_team, away_team, home_score, away_score, date, venue?, scorers?, cards?, replace?}`. Applied to the live cache immediately. 409 with who entered what when another entry for the game says something else: send `replace: true` to take its place. 400 for a day to come |
 | GET | `/api/admin/results/list` | admin or agent | List every manually-entered result, including its `match_key` (needed to delete) and `entered_by`. A result carries `khu_conflict` (`{khu_score, our_score}`) when KHU now shows a different final score, and `kept_for_scorers: true` when KHU agrees but the entry holds scorers/cards. The reply also has `recently_retired`: the last 10 entries deleted automatically. Entries KHU matches are deleted by themselves, see ARCHITECTURE.md step 5b |
 | DELETE | `/api/admin/results/{match_key}` | admin or agent | Remove one manual result |
 | GET | `/api/admin/results/export-seed` | admin only | Export for permanent seed-file persistence — same pattern as PDF fixtures |
@@ -131,7 +131,7 @@ neither (0–99); date as `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`.
 |---|---|---|---|
 | POST | `/api/admin/tournaments/save` | admin | Create (no `id`) or edit a tournament. Body: `{id?, name, start_date, end_date, venue, description, status}` |
 | DELETE | `/api/admin/tournaments/{id}` | admin | Delete a tournament and all its matches |
-| POST | `/api/admin/tournaments/{id}/matches/save` | admin or agent | Admin: add (no `match_id`) or edit any match. Agent: only enter/correct the score (and fill a knockout slot) on an existing fixture; stage/date/venue are locked and team names must be in the tournament's roster. Body: `{match_id?, stage, group_name, home_team, away_team, home_score?, away_score?, date, venue}` |
+| POST | `/api/admin/tournaments/{id}/matches/save` | admin or agent | Admin: add (no `match_id`) or edit any match. Agent: only enter/correct the score (and fill a knockout slot) on an existing fixture; stage/date/venue are locked and team names must be in the tournament's roster. Body: `{match_id?, stage, group_name, home_team, away_team, home_score?, away_score?, date, venue, seen?}`. `seen` is the score the page showed, `[home, away, shoot-out home, shoot-out away]`: 409 when another has been saved since |
 | DELETE | `/api/admin/tournaments/matches/{match_id}` | admin only | Delete one match |
 | GET | `/api/admin/tournaments/export-seed` | admin | Export for permanent persistence — save as `backend/tournaments_seed.json` and commit |
 
@@ -251,7 +251,7 @@ Admin-only (`x-admin-token`).
 |---|---|---|
 | POST | `/api/admin/agents/create` | Create an agent account. Body: `{username, password, display_name}`. Password minimum 6 characters |
 | GET | `/api/admin/agents/list` | List every agent (active and deactivated) — never returns password hashes |
-| POST | `/api/admin/agents/{username}/deactivate` | Immediately revoke an agent's access, including any session they're already logged into |
+| POST | `/api/admin/agents/{username}/deactivate` | Immediately revoke an agent's access, including any session they're already logged into and the live links they made (`links_ended`) |
 | POST | `/api/admin/agents/{username}/reactivate` | Restore a deactivated agent |
 | GET | `/api/admin/agents/export-seed` | Export agents **including password hashes**. Do not commit — paste into the `AGENTS_SEED` environment variable on Render |
 

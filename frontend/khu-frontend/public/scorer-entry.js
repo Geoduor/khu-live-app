@@ -11,7 +11,7 @@
  * It only fills the page's own form fields and rows (through the page's addScorerRow), so drafts,
  * submitting and clearing work exactly as before. Text from the API is only ever set as textContent.
  *
- * Use: khuScorerEntry.init({ apiBase, addScorerRow, populateTeamDropdowns, updateTeamLabels, onChange })
+ * Use: khuScorerEntry.init({ apiBase, addScorerRow, addCardRow, populateTeamDropdowns, updateTeamLabels, onChange })
  *      and call khuScorerEntry.confirmBeforeSubmit() at the start of submitResult (false = stop).
  */
 (function () {
@@ -98,6 +98,12 @@
     return !!hit;
   }
 
+  let filled = false; // the rows of scorers and cards came with a game picked from the list
+  function fillRow(list, values) {
+    const row = $(list).lastElementChild;
+    Object.entries(values).forEach(([name, v]) => { row.querySelector("." + name).value = v == null ? "" : String(v); });
+  }
+
   async function applyRecent() {
     const x = recent[+$("seRecent").value];
     if (!x) return;
@@ -110,7 +116,16 @@
     $("homeScore").value = x.kind === "result" && Number.isInteger(m.home_score) ? String(m.home_score) : "";
     $("awayScore").value = x.kind === "result" && Number.isInteger(m.away_score) ? String(m.away_score) : "";
     $("matchDate").value = p.date;
-    $("matchTime").value = p.time;
+    $("matchTime").value = p.time === "00:00" ? "" : p.time; // midnight: nobody knew the time
+    // Names entered by hand for this game come along: saved without them, the result would lose them.
+    const named = m.source === "manual" ? [m.scorers || [], m.cards || []] : [[], []];
+    if (filled || named.flat().length) {
+      $("scorersList").replaceChildren(); $("cardsList").replaceChildren();
+      named[0].forEach((s) => { cfg.addScorerRow(); fillRow("scorersList", { "team-side-select": s.team, "scorer-name": s.player_name, "scorer-minute": s.minute }); });
+      named[1].forEach((c) => { cfg.addCardRow(); fillRow("cardsList", { "team-side-select": c.team, "card-name": c.player_name, "card-type-select": c.card_type, "card-minute": c.minute }); });
+      filled = named.flat().length > 0;
+    }
+    if (m.source === "manual" && $("venue")) $("venue").value = m.venue || "";
     cfg.updateTeamLabels();
     setNote(okH && okA ? "" : "One team name did not match this league's team list. Pick it by hand.");
     await refreshSquads();

@@ -280,6 +280,7 @@ python verify_match_centre.py      # match centre parsing (Kenya 3-4 Austria, mi
 python verify_highlights.py        # highlight links: YouTube only, admin only, backups
 python verify_auto_highlights.py   # automatic highlights matched from video titles
 python verify_add_fixture.py       # admin "Add a fixture" form
+python verify_portals.py           # agent page, admin page and app: what one saves, the others see
 python verify_calendar.py          # KHU's season calendar, the play-offs' games, games without a score
 python verify_ground.py            # live scores entered at the ground: rules, link, alerts, the result
 python verify_playoffs.py          # the National League play-offs: who is sure, scores, shoot-outs, who goes on

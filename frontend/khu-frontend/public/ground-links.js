@@ -44,7 +44,7 @@
   }
 
   async function ask(path, body) {
-    const res = await fetch(`${cfg.apiBase()}/api/admin/ground${path}`, { method: body ? "POST" : "GET", headers: { ...cfg.headers(), "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const res = await (cfg.call || fetch)(`${cfg.apiBase()}/api/admin/ground${path}`, { method: body ? "POST" : "GET", headers: { ...cfg.headers(), "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "That did not work. Try again.");
     return data;
@@ -97,7 +97,7 @@
     const wanted = find.trim().toLowerCase(), shown = games.filter((g) => !wanted || `${g.home_team} ${g.away_team} ${g.league} ${g.league_short}`.toLowerCase().includes(wanted));
     const days = [];
     shown.forEach((g) => { const { day } = when(g.date); if (days.at(-1)?.[0] !== day) days.push([day, []]); days.at(-1)[1].push(g); });
-    box.querySelector(".gd-list").replaceChildren(...(days.length ? days.flatMap(([day, list]) => [el("h3", { class: "gd-day" }, day), ...list.map(game)]) : [el("div", { class: "empty-note" }, wanted ? "No game of that club or league in the next two weeks." : "No games in the next two weeks. Add one under fixtures, then it shows here.")]));
+    box.querySelector(".gd-list").replaceChildren(...(days.length ? days.flatMap(([day, list]) => [el("h3", { class: "gd-day" }, day), ...list.map(game)]) : [el("div", { class: "empty-note" }, wanted ? "No game of that club or league in the next two weeks." : "No games in the next two weeks. A game that the admin adds shows here too.")]));
     box.querySelector(".gd-find").hidden = games.length <= MANY;
   }
 

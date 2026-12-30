@@ -54,6 +54,7 @@ describe("agent portal: paste several tournament results", () => {
     sessionStorage.clear();
     sessionStorage.setItem("khu_agent_token", "agent-tok");
     sessionStorage.setItem("khu_agent_display_name", "Jo");
+    sessionStorage.setItem("khu_agent_tab", "tour"); // the tournaments are read when their section is opened
     global.fetch = fakeApi();
     window.scrollTo = () => {};
     window.confirm = () => true;
