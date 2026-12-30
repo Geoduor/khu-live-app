@@ -136,6 +136,19 @@ def save_profile(league_short, team_name, player_name, jersey, position, nationa
         _changed()
 
 
+def set_position(pid: str, position: str):
+    """Correct where somebody plays, for a profile that says it already. One that does not is left as KHU gave it: a
+    position marks a profile as entered by hand (_by_hand)."""
+    conn = db.get_connection()
+    try:
+        _ensure(conn)
+        conn.execute("UPDATE player_profiles SET position = ? WHERE player_id = ? AND position <> '' AND position <> ?", (position, pid, position))
+        conn.commit()
+    finally:
+        conn.close()
+        _changed()
+
+
 def delete_profile(pid: str) -> bool:
     conn = db.get_connection()
     try:

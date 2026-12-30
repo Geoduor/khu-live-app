@@ -281,6 +281,9 @@ same form: the entry is kept because it carries scorers. Tested in
 - Fan votes (`fan_votes.py`) store no phone number, name, address or unscrambled id. Keep it so, and never present them as odds.
 - Score predictions (`predictions.py`): the player's number is a key. It travels in the header `x-player` only, is stored scrambled, and
   no answer may hold it or the scrambled copy. What somebody said is told to the group only once the game has started. Never money, prizes or odds.
+- Fantasy hockey (`fantasy.py`) keeps the same promises: the same number, a friend's team only once the week has started, never money or prizes.
+  Its rules are in one place there; the app gets them with `/api/fantasy`. Points are never stored, they are worked out from the games. A player's
+  number `n` in the game never changes or goes, because the teams know him by it: take him out with `inside`, do not delete the row.
 - The weather (`weather.py`) follows MET Norway's terms: a person in charge accepts them (never a program, never by default), each place is asked
   at most every three hours and only by the server, and MET Norway and its licence are named where the weather shows. Keep all three.
 - News alerts (`news_push.py`): only for topics a phone asked for, each thing once, never at night. A new topic goes into `TOPICS` there and in `TopicSwitch.jsx`.

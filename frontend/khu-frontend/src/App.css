@@ -2596,3 +2596,54 @@ span.mh-team{ cursor:default; }
 .wi-bar i{ flex:none; font-style:normal; font-weight:800; color:#f2b84b; }
 .wi-game button:focus-visible,.wi-bar:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
 .pd-top button:focus-visible,.pd-out:focus-visible,.pd-side button:focus-visible,.pd-field input:focus-visible,.pd-said summary:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+
+/* ── All fun and games (HomeGames.jsx): each game with a picture of what one does in it ── */
+.hm-games{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.hm-play{ display:flex; flex-direction:column; min-width:0; padding:0 12px 12px; border:1px solid var(--hm-line); border-radius:var(--r-md); background:var(--hm-card); color:var(--white); text-decoration:none; overflow:hidden; }
+.hm-play b{ margin-top:12px; font-size:var(--fs-md); font-weight:800; line-height:1.2; }
+.hm-play-pic{ display:flex; align-items:center; justify-content:center; gap:8px; height:88px; margin:0 -12px; background:#2E0F13; }
+.hm-play-pic svg{ height:72px; fill:none; stroke:rgba(255,255,255,.22); stroke-width:1.5; }
+.hm-play-pic circle{ fill:#fff; stroke:none; }
+.hm-play-pic circle.on{ fill:#f2b84b; }
+.hm-play-pic i{ display:flex; align-items:center; justify-content:center; width:44px; height:56px; border-radius:var(--r-sm); background:rgba(255,255,255,.12); color:#fff; font:800 var(--fs-score)/1 'Barlow Condensed',sans-serif; }
+.hm-play-pic i:first-child{ color:#f2b84b; }
+.hm-play:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+
+/* ── Fantasy hockey (Fantasy.jsx). The pitch and the sheets are those of "Pick your eleven" ── */
+.fa-board{ max-width:520px; margin:0 auto; border-radius:var(--r-md); background:#2E0F13; color:#fff; overflow:hidden; }
+.fa-bar{ display:flex; margin:0; border-bottom:1px solid rgba(255,255,255,.16); }
+.fa-bar > div{ flex:1; min-width:0; padding:12px; }
+.fa-bar > div + div{ border-left:1px solid rgba(255,255,255,.16); }
+.fa-bar dt{ font-size:var(--fs-xs); font-weight:600; color:rgba(255,255,255,.78); }
+.fa-bar dd{ margin:4px 0 0; font:800 var(--fs-xl)/1 'Barlow Condensed',sans-serif; }
+.fa-pitch{ min-height:500px; margin:0 auto; border-radius:0; }
+.fa-shirt{ width:30px; height:30px; object-fit:contain; }
+.fa-shirt.team-logo-fallback,.fa-crest.team-logo-fallback{ display:flex; align-items:center; justify-content:center; border-radius:50%; font-size:var(--fs-xs); font-weight:800; }
+.fa-under{ display:block; margin-top:2px; font:700 var(--fs-md)/1 'Barlow Condensed',sans-serif; color:#f2b84b; }
+.fa-out{ opacity:.5; }
+.fa-line{ min-height:20px; margin:12px 0; font-size:var(--fs-sm); line-height:1.45; text-align:center; color:var(--muted); }
+.fa-wrong{ font-weight:700; color:var(--white); }
+.fa-crest{ flex:none; width:32px; height:32px; object-fit:contain; }
+.fa-money{ flex:none; margin:0 0 12px; font-size:var(--fs-sm); font-weight:600; color:var(--muted); }
+.fa-clubs{ flex:none; display:flex; gap:8px; margin:0 -16px 12px; padding:2px 16px; overflow-x:auto; scrollbar-width:none; }
+.fa-clubs::-webkit-scrollbar{ display:none; }
+.fa-clubs button{ flex:none; display:flex; align-items:center; justify-content:center; min-width:48px; height:48px; padding:0 8px; border:1px solid var(--border); border-radius:var(--r-sm); background:none; color:var(--muted); font:inherit; font-size:var(--fs-sm); font-weight:700; cursor:pointer; }
+.fa-clubs button.on{ border:2px solid var(--red); color:var(--red); }
+:root[data-theme="dark"] .fa-clubs button.on{ border-color:#ff7a7a; color:#ff7a7a; }
+button.st-row:disabled{ opacity:.55; cursor:default; background:none; }
+.fa-week{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 12px; }
+.fa-week h3{ margin:0; font-size:var(--fs-md); font-weight:800; text-align:center; }
+.fa-week small{ display:block; margin-top:2px; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
+.fa-week button{ flex:none; width:44px; height:44px; border:0; border-radius:var(--r-sm); background:var(--surface); color:var(--red); font:inherit; font-size:var(--fs-lg); font-weight:700; line-height:1; cursor:pointer; }
+:root[data-theme="dark"] .fa-week button{ color:#ff7a7a; }
+.fa-week button:disabled,:root[data-theme="dark"] .fa-week button:disabled{ color:var(--muted); opacity:.5; cursor:default; }
+.fa-rules{ margin-top:24px; }
+.fa-rules summary{ padding:12px 16px; font-size:var(--fs-sm); font-weight:700; cursor:pointer; }
+.fa-rules table{ width:100%; border-collapse:collapse; font-size:var(--fs-sm); font-variant-numeric:tabular-nums; }
+.fa-rules th,.fa-rules td{ height:36px; padding:0 4px; border-top:1px solid var(--border); font-weight:600; text-align:center; }
+.fa-rules thead th{ font-size:var(--fs-xs); color:var(--muted); }
+.fa-rules tbody th{ padding-left:16px; text-align:left; }
+.fa-rules td{ width:15%; }
+.fa-rules ul{ margin:0; padding:12px 16px 16px 32px; border-top:1px solid var(--border); font-size:var(--fs-xs); line-height:1.5; color:var(--muted); }
+.fa-rules li + li{ margin-top:8px; }
+.fa-clubs button:focus-visible,.fa-week button:focus-visible,.fa-rules summary:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }

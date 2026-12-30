@@ -69,6 +69,7 @@ true, it's called out explicitly so nobody re-introduces the same bug.
 | `match_plan.py` | A game's own page in the app (`own_page`), the ground on a map, the calendar |
 | `fan_votes.py` | "Who will win?": one vote per phone until the start, stored without anything that names the phone |
 | `predictions.py` | Score predictions: what was said, points, groups of friends. A game is kept under its season, league and two clubs, not its day, because KHU moves games. A job looks every minute for games that are over, corrected or moved (`main._predictions_job`) |
+| `fantasy.py` | Fantasy hockey: the rules, the players in the game with position and price (`fantasy_players`), the fans' teams by the week from which they count (`fantasy_teams`), and what the admin decided (`fantasy_game`). It shares the groups and the store of `predictions.py`. `main._fantasy_state` works out points, tables and the week from the games, at most once a minute |
 | `team_history.py` | A team's matches across all seasons held, and head-to-head between two teams |
 | `home_videos.py` | Highlight videos that rotate on the home screen (Kenyan games only) |
 | `verify_*.py` | Offline test scripts, one per area; run by hand before deploying |

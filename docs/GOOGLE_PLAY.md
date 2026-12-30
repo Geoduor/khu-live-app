@@ -79,7 +79,8 @@ FOR YOUR CLUB
 • Alerts for the goals and results of the clubs and players you follow
 • Directions to the ground, and games in your phone's calendar
 • What if? Pick the results that are left to play and see the table
-• Predict the scores with your friends. It is a game for fun, without money or prizes
+• Fantasy hockey: pick eleven players, and they score points for you in the real games
+• Predict the scores with your friends. These are games for fun, without money or prizes
 
 GOOD TO KNOW
 KHU Live is an independent fan app and not the official app of the Kenya Hockey Union. The results come from the Union's website kenyahockeyunion.org, from the International Hockey Federation and from people at the grounds. You need no account.
@@ -92,7 +93,7 @@ KHU Live is an independent fan app and not the official app of the Kenya Hockey 
 | Privacy policy | `https://khulive.co.ke/privacy.html` |
 | App access | Everything can be used without a login |
 | Ads | **Yes**, the app contains ads (Google AdSense on the website, only after the reader has agreed) |
-| Content rating | *All other app types*. No violence, sex, bad language, drugs or gambling. Users can interact: **yes** (friends in a predictions group see each other's names and predictions). Location is not shared, nothing digital is sold |
+| Content rating | *All other app types*. No violence, sex, bad language, drugs or gambling. Users can interact: **yes** (friends in a group see each other's names, predictions and fantasy teams). Location is not shared, nothing digital is sold |
 | Target audience | 13 to 15, 16 to 17, 18 and over. Not made for children |
 | News app, government app, health app | No |
 | Financial features | None |
@@ -100,14 +101,14 @@ KHU Live is an independent fan app and not the official app of the Kenya Hockey 
 
 ### Data safety
 
-- Does the app collect or share data? **Yes.** Encrypted on the way? **Yes.** Accounts? **None.** Can people ask for deletion? **Yes** (by e-mail; predictions also in the app).
+- Does the app collect or share data? **Yes.** Encrypted on the way? **Yes.** Accounts? **None.** Can people ask for deletion? **Yes** (by e-mail; predictions and fantasy teams also in the app).
 - None of it is required to use the app: mark everything as *optional*.
 
 | Kind of data | What it is here | For |
 |---|---|---|
-| Personal info → Name | The name somebody gives himself in a predictions group | App functionality |
+| Personal info → Name | The name somebody gives himself in a group of friends | App functionality |
 | App activity → App interactions | Which screens are opened (Google Analytics only after "Accept") | Analytics |
-| App activity → Other user-generated content | Predictions, votes, the names of groups | App functionality |
+| App activity → Other user-generated content | Predictions, fantasy teams, votes, the names of groups | App functionality |
 | Device or other IDs | The address for alerts; Google's cookies after "Accept" (**shared** with Google) | App functionality, analytics, advertising |
 | Location → Approximate location | Google works out the region from the internet address, after "Accept" (**shared** with Google) | Analytics, advertising |
 

@@ -63,6 +63,8 @@ There was no dedicated app for KHU fans. KHU Live fills that gap.
   (about 30 minutes before), live, each goal, and full time. Tapping one
   opens the match page. Each kind can be switched off.
 - Score predictions with points, and groups of friends who compare them.
+- Fantasy hockey: eleven Premier League players who score points in the
+  real games, compared in the same groups.
 - News alerts by topic: the round-up, KHU's news, highlights, players at
   new clubs, games to predict.
 - What if: pick the results that are left and see the table they make.

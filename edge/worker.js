@@ -210,6 +210,7 @@ const CACHE_RULES = [
   [/^\/api\/(roundups\/latest|highlights\/latest|news|on-this-day)$/, 300],
   [/^\/api\/whatif\/[a-z_]{1,40}$/, 60, SOON],            // a league's table with the games that are left
   [/^\/api\/predict\/games$/, 60, SOON],                  // the games to predict; everything about one player comes from the API alone
+  [/^\/api\/fantasy(\/player\/\d{1,6})?$/, 60, SOON],     // fantasy hockey: the players with prices and points, and where one's points come from
   [/^\/api\/search\/index$/, 600],                          // the list the app searches on the phone
   [/^\/api\/seo\/sitemap\.xml$/, 900],
   [/^\/api\/seo\/llms\.txt$/, 900],                        // summary for AI answer tools

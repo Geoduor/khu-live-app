@@ -233,7 +233,7 @@ describe("my points", () => {
     // Nothing saved on this phone, but its number is the only key to its points and groups: a stranger's link must not take it.
     localStorage.removeItem("khu_said");
     const third = show({ me: "f".repeat(32) });
-    expect(screen.getByText("Use the predictions from this link?")).toBeInTheDocument();
+    expect(screen.getByText("Play on with the points from this link?")).toBeInTheDocument();
     await press("Keep mine");
     expect(playerNumber()).toBe(ME);
     third.unmount();
@@ -245,7 +245,7 @@ describe("my points", () => {
 
   it("deletes everything after a second question", async () => {
     show({ view: "points" });
-    await press("Delete my predictions");
+    await press("Delete my predictions and team");
     expect(api.forgetPredictions).not.toHaveBeenCalled();
     await press("Yes, delete");
     expect(api.forgetPredictions).toHaveBeenCalledWith(ME);

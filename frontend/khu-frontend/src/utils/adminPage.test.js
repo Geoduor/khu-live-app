@@ -25,6 +25,8 @@ async function open(tab, login = "tok") {
 const asked = (path, method = "GET") => sent.filter((r) => r.path === path && r.method === method);
 const press = (label) => [...document.querySelectorAll(".admin-panel.active .page.on button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === label).click();
 const PLAYERS = [{ player_id: "p1", player_name: "Festus Onyango", jersey: 9 }];
+const GAME_OF_FANS = { open: false, season: "2027", new_season: "", leaving: ["Sailors"], missing: "To open, the game needs at least 3 goalkeepers (now 0).", fans: 0, players: { GK: 0, DEF: 0, MID: 1, FWD: 0 },
+  clubs: [{ club: "Butali Warriors", league: "PLM", inside: true, players: 1 }, { club: "Sailors", league: "PLM", inside: true, players: 0 }, { club: "Gorillas", league: "SLM", inside: false, players: 0 }] };
 const GAME = { match_id: "m1", stage: "Pool A", group_name: "Pool A", home_team: "Kenya", away_team: "Egypt", home_score: 2, away_score: 2, home_so: 4, away_so: 3, state: "FT", date: "2026-10-10 14:30", venue: "City Park" };
 
 beforeEach(() => {
@@ -53,6 +55,7 @@ beforeEach(() => {
     "/api/admin/shop/stores/s2/products": { products: [] }, "/api/admin/shop/products": { message: "Saved First aid kit.", product_id: "x1" }, "/api/admin/shop/orders": { orders: [] },
     "/api/admin/agents/list": { agents: [] }, "/api/admin/home-videos": { showing: [], saved: [] }, "/api/admin/news": { items: [] }, "/api/admin/roundups": { roundups: [], auto_publish_hours: 0 },
     "/api/admin/league-seasons": { leagues: [] }, "/api/admin/past-seasons": { known: [], leagues: [], job: {} }, "/api/admin/weather": { on: false, terms: "https://x.test", places: [] }, "/api/admin/analytics/summary": { views_by_page: {}, series: [] },
+    "/api/admin/fantasy": GAME_OF_FANS, "/api/admin/fantasy/players": { players: [{ id: "a1", name: "Allan Iningu", jersey: 31, goals: 0, listed: "", now_at: "", n: 4, pos: "MID", price: 100, last: 41, inside: 1 }, { id: "b2", name: "Festus Onyango", jersey: 1, goals: 2, listed: "", now_at: "" }, { id: "c3", name: "Old Hand", jersey: null, goals: 0, listed: "2024", now_at: "Sailors" }] },
     "/api/admin/team-stats/list": { stats: [] }, "/api/admin/match-corrections/list": { corrections: [] }, "/api/admin/table-mode/list": { leagues: [{ league_short: "PLM" }] }, "/api/admin/backup/status": { configured: false }, "/api/admin/sponsors": { sponsors: [] },
   };
   global.fetch = vi.fn(async (url, o = {}) => {
@@ -67,7 +70,7 @@ describe("admin page: its sections", () => {
   it("every section opens, shows one page of it, and marks where you are", async () => {
     await open();
     const tabs = [...document.querySelectorAll(".admin-tab")];
-    expect(tabs).toHaveLength(13);
+    expect(tabs).toHaveLength(14);
     for (const t of tabs) {
       t.click();
       await settle();
@@ -76,7 +79,7 @@ describe("admin page: its sections", () => {
       expect(document.querySelector(".admin-tab[aria-current]") === t).toBe(true);
     }
     expect([...document.querySelectorAll(".admin-panel")].map((p) => p.id.slice(7)).sort()).toEqual(tabs.map((t) => t.dataset.tab).sort());
-    expect(document.querySelectorAll(".page")).toHaveLength(28);
+    expect(document.querySelectorAll(".page")).toHaveLength(30);
   }, 20000);
   it("a section remembered from the earlier layout does not leave an empty page", async () => {
     await open("stats");
@@ -151,6 +154,64 @@ describe("admin page: what the server says", () => {
     window.createAgent(); await settle();
     expect(asked("/api/admin/agents/create", "POST")).toHaveLength(0);
     expect($("agentMsg").textContent).toContain("10 characters");
+  });
+});
+
+describe("admin page: fantasy hockey", () => {
+  const rows = () => [...document.querySelectorAll("#faList .fa-row")];
+  const club = async (name) => { set({ faClub: name }); window.faPlayers(); await settle(); };
+
+  it("one tap puts a player in the game at the price the server gives, another takes him out", async () => {
+    await open("fantasy"); await club("Butali Warriors");
+    expect([...$("faClub").querySelectorAll("optgroup")].map((g) => [...g.children].map((o) => o.textContent))).toEqual([["Butali Warriors: 1 in the game", "Sailors: 0 in the game"], ["Gorillas: 0 in the game"]]);
+    expect(rows().map((r) => r.querySelector("b").textContent)).toEqual(["Allan Iningu", "Festus Onyango", "Old Hand"]);
+    expect(rows()[0].querySelector(".result-meta").textContent).toBe("number 31, 41 points in 2026");
+    expect(rows()[2].closest("details").textContent).toContain("last listed 2024, now at Sailors");
+    answers["POST /api/admin/fantasy/players"] = [200, { n: 9, pos: "GK", price: 135, by_hand: 0, last: 69, inside: 1 }];
+    press("Festus Onyango: Goalkeeper"); await settle();
+    expect(asked("/api/admin/fantasy/players", "POST")[0].body).toEqual({ club: "Butali Warriors", name: "Festus Onyango", id: "b2", n: 0, pos: "GK" });
+    expect([rows()[1].querySelector("[aria-pressed=true]").textContent, rows()[1].querySelector("input").value, $("faClub").selectedOptions[0].textContent]).toEqual(["GK", "13.5", "Butali Warriors: 2 in the game"]);
+    answers["POST /api/admin/fantasy/players"] = [200, { n: 9, pos: "GK", price: 135, by_hand: 0, last: 69, inside: 0 }];
+    press("Festus Onyango: Goalkeeper"); await settle();
+    expect(asked("/api/admin/fantasy/players", "POST")[1].body).toMatchObject({ n: 9, pos: "" });
+    expect([rows()[1].querySelector("[aria-pressed=true]"), rows()[1].querySelector("input").disabled]).toEqual([null, true]);
+  });
+
+  it("a price of one's own is sent with the place; a refusal leaves the line as it was", async () => {
+    await open("fantasy"); await club("Butali Warriors");
+    const price = () => rows()[0].querySelector("input");
+    answers["POST /api/admin/fantasy/players"] = [422, { detail: "Too dear." }];
+    price().value = "25"; price().dispatchEvent(new Event("change")); await settle();
+    expect(asked("/api/admin/fantasy/players", "POST")[0].body).toMatchObject({ n: 4, pos: "MID", price: 25 });
+    expect([price().value, $("toast").textContent]).toEqual(["10", "Too dear."]);
+  });
+
+  it("somebody new needs a name and a place, and comes into the club that is open", async () => {
+    await open("fantasy"); await club("Gorillas");
+    window.faAdd(); await settle();
+    expect([$("faMsg").textContent, asked("/api/admin/fantasy/players", "POST")]).toEqual(["Type the name and choose where he plays.", []]);
+    answers["POST /api/admin/fantasy/players"] = [200, { n: 10, pos: "DEF", price: 65, by_hand: 0, last: null, inside: 1 }];
+    set({ faName: " Zablon Zed ", faPos: "DEF" }); window.faAdd(); await settle();
+    expect(asked("/api/admin/fantasy/players", "POST")[0].body).toEqual({ club: "Gorillas", league: "SLM", name: "Zablon Zed", pos: "DEF", new: true, price: null });
+    expect([$("faMsg").textContent, $("faName").value]).toEqual(["Zablon Zed is in the game at 6.5M.", ""]);
+  });
+
+  it("the game opens when nothing is missing, after a question, and says who may have to go", async () => {
+    await open("fantasy"); window.showPage("fantasy", 1); await settle();
+    const button = () => $("faGame").querySelector("button");
+    expect([button().disabled, $("faGame").textContent.includes("3 goalkeepers"), $("faClubs").textContent.includes("Sailors were last in 2026")]).toEqual([true, true, true]);
+    answers["POST /api/admin/fantasy"] = [200, { ...GAME_OF_FANS, missing: "", leaving: [], clubs: GAME_OF_FANS.clubs.map((c) => ({ ...c, inside: c.club === "Butali Warriors" })) }];
+    $("faClubs").querySelectorAll("input")[1].click(); await settle();
+    expect(asked("/api/admin/fantasy", "POST")[0].body).toEqual({ club: "Sailors", inside: false });
+    expect(button().disabled).toBe(false);
+    answers["POST /api/admin/fantasy"] = [200, { ...GAME_OF_FANS, open: true, missing: "", fans: 1, new_season: "2028" }];
+    window.confirm = vi.fn(() => false); button().click(); await settle();
+    expect(asked("/api/admin/fantasy", "POST")).toHaveLength(1);
+    window.confirm = vi.fn(() => true); button().click(); await settle();
+    expect(asked("/api/admin/fantasy", "POST")[1].body).toEqual({ open: true });
+    expect($("faGame").textContent).toContain("Open. 1 fan has a team.");
+    press("Start season 2028"); await settle();
+    expect(asked("/api/admin/fantasy", "POST")[2].body).toEqual({ new_season: true });
   });
 });
 

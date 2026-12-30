@@ -17,7 +17,8 @@
 //   ...?o=vs&a=<team>&b=<team>&l=<league code>     two teams' head-to-head
 //   ...?o=ground&k=<key>                           enter a game's score at the ground. The key is taken out of the address at once
 //   ...?o=predict&v=groups   ...?o=predict&g=<code>   score predictions, the groups, one of them
-//   ...?o=predict&me=<number>                      go on with somebody's predictions on another phone. Taken out of the address at once, too
+//   ...?o=predict&me=<number>                      go on with somebody's games on another phone. Taken out of the address at once, too
+//   ...?o=fantasy&v=points                         fantasy hockey: the team, the points, the groups; &g= and &me= as in the predictions
 //   ...?o=whatif&l=<league>                        pick the results that are left in a league
 //   ...?o=eleven&u=<khu url>&n=<name>&l=<league>   a club's players to pick an eleven from; &k=women: Kenya's
 //   ...?o=poster&w=results&l=<league code>         a weekend's results or fixtures as pictures (no league: all)
@@ -42,7 +43,7 @@ const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 const SHORT_RE = /^[A-Za-z0-9-]{1,12}$/;
 const LEAGUE_RE = /^[A-Za-z0-9_-]{1,60}$/; // a club's league, as its code or as the key of its page
 const SEASON_RE = /^\d{4}[A-Za-z0-9_-]{0,16}$/;
-export const PREDICT_VIEWS = ["games", "groups", "points"];
+const PLAY_VIEWS = { predict: ["games", "groups", "points"], fantasy: ["team", "points", "groups"] }; // the pages of the two games for points; each opens on its first
 const CODE_RE = /^[A-Z2-9]{6}$/; // a group's code (backend: predictions.py)
 const PLAIN = ["shop", "bracket", "news", "following"]; // pages on top of a tab that need nothing but their name
 const HOME = { tab: "home", league: null, past: null, view: "table", cups: { mode: "cups", tid: null, cat: null, view: null }, overlay: null };
@@ -65,9 +66,9 @@ function parseOverlay(q) {
   const o = p.get("o");
   if (PLAIN.includes(o)) return { type: o };
   if (o === "ground") return { type: "ground", token: /^[A-Za-z0-9_-]{16,64}$/.test(p.get("k") || "") ? p.get("k") : "" };
-  if (o === "predict") {
-    const code = (p.get("g") || "").toUpperCase(), v = p.get("v");
-    return { type: "predict", view: PREDICT_VIEWS.includes(v) ? v : "games", ...(CODE_RE.test(code) ? { code } : {}), ...(/^[0-9a-f]{32}$/.test(p.get("me") || "") ? { me: p.get("me") } : {}) };
+  if (Object.keys(PLAY_VIEWS).includes(o)) {
+    const code = (p.get("g") || "").toUpperCase(), v = p.get("v"), views = PLAY_VIEWS[o];
+    return { type: o, view: views.includes(v) ? v : views[0], ...(CODE_RE.test(code) ? { code } : {}), ...(/^[0-9a-f]{32}$/.test(p.get("me") || "") ? { me: p.get("me") } : {}) };
   }
   if (o === "whatif") return KEY_RE.test(p.get("l") || "") ? { type: "whatif", league: p.get("l") } : null;
   if (o === "search") return { type: "search", q: clean(p.get("q"), 60) };
@@ -168,7 +169,7 @@ export function buildHash(place) {
   const o = p.overlay;
   let q = null;
   if (o && (PLAIN.includes(o.type) || o.type === "ground")) q = new URLSearchParams({ o: o.type }); // never the key
-  else if (o && o.type === "predict") q = new URLSearchParams({ o: "predict", ...(CODE_RE.test(o.code || "") ? { g: o.code } : PREDICT_VIEWS.includes(o.view) && o.view !== "games" ? { v: o.view } : {}) });
+  else if (o && PLAY_VIEWS[o.type]) q = new URLSearchParams({ o: o.type, ...(CODE_RE.test(o.code || "") ? { g: o.code } : PLAY_VIEWS[o.type].indexOf(o.view) > 0 ? { v: o.view } : {}) });
   else if (o && o.type === "whatif" && KEY_RE.test(o.league || "")) q = new URLSearchParams({ o: "whatif", l: o.league });
   else if (o && o.type === "search") q = new URLSearchParams({ o: "search", ...(clean(o.q, 60) ? { q: clean(o.q, 60) } : {}) });
   else if (o && o.type === "player" && ID_RE.test(String(o.id || ""))) q = new URLSearchParams({ o: "player", id: String(o.id) });
@@ -213,7 +214,7 @@ const depth = (c) => (c.mode !== "kenya" ? 0 : c.game ? 3 : c.tid ? 2 : c.view =
 function opensScreen(from, to) {
   if (to.overlay?.type === "search" && from.overlay?.type === "search") return false; // the same search, a few letters on
   if (to.overlay?.type === "ground" && from.overlay?.type === "ground") return false; // the address with the key goes, also out of the history
-  if (to.overlay?.type === "predict" && from.overlay?.type === "predict" && !(to.overlay.code && !from.overlay.code)) return false; // so does a player's number
+  if (PLAY_VIEWS[to.overlay?.type] && from.overlay?.type === to.overlay.type && !(to.overlay.code && !from.overlay.code)) return false; // so does a player's number
   if (to.overlay?.type === "whatif" && from.overlay?.type === "whatif") return false; // another league, as on the Table tab
   if (to.overlay && JSON.stringify(to.overlay) !== JSON.stringify(from.overlay)) return true;
   if (to.past && !from.past && !to.overlay && !from.overlay) return true;

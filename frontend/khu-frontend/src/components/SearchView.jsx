@@ -19,6 +19,7 @@ const PAGES = [
   ["results", "Results", "results scores full time"],
   ["stats", "Top scorers and stats", "top scorers stats goals cards clean sheets"],
   ["review", "Season in numbers", "season in numbers review year wrapped statistics share pictures"],
+  ["fantasy", "Fantasy hockey", "fantasy hockey fpl fantasy league team budget captain points friends group game fun"],
   ["predict", "Score predictions", "predict predictions guess the scores points friends group table game"],
   ["whatif", "What if? The table with your results", "what if table calculator predictor results left to play promotion relegation"],
   ["eleven", "Pick your eleven", "pick your eleven team line-up lineup formation starting"],
