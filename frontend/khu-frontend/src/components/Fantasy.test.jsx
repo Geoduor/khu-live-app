@@ -224,7 +224,8 @@ describe("fantasy hockey: points and friends", () => {
     await press(/^2?1?Mary/);
     expect(api.getFriendTeam).toHaveBeenCalledWith(ME, "K7M2QX", 2);
     expect(await sheet().findByText("Sat 8 – Sun 9 May 2027. 20 points.")).toBeInTheDocument();
-    expect(sheet().getByRole("button", { name: "Defender: Second Butali, Butali Warriors, captain. -2 points" })).toBeInTheDocument();
+    expect(sheet().getByRole("img", { name: "Defender: Second Butali, Butali Warriors, captain. -2 points" })).toBeInTheDocument();
+    expect(sheet().getAllByRole("button")).toHaveLength(1); // to look at only: nothing but "Close"
     await press("Close", sheet());
     await press("Predictions");
     expect(names()).toEqual(["Mary0 exact, 2 games"]);

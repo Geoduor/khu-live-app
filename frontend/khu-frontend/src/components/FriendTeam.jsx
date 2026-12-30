@@ -22,7 +22,7 @@ export default function FriendTeam({ code, n, name, onClose }) {
       {off ? <p className="rv-note">The team did not load. Check your internet connection.</p> : !team || !game?.players ? <LoadingState message="Loading the team..." /> : (
         <div className="el-list">
           <p className="ch-lead">{weekdayRange({ start_date: team.days[0], end_date: team.days[1] })}. {pointsText(team.points)}.</p>
-          <FantasyPitch team={played({ players: team.players.map(([x]) => x), captain: team.captain }, by)} by={by} clubs={game.clubs} under={(p) => signed(worth(p))} say={(p) => pointsText(worth(p))} />
+          <div className="fa-board"><FantasyPitch team={played({ players: team.players.map(([x]) => x), captain: team.captain }, by)} by={by} clubs={game.clubs} under={(p) => signed(worth(p))} say={(p) => pointsText(worth(p))} /></div>
         </div>
       )}
     </Sheet>
