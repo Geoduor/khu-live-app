@@ -91,7 +91,10 @@ function read(path, params) {
 const LAST_PREFIX = "khu_last:";
 const LAST_INDEX = "khu_last_index";
 const LAST_MAX_ENTRIES = 40;        // most-recently used pages; older ones are dropped
-const LAST_MAX_CHARS = 300000;      // one answer bigger than this is not saved on the phone
+const LAST_MAX_CHARS = 1000000;     // one answer bigger than this is not saved on the phone (a season's results: 420,000)
+const LAST_BIG_CHARS = 200000;      // one bigger than this is written again only every LAST_BIG_GAP_MS: the lists come
+const LAST_BIG_GAP_MS = 5 * 60000;  // every 45 seconds, and writing so much each time makes a slow phone stutter
+const written = new Map();          // when each of those was written last
 const LAST_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 const lastMemory = new Map();
 
@@ -148,14 +151,21 @@ function remember(key, data) {
   try {
     const raw = JSON.stringify({ at, data });
     if (raw.length > LAST_MAX_CHARS) return;
+    if (raw.length > LAST_BIG_CHARS && at - (written.get(key) ?? -Infinity) < LAST_BIG_GAP_MS) return;
     let index = [];
     try { index = JSON.parse(localStorage.getItem(LAST_INDEX) || "[]"); } catch { index = []; }
     if (!Array.isArray(index)) index = [];
     index = index.filter((k) => k !== key);
     index.push(key);
     while (index.length > LAST_MAX_ENTRIES) localStorage.removeItem(LAST_PREFIX + index.shift());
-    localStorage.setItem(LAST_PREFIX + key, raw);
+    for (;;) {
+      try { localStorage.setItem(LAST_PREFIX + key, raw); break; } catch (e) {
+        if (index.length < 2) throw e;
+        localStorage.removeItem(LAST_PREFIX + index.shift()); // full: the page looked at longest ago makes room
+      }
+    }
     localStorage.setItem(LAST_INDEX, JSON.stringify(index));
+    if (raw.length > LAST_BIG_CHARS) written.set(key, at);
   } catch { /* storage full or blocked: the in-memory copy still helps for this visit */ }
 }
 
@@ -317,6 +327,21 @@ export const createShopOrder = (payload, humanToken = "") =>
 export const getShopOrder = (id, phone) => api.get(`/api/shop/orders/${encodeURIComponent(id)}`, { params: { phone } }).then(r => r.data);
 
 export const getHealth = () => api.get("/api/health").then(r => r.data);
+
+// ── Ahead of time ──
+/**
+ * Fetches, one after the other, what pages that are often opened need, so that they open with it the first time too.
+ * Only what this phone has no copy of from the last day, and nothing on a very slow connection or one that saves data.
+ */
+const AHEAD = [["/api/news", getKhuNews], ["/api/tournaments", getTournaments], ["/api/predict/games", getPredictGames], ["/api/seasons", getSeasons], ["/api/search/index", getSearchIndex]];
+export async function fetchAhead() {
+  const line = (typeof navigator !== "undefined" && navigator.connection) || {};
+  if (line.saveData || /2g/.test(line.effectiveType || "")) return;
+  for (const [key, get] of AHEAD) {
+    if (Date.now() - (lastSeen(key)?.at || 0) < 24 * 3600 * 1000) continue;
+    try { await get(); } catch { return; } // no connection: the pages ask for themselves
+  }
+}
 
 // ── Manual refresh trigger ──
 export const refreshData = () => api.post("/api/refresh").then(r => r.data);

@@ -198,7 +198,8 @@ const LIVE = 0, SOON = 15;
 const CACHE_RULES = [
   [/^\/api\/live$/, 10, LIVE],
   [/^\/api\/(match|playoffs\/nlm)$/, 15, LIVE],
-  [/^\/api\/(match-notices|team|matches\/history|matches\/h2h|teams\/history|teams\/all|standings\/all|leagues|players\/[0-9a-f]{12})$/, 60, SOON],
+  [/^\/api\/(match-notices|team|matches\/history|matches\/h2h|teams\/history|standings\/all|players\/[0-9a-f]{12})$/, 60, SOON],
+  [/^\/api\/(leagues|teams\/all)$/, 60],                    // names only, which hardly change: whoever opens the app gets a copy at once
   [/^\/api\/(fixtures|results|standings\/[A-Za-z0-9_-]+)$/, 30, SOON],     // every table but standings/all, which is above
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+$/, 5, LIVE],                         // one tournament: FIH live scores
   [/^\/api\/tournaments\/[A-Za-z0-9_-]+\/match\/[A-Za-z0-9_-]+$/, 10, LIVE], // one game's match centre

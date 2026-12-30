@@ -11,7 +11,7 @@ Five alerts, each sent at most once per match (recorded in `push_events`):
 Who gets them: devices that follow one of the two teams or the match itself;
 "scorer" goes to those who follow the player. Devices that follow nothing get
 only the "live" alert (the app's original behaviour), so they are not flooded
-with every goal in every league.
+with every goal in every league. A device can switch each of the five off.
 
 Rules that keep it honest (see AGENT.md, "no hallucinated data"):
   - Every alert comes from a change between two snapshots of data the app
@@ -46,6 +46,7 @@ MAX_EVENTS_PER_RUN = int(os.environ.get("MATCHDAY_MAX_EVENTS_PER_RUN", "40"))
 SCORER_DAYS = 4
 # For how many minutes a phone that was asleep or offline should still get an alert. Later it is no news any more.
 KEEP_MINUTES = {"kickoff": KICKOFF_LEAD_MINUTES, "live": 60, "goal": 60, "ft": 12 * 60, "scorer": 24 * 60}
+KINDS = tuple(KEEP_MINUTES)
 
 
 def enabled() -> bool:
@@ -234,7 +235,7 @@ def send_events(events: list, teams_of=None) -> dict:
                 team_urls=team_urls, title=msg["title"], body=msg["body"], url=msg["url"],
                 tag=msg["tag"], include_unscoped=(ev["kind"] == "live"),
                 match=() if scorer else match_ids(m), players=ev["player"]["ids"] if scorer else (),
-                keep=KEEP_MINUTES[ev["kind"]] * 60, urgent=not scorer,
+                keep=KEEP_MINUTES[ev["kind"]] * 60, urgent=not scorer, kind=ev["kind"],
             )
             out["sent"] += 1
         except Exception as e:  # noqa: BLE001 — one failed alert must not stop the rest or the refresh

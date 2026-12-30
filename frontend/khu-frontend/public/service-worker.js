@@ -42,6 +42,7 @@
  * (v15) Any page of this website opens without a connection: if it was never saved here, the app opens instead of it.
  *
  * (v16) What is for one person only is not saved any more.
+ * (v17) A switch for each kind of alert about games.
  *
  * We also bump CACHE_VERSION on every meaningful change to this file,
  * which forces old cache buckets to be deleted on activate — the
@@ -49,7 +50,7 @@
  * cleaned up even when the strategy itself was supposed to do so.
  */
 
-const CACHE_VERSION = "v16"; // bump this string whenever service-worker.js changes meaningfully
+const CACHE_VERSION = "v17"; // bump this string whenever service-worker.js changes meaningfully
 const CACHE_NAME = `khu-app-shell-${CACHE_VERSION}`;
 const DATA_CACHE_NAME = `khu-app-data-${CACHE_VERSION}`;
 const ASSET_CACHE_NAME = "khu-assets"; // fingerprinted files: kept across versions, trimmed by count

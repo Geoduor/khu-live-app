@@ -190,10 +190,15 @@ function Featured({ m, mode, onOpenMatch }) {
   );
 }
 
+/** The results of all leagues in one list, the newest first (the answer has them league by league). */
+function newestFirst(list) {
+  return (list || []).map((m) => ({ m, t: parseKhuDate(m.date)?.getTime() || 0 })).sort((a, b) => b.t - a.t).map((x) => x.m);
+}
+
 export default function HomeView({ leagues, loadingLeagues, onSelectLeague, fixtures, results, live, loadingFixtures, loadingResults,
   onOpenMatch, onOpenTeam, favoriteList, onOpenBracket, onOpenNews, onGoToResults, onGoToFixtures, onGoToCups, onOpenKenya, onFollowTeams }) {
   const liveList = useMemo(() => (live?.live || []).filter((m) => m.home_team), [live]);
-  const resultList = useMemo(() => results?.most_recent || results?.results || [], [results]);
+  const resultList = useMemo(() => newestFirst(results?.results), [results]);
   const fixtureList = useMemo(() => (fixtures?.fixtures || []).filter((m) => m && m.home_team), [fixtures]);
 
   const lastDay = useMemo(() => matchday(resultList, true), [resultList]);

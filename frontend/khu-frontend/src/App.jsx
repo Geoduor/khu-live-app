@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useContext, useMemo, useRef, Suspense } from "react";
 import "./App.css";
 import { getLeagues, getStandings, getFixtures, getResults, getLiveMatches, getHealth, getShopStores,
-  peekLeagues, peekFixtures, peekResults } from "./api";
+  peekLeagues, peekFixtures, peekResults, peekAllStandings, fetchAhead } from "./api";
 import { usePushNotifications } from "./hooks/usePushNotifications";
 import { useFavorites } from "./hooks/useFavorites";
 import { useTheme } from "./hooks/useTheme";
@@ -106,6 +106,7 @@ function App() {
   const openPlayer = (id) => setOverlay((prev) => ({ type: "player", id, from: prev && prev.type !== "player" ? prev : null }));
   const closeOverlay = () => setOverlay(null);
   useEffect(() => preloadWhenIdle([PastSeason, CupsTab, SearchView, FollowingView, ShopView, SeasonReview, WeekendPoster, Eleven, Predict, WhatIf]), []);
+  useEffect(() => preloadWhenIdle([{ preload: fetchAhead }], 6000), []);
   // Head-to-head page for two teams; Back returns to whatever was open before it.
   const openVersus = useCallback(({ a, b, league = "" }) => {
     if (!a || !b) return;
@@ -157,14 +158,14 @@ function App() {
     else if (tab !== "tournaments") trackView(tab === "table" && past ? "seasons" : tab);
   }, [tab, overlay, past]);
 
-  const { favoriteList, isFavorite, toggleFavorite, players, matches, nations, news, only, toggle, tellNews, hearAll, payload } = useFavorites();
+  const { favoriteList, isFavorite, toggleFavorite, players, matches, nations, news, off, only, toggle, tellNews, tellKind, hearAll, payload } = useFavorites();
   const { supported, permission, isSubscribed, loading: pushLoading, subscribe, unsubscribe } = usePushNotifications(payload);
   // What the pages need to follow a match or a player, and to turn the alerts on.
   const follow = useMemo(() => ({
-    players, matches, nations, news, only, toggle, tellNews, hearAll,
+    players, matches, nations, news, off, only, toggle, tellNews, tellKind, hearAll,
     open: () => { setOverlay((prev) => ({ type: "following", from: prev && prev.type !== "following" ? prev : null })); window.scrollTo(0, 0); },
     alerts: { supported, permission, on: isSubscribed, busy: pushLoading, turnOn: async () => (await subscribe())?.success === true, turnOff: unsubscribe },
-  }), [players, matches, nations, news, only, toggle, tellNews, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
+  }), [players, matches, nations, news, off, only, toggle, tellNews, tellKind, hearAll, supported, permission, isSubscribed, pushLoading, subscribe, unsubscribe]);
   const { toggleTheme, isDark } = useTheme();
   const festive = isFestive();
   const installState = useInstallPrompt();
@@ -285,6 +286,7 @@ function App() {
     // instantly, then replace it as soon as the fresh one arrives.
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem(`khu_standings_${selectedLeague}`) || "null"); } catch { /* ignore */ }
+    if (!cached?.standings?.length) cached = peekAllStandings()?.standings?.[selectedLeague]; // it came with all the tables
     if (cached && Array.isArray(cached.standings) && cached.standings.length) {
       setStandings(cached);
       setLoadingStandings(false);

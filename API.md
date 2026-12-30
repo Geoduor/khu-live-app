@@ -71,7 +71,7 @@ These require no authentication and are what the frontend uses directly.
 | GET | `/api/push/vapid-public-key` | Public key for the browser's Push subscription |
 | POST | `/api/push/subscribe` | Register a device for push notifications. The endpoint must belong to a known push service (Google/FCM, Mozilla, Windows, Apple); otherwise 400 |
 | POST | `/api/push/unsubscribe` | Remove a push subscription |
-| POST | `/api/push/update-favorites` | Update what a subscription gets notified about: `favoriteTeams` (KHU team pages, or names of clubs without one) and `follows` (`players`: ids, `matches`: KHU match pages, `news`: topics out of `roundup`, `khu`, `videos`, `moves`, `predict`, `only`: no alerts about other games). Also accepted by `/api/push/subscribe` |
+| POST | `/api/push/update-favorites` | Update what a subscription gets notified about: `favoriteTeams` (KHU team pages, or names of clubs without one) and `follows` (`players`: ids, `matches`: KHU match pages, `news`: topics out of `roundup`, `khu`, `videos`, `moves`, `predict`, `without`: kinds of match-day alerts it does not want, out of `kickoff`, `live`, `goal`, `ft`, `scorer`, `only`: no alerts about other games). Also accepted by `/api/push/subscribe` |
 | GET | `/api/push/favorites?endpoint=` | Get a subscription's current favorited teams |
 | POST | `/api/push/test` | Send a test notification. **Admin only** (`x-admin-token` header) |
 

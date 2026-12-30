@@ -3078,11 +3078,14 @@ def get_results() -> dict:
     # by date across ALL leagues — used for the Home page preview,
     # where "3 most recent results anywhere" is the intent, not
     # "3 results from whichever league happens to be first."
+    # Only the newest: with all of them every game went out twice, half of
+    # the biggest answer there is. The app sorts "results" itself now; this
+    # is for phones that still run an older version of it.
     most_recent = sorted(
         results,
         key=lambda m: _parse_match_date(m.get("date", "")),
         reverse=True,
-    )
+    )[:60]
 
     return {
         "results": results,
@@ -7937,6 +7940,7 @@ class FollowsPayload(BaseModel):
     players: List[str] = Field(default_factory=list, max_length=100)
     matches: List[str] = Field(default_factory=list, max_length=100)
     news: List[str] = Field(default_factory=list, max_length=20)  # topics of news_push.py
+    without: List[str] = Field(default_factory=list, max_length=20)  # kinds of alerts about games it does not want (matchday_push.py)
     only: bool = False
 
 
@@ -7959,7 +7963,8 @@ def _checked_follows(follows: Optional[FollowsPayload]) -> Optional[dict]:
         return None
     if not (all(re.fullmatch(r"[0-9a-f]{12}", p) for p in follows.players) and all(len(m) <= 500 and (_is_khu_image_url(m) or _mplan.is_own(m)) for m in follows.matches)):
         raise HTTPException(status_code=400, detail="Unknown player or match.")
-    return {**follows.dict(), "news": [t for t in news_push.TOPICS if t in follows.news]}
+    return {**follows.dict(), "news": [t for t in news_push.TOPICS if t in follows.news],
+            "without": [k for k in matchday_push.KINDS if k in follows.without]}
 
 
 @app.get("/api/push/vapid-public-key")
