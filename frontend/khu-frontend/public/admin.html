@@ -124,6 +124,11 @@
   .past-num, .past-name small { color: var(--muted); font-size: 14px; }
   .past-name small { display: block; }
   .past-state { grid-column: 3 / -1; }
+  .fa-row { max-width: 560px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 15px; }
+  .fa-set { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+  .fa-pos { flex: 1 1 0; min-width: 0; min-height: 44px; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .fa-pos.on { border-color: var(--text); background: var(--text); color: var(--bg); }
+  .fa-set input { flex: none; width: 76px; height: 44px; margin: 0 4px 0 8px; padding: 0 8px; text-align: right; }
   .pictures { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
   .pictures img { display: block; width: 96px; height: 96px; border: 1px solid var(--border); border-radius: 6px; object-fit: cover; }
 
@@ -189,6 +194,7 @@
   <symbol id="i-cup" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z" /><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 4M16 6h2.5a2.5 2.5 0 0 1-2.6 4" /><path d="M12 13v4M9 20h6M10 17h4" /></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19 4 20zM14 6.5 17.5 10" /></symbol>
   <symbol id="i-players" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></symbol>
+  <symbol id="i-team" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2" /><circle cx="5" cy="11" r="2" /><circle cx="19" cy="11" r="2" /><circle cx="12" cy="13" r="2" /><circle cx="12" cy="20" r="2" /></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4" /><path d="M11 12.5 19.5 4M16 7.5l3 3" /></symbol>
   <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l1 12.5H4L5 8z" /><path d="M9 11V6.5a3 3 0 0 1 6 0V11" /></symbol>
   <symbol id="i-paper" viewBox="0 0 24 24"><path d="M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2V5z" /><path d="M17 9h3v9a2 2 0 0 1-2 2" /><path d="M7.5 9h6M7.5 12.5h6M7.5 16h3.5" /></symbol>
@@ -585,6 +591,31 @@
       <button type="button" class="btn" id="siBtn" onclick="startSquadImport()">Read the squads</button>
       <div id="siMsg" class="msg" role="status"></div>
     </div></section>
+  </div>
+
+  <div class="admin-panel" id="apanel-fantasy">
+    <section class="page" data-page="Players">
+      <p class="hint">Tap where a player plays: he is in the game at once, at a price worked out from last season. Tap the same place again to take him out.</p>
+      <div class="form"><label for="faClub">Club</label>
+      <select id="faClub" onchange="faPlayers()"><option value="">Choose</option></select></div>
+      <div id="faList" style="margin-top: 16px;"></div>
+      <div class="part form" id="faAddBox" hidden>
+        <h3>Add a player</h3>
+        <p class="hint">Somebody who is not in the list. He gets a page in the app too, and stands in his club's squad.</p>
+        <label for="faName">Name</label>
+        <input id="faName" maxlength="80" placeholder="James Otieno" />
+        <div class="row">
+          <div><label for="faPos">Position</label><select id="faPos"><option value="">Choose</option><option value="GK">Goalkeeper</option><option value="DEF">Defender</option><option value="MID">Midfielder</option><option value="FWD">Forward</option></select></div>
+          <div><label for="faPrice">Price in millions <i>(optional)</i></label><input id="faPrice" type="number" min="3" max="20" step="0.5" inputmode="decimal" /></div>
+        </div>
+        <button type="button" class="btn" id="faAddBtn" onclick="faAdd()">Add player</button>
+        <div id="faMsg" class="msg" role="status"></div>
+      </div>
+    </section>
+    <section class="page two" data-page="The game">
+      <div class="form" id="faGame"><div class="empty-note">Loading…</div></div>
+      <div class="part"><h3>Clubs in the game</h3><p class="hint">The clubs of the league's table are in by themselves, also when a new season changes them.</p><div id="faClubs"></div></div>
+    </section>
   </div>
 
   <div class="admin-panel" id="apanel-people"><section class="page two" data-page="Agents">
@@ -2177,11 +2208,12 @@
     people: ['Agents', 'key', () => loadAgents()],
     shop: ['Shop', 'bag', () => loadShop()],
     home: ['Videos and news', 'paper', () => { hvLoad(); knLoad(); rupLoad(); }],
+    fantasy: ['Fantasy hockey', 'team', () => faLoad()],
     growth: ['Visitors and sponsors', 'chart', () => { loadAnalytics(); loadSponsors(); }],
     seasons: ['Seasons', 'calendar', () => { seasonsLoad(); pastLoad(); }],
     data: ['Backup and weather', 'disk', () => { offsiteLoad(); wxLoad(); }],
   };
-  const GROUPS = [['Games', ['results', 'ground', 'playoffs', 'matches', 'cups', 'fixes']], ['People', ['players', 'people']], ['App', ['home', 'growth', 'shop']], ['Records', ['seasons', 'data']]];
+  const GROUPS = [['Games', ['results', 'ground', 'playoffs', 'matches', 'cups', 'fixes']], ['People', ['players', 'people']], ['App', ['home', 'fantasy', 'growth', 'shop']], ['Records', ['seasons', 'data']]];
   let openTab = 'results', siTimer = null;
   const openPage = {}; // by section: the page of it looked at last
   setKids($('adminTabs'), GROUPS.map(([name, tabs]) => [h('div', { class: 'nav-group' }, name),
@@ -2253,6 +2285,93 @@
       if (siTimer) clearInterval(siTimer);
       siTimer = setInterval(siPoll, 4000);
     } catch (e) { say(msg, 'Could not reach the server: ' + e.message, true); $('siBtn').disabled = false; }
+  }
+
+  // ── Fantasy hockey: who is in the game, where he plays and what he costs (text via textContent only) ──
+  const FA_WORD = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' };
+  const faMoney = (price) => `${(price / 10).toFixed(1).replace('.0', '')}M`;
+  let faRows = [], faBefore = ''; // the season that the points and the prices come from
+  async function faLoad() {
+    try { faShow(await ask('fantasy')); } catch (e) { setKids($('faGame'), note(e.message)); setKids($('faList'), note(e.message)); return; }
+    faPlayers();
+  }
+  function faShow(d) {
+    faBefore = String(Number(d.season) - 1);
+    const was = $('faClub').value, of = (league) => d.clubs.filter((c) => c.league === league);
+    const options = (league) => of(league).map((c) => h('option', { value: c.club, 'data-league': league }, `${c.club}: ${c.players} in the game`));
+    setKids($('faClub'), opt('', 'Choose'), h('optgroup', { label: 'Premier League Men' }, options('PLM')), h('optgroup', { label: 'Super League Men, for the two that come up' }, options('SLM')));
+    $('faClub').value = was;
+    const button = (text, body, question, plain) => h('button', { type: 'button', class: 'btn' + (plain ? ' plain' : ''), onclick: () => { if (confirm(question)) faDecide(body); } }, text);
+    const open = button('Open the game for fans', { open: true }, 'Open the game for all fans now?');
+    open.disabled = !!d.missing;
+    setKids($('faGame'),
+      h('h3', {}, `Season ${d.season}`),
+      h('p', { class: d.open ? 'now' : 'hint' }, d.open ? `Open. ${d.fans} ${d.fans === 1 ? 'fan has' : 'fans have'} a team.` : 'Not open yet: fans read "Opens soon", and the rules.'),
+      Object.entries(FA_WORD).map(([pos, word]) => h('div', { class: 'num-line' }, h('span', {}, `${word}s in the game`), h('b', {}, String(d.players[pos])))),
+      !d.open && d.missing && h('p', { class: 'warn-text' }, d.missing),
+      d.open ? button('Close the game', { open: false }, 'Close the game? The teams are kept, but fans cannot see or change them until you open it again.', true) : open,
+      d.new_season && h('div', { class: 'part' }, h('h3', {}, `Season ${d.new_season}`), h('p', { class: 'hint' }, 'The games of the season before are over. Everybody picks a new team, and the prices are worked out again.'),
+        button(`Start season ${d.new_season}`, { new_season: true }, `Start season ${d.new_season}? Every fan begins again with no team and no points.`)));
+    const tick = (c) => {
+      const box = h('input', { type: 'checkbox', onchange: () => faDecide({ club: c.club, inside: box.checked }) });
+      box.checked = c.inside;
+      return h('label', { class: 'tick' }, box, c.club);
+    };
+    setKids($('faClubs'), d.leaving.length > 0 && h('p', { class: 'warn-text' }, `${d.leaving.join(' and ')} were last in ${faBefore}. If they go down, take them out here.`),
+      of('PLM').map(tick), of('SLM').filter((c) => c.inside).map(tick),
+      h('details', { class: 'more' }, h('summary', {}, 'Put in a club of the Super League'), of('SLM').filter((c) => !c.inside).map(tick)));
+  }
+  async function faDecide(body) {
+    try { faShow(await ask('fantasy', body)); } catch (e) { toast(e.message, true); faLoad(); }
+  }
+  async function faPlayers() {
+    const club = $('faClub').value, box = $('faList');
+    $('faAddBox').hidden = !club;
+    $('faMsg').className = 'msg';
+    if (!club) { setKids(box); return; }
+    if (box.dataset.club !== club) setKids(box, note('Loading…'));
+    try {
+      const d = await ask(`fantasy/players?${new URLSearchParams({ club, league: $('faClub').selectedOptions[0].dataset.league })}`);
+      if ($('faClub').value !== club) return; // another club was chosen meanwhile
+      faRows = d.players;
+      box.dataset.club = club;
+      const old = faRows.filter((p) => p.listed && !p.inside);
+      setKids(box, faRows.length ? faRows.filter((p) => !old.includes(p)).map((p) => faRow(p, club)) : note('Nobody is known at this club yet. Add the players below.'),
+        old.length > 0 && h('details', { class: 'more' }, h('summary', {}, `Only listed in earlier seasons (${old.length})`), old.map((p) => faRow(p, club))));
+    } catch (e) { setKids(box, note(e.message)); }
+  }
+  function faRow(p, club) {
+    const row = h('div', { class: 'fa-row' });
+    const save = async (what) => {
+      row.querySelectorAll('button, input').forEach((b) => { b.disabled = true; });
+      try { Object.assign(p, await ask('fantasy/players', { club, name: p.name, id: p.id, n: p.n || 0, ...what })); } catch (e) { toast(e.message, true); }
+      draw();
+      if ($('faClub').value === club) $('faClub').selectedOptions[0].textContent = `${club}: ${faRows.filter((x) => x.inside).length} in the game`;
+    };
+    const draw = () => {
+      const price = h('input', { type: 'number', min: '3', max: '20', step: '0.5', inputmode: 'decimal', 'aria-label': `Price of ${p.name} in millions`, value: p.inside ? String(p.price / 10) : '', onchange: () => { if (price.value) save({ pos: p.pos, price: Number(price.value) }); else draw(); } });
+      price.disabled = !p.inside;
+      setKids(row, h('b', {}, p.name), ' ',
+        h('span', { class: 'result-meta' }, [p.jersey != null && `number ${p.jersey}`, p.goals > 0 && `${p.goals} ${p.goals === 1 ? 'goal' : 'goals'}`, p.keeper && 'goalkeeper for Kenya', p.listed && `last listed ${p.listed}`, p.now_at && `now at ${p.now_at}`, p.inside && p.last != null && `${p.last} points in ${faBefore}`].filter(Boolean).join(', ')),
+        h('div', { class: 'fa-set' }, Object.entries(FA_WORD).map(([pos, word]) => {
+          const on = !!p.inside && p.pos === pos;
+          return h('button', { type: 'button', class: 'fa-pos' + (on ? ' on' : ''), 'aria-pressed': String(on), 'aria-label': `${p.name}: ${word}`, onclick: () => save({ pos: on ? '' : pos }) }, pos);
+        }), price, 'M'));
+    };
+    draw();
+    return row;
+  }
+  async function faAdd() {
+    const msg = $('faMsg'), club = $('faClub').value, name = $('faName').value.trim(), pos = $('faPos').value;
+    if (!name || !pos) { showMsg(msg, 'Type the name and choose where he plays.', true); return; }
+    $('faAddBtn').disabled = true;
+    try {
+      const d = await ask('fantasy/players', { club, league: $('faClub').selectedOptions[0].dataset.league, name, pos, new: true, price: $('faPrice').value ? Number($('faPrice').value) : null });
+      ['faName', 'faPrice'].forEach((id) => { $(id).value = ''; });
+      await faLoad();
+      showMsg(msg, `${name} is in the game at ${faMoney(d.price)}.`);
+    } catch (e) { showMsg(msg, e.message, true); }
+    $('faAddBtn').disabled = false;
   }
 
   // ── Player profiles (text via textContent only; photos are shrunk in the browser first) ──

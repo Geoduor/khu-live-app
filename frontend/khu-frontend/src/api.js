@@ -317,6 +317,18 @@ export const joinGroup = (number, code, nick) => api.post(groupPath(code, "join"
 export const leaveGroup = (number, code) => api.post(groupPath(code, "leave"), {}, asPlayer(number)).then((r) => r.data);
 export const removeFromGroup = (number, code, n) => api.post(groupPath(code, "remove"), { n }, asPlayer(number)).then((r) => r.data);
 
+// ── Fantasy hockey (backend: fantasy.py). The groups of friends are those of the predictions. ──
+/** The game, the same for everybody: rules, clubs, players with prices and points, and the week to come. */
+export const getFantasy = () => kept("/api/fantasy");
+export const peekFantasy = () => peek("/api/fantasy");
+/** This player's team, points and places. */
+export const myFantasy = (number) => api.get("/api/fantasy/me", asPlayer(number)).then((r) => r.data);
+export const saveFantasy = (number, players, captain) => api.post("/api/fantasy", { players, captain }, asPlayer(number)).then((r) => r.data);
+/** Where a player's points come from, game by game. */
+export const getFantasyPlayer = (n) => read(`/api/fantasy/player/${n}`);
+/** The team of somebody in a group, in the week that started last. */
+export const getFriendTeam = (number, code, n) => api.get(`/api/fantasy/groups/${encodeURIComponent(code)}/${n}`, asPlayer(number)).then((r) => r.data);
+
 // ── Shop ──
 export const getShopStores = () => api.get("/api/shop/stores").then(r => r.data);
 export const getShopStore = (id) => api.get(`/api/shop/stores/${encodeURIComponent(id)}`).then(r => r.data);

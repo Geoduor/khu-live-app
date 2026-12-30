@@ -181,7 +181,7 @@ check("a different question is a different copy", hits["/api/team"] === 2);
 
 await get("/api/seo/leagues/premier-league-men"); const seo2 = await get("/api/seo/leagues/premier-league-men");
 check("search-engine pages are kept at the edge", state(seo2) === "HIT" && hits["/api/seo/leagues/premier-league-men"] === 1);
-for (const p of ["/api/seo/tournaments", "/api/seo/tournaments/nyota-hockey-fest-2026", "/api/seo/results", "/api/seo/fixtures", "/api/news", "/api/on-this-day", "/api/search/index", "/api/predict/games", "/api/whatif/super_league_men", "/api/roundups/latest", "/api/highlights/latest"]) {
+for (const p of ["/api/seo/tournaments", "/api/seo/tournaments/nyota-hockey-fest-2026", "/api/seo/results", "/api/seo/fixtures", "/api/news", "/api/on-this-day", "/api/search/index", "/api/predict/games", "/api/fantasy", "/api/fantasy/player/12", "/api/whatif/super_league_men", "/api/roundups/latest", "/api/highlights/latest"]) {
   await get(p); check(p + " is kept at the edge", state(await get(p)) === "HIT" && hits[p] === 1);
 }
 await get("/api/seo/sitemap.xml"); check("the sitemap is kept at the edge", state(await get("/api/seo/sitemap.xml")) === "HIT");
@@ -255,6 +255,7 @@ for (const [path, headers, why] of [
   ["/api/standings/all", { Authorization: "Bearer x" }, "a request carrying an Authorization header"],
   ["/api/ground", { "x-score-key": "k" }, "a game whose score is entered at the ground"], ["/api/live", { "x-score-key": "k" }, "a request carrying the key of such a game"],
   ["/api/predict", { "x-player": "p" }, "somebody's predictions"], ["/api/predict/groups/K7M2QX", {}, "a group of friends"], ["/api/predict/games", { "x-player": "p" }, "a request carrying a player's number"],
+  ["/api/fantasy/me", { "x-player": "p" }, "somebody's fantasy team"], ["/api/fantasy/me", {}, "the same without a number"], ["/api/fantasy/groups/K7M2QX/2", { "x-player": "p" }, "a friend's fantasy team"],
 ]) {
   const b = hits[path] || 0; const r = await get(path, headers); const r2 = await get(path, headers);
   check(`never cached: ${why}`, state(r) === null && state(r2) === null && hits[path] === b + 2);

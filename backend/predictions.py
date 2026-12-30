@@ -288,9 +288,9 @@ def forget(db, player: str):
         _tables.clear()
 
 
-def tidy(db, today: date) -> int:
+def tidy(db, today: date, busy=()) -> int:
     """Games go KEEP_DAYS after their day with everything predicted for them, and so do groups in which nobody predicted
-    anything for so long. Returns how many games went."""
+    anything for so long. busy: who plays the other game of the groups (fantasy.py). Returns how many games went."""
     before = (today - timedelta(days=KEEP_DAYS)).isoformat()
     old = [game for game, g in games(db).items() if g["start"][:10] < before]
 
@@ -300,6 +300,8 @@ def tidy(db, today: date) -> int:
             conn.execute("DELETE FROM predict_games WHERE game = ?", (game,))
         for r in conn.execute("""SELECT code FROM predict_groups WHERE made < ? AND code NOT IN
                                  (SELECT m.code FROM predict_members m JOIN predictions p ON p.player = m.player)""", (before,)).fetchall():
+            if any(p["player"] in busy for p in conn.execute("SELECT player FROM predict_members WHERE code = ?", (r["code"],)).fetchall()):
+                continue
             conn.execute("DELETE FROM predict_members WHERE code = ?", (r["code"],))
             conn.execute("DELETE FROM predict_groups WHERE code = ?", (r["code"],))
     _run(db, work, write=True)

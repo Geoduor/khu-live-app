@@ -10,6 +10,7 @@ import { buildHash } from "../utils/tabHash";
 import ErrorState from "./ErrorState";
 import LoadingState from "./LoadingState";
 import PictureSet from "./PictureSet";
+import PitchLines from "./PitchLines";
 import { PlayerAvatar } from "./PlayerProfile";
 import PlayerSheet from "./PlayerSheet";
 
@@ -30,13 +31,6 @@ function pool({ side, data, index, league }) {
   const others = once((index?.players || []).filter(([, , club]) => plays(club)).map(([id, name, club, season, photo]) => ({ id, name, photo: Boolean(photo), club, crest: ofClub[`${club}|${mine}`] || "", sub: [club, season !== index.players[0][3] && season].filter(Boolean).join(", ") })));
   return { groups: groups.filter(([, list]) => list.length), others };
 }
-
-const LINES = ( // our half of a pitch and a little more, in metres, our goal at the bottom
-  <svg viewBox="0 0 55 68.75" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-    <path d="M.5-40V66H54.5V-40M.5 43.1H54.5M.5 20.3H54.5M11.04 66A14.63 14.63 0 0 1 25.67 51.37H29.33A14.63 14.63 0 0 1 43.96 66M25.67 66V67.2H29.33V66" />
-    <path d="M6.04 66A19.63 19.63 0 0 1 25.67 46.37H29.33A19.63 19.63 0 0 1 48.96 66" strokeDasharray="1.4 1.9" />
-  </svg>
-);
 
 /** Pick an eleven and share it as a picture: a club's (url, name and league as on its page) or Kenya's (side: "women", "men-u21"). It stays on this phone. */
 export default function Eleven({ url = "", name: given = "", league = "", side = "", onBack }) {
@@ -102,7 +96,7 @@ export default function Eleven({ url = "", name: given = "", league = "", side =
             {SHAPES.map((s) => <button key={s} type="button" className={team.shape === s ? "on" : ""} aria-pressed={team.shape === s} onClick={() => change({ ...team, shape: s })}>{s}</button>)}
           </div>
           <div className="el-pitch">
-            {LINES}
+            <PitchLines />
             {where.map((w, i) => {
               const p = team.places[i], [first, last] = twoLines(p?.name);
               return (

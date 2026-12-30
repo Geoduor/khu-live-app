@@ -104,6 +104,13 @@ describe("tabHash", () => {
     win.location.hash = "#/?o=predict&v=groups"; writeHash(P("home", { overlay: { type: "predict", code: "K7M2QX" } }), win); // a group is a page of its own for the phone's Back button
     expect(calls).toEqual([["replace", "/#/?o=predict"], ["push", "/#/?o=predict&g=K7M2QX"]]);
   });
+  it("fantasy hockey: its pages and a group, like the predictions; words of JavaScript itself open nothing", () => {
+    const me = "0123456789abcdef0123456789abcdef", o = (h) => parseHash(h).overlay;
+    expect([o("#/?o=fantasy"), o("#/?o=fantasy&v=points"), o("#/?o=fantasy&v=games")]).toEqual([{ type: "fantasy", view: "team" }, { type: "fantasy", view: "points" }, { type: "fantasy", view: "team" }]);
+    expect([o("#/?o=fantasy&g=K7M2QX"), o(`#/?o=fantasy&me=${me}`)]).toEqual([{ type: "fantasy", view: "team", code: "K7M2QX" }, { type: "fantasy", view: "team", me }]);
+    expect([{ view: "team" }, { view: "groups" }, { view: "groups", code: "K7M2QX", me }].map((x) => buildHash(P("home", { overlay: { type: "fantasy", ...x } })))).toEqual(["#/?o=fantasy", "#/?o=fantasy&v=groups", "#/?o=fantasy&g=K7M2QX"]);
+    expect([o("#/?o=constructor"), o("#/?o=toString"), o("#/?o=__proto__")]).toEqual([null, null, null]);
+  });
   it("what if: a league's page; another league is no new screen", () => {
     const W = (league) => P("table", { league: "super_league_men", overlay: { type: "whatif", league } });
     expect(parseHash("#/?o=whatif&l=super_league_men").overlay).toEqual({ type: "whatif", league: "super_league_men" });

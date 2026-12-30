@@ -118,6 +118,12 @@ Use the Supabase **Session pooler** string (Project → Connect), with the Supab
 - **Predict the scores** — from five weeks before a game until it starts, for the leagues, the play-offs and the tournaments in the app: 3 points for the exact score, 1 for the right result. It saves by itself, also after a time without a connection. Points come about a minute after a result and follow every correction; a game that KHU moves keeps its predictions
 - **Groups of friends** — a group needs only a name; friends come in by a link or a code of six letters and digits. It has a table of the month and one of the year, and what everybody said once a game has started. Names are seen in that group only. Without an account: a random number on the phone is the key, and a personal link takes it to another phone (`backend/predictions.py`). For fun: never money, prizes or odds
 
+### Fantasy hockey
+- **Pick a team** — eleven players of the men's Premier League for 100 million, at most three of one club, and a captain. They score points in the real games: 3 for every player of a club that wins, 1 for a draw, more for goals and clean sheets, less for cards, and the captain's count double. KHU does not publish who played, so the result counts for the whole club; the app says so. The home page has the game beside the predictions, under *All fun and games*
+- **Weeks** — a team is fixed when the first game of a week (Monday to Sunday) starts. For each week a fan can take three new players; before the first game of the season as many as he likes. A complete team saves by itself
+- **The same groups of friends** as in the predictions, with a table of the season and of the week, and everybody's team once the week has started. For fun: never money, prizes or odds
+- **The admin decides who is in the game** (*Fantasy hockey* on the admin page): one tap on GK, DEF, MID or FWD puts a player in, at a price worked out from his points of the season before, which can be changed. Players whose profile has a position are in by themselves. The game opens for fans with a button, once there are players enough (`backend/fantasy.py`)
+
 ### International tournaments (FIH Youth Hockey5s World Cup, Cairo 2026)
 - **Automatic results and live scores** — the server reads the public feed behind fih.hockey's schedule page every 20 seconds on tournament days (08:00–midnight Nairobi time). Finished games are saved; games in progress show a red **LIVE** badge with the running score, kept in memory only until FIH marks them finished. Knockout games are added when FIH lists them. Scores entered by a person are never overwritten (`backend/fih_feed.py`).
 - **Match centre** — tap a game for goal scorers with the minute, green/yellow/red cards, penalty strokes and the score by half, from the match-centre data behind FIH's own match pages; live games refresh every 30 seconds (`backend/match_centre.py`).
@@ -172,6 +178,7 @@ khu-app/
 │   ├── playoffs.py              The National League play-offs
 │   ├── fan_votes.py             "Who will win?"
 │   ├── predictions.py           Score predictions, points and groups of friends
+│   ├── fantasy.py               Fantasy hockey: the rules, players and prices, teams by week
 │   ├── shop.py, mpesa.py        Optional in-app shop and M-Pesa (Daraja) payments
 │   ├── verify_*.py              Offline test scripts (run before deploying)
 │   ├── push.py                  Web Push: who follows what, and sending
@@ -299,6 +306,7 @@ python verify_tms_new.py           # Kenya's new tournaments from FIH's list: wh
 python verify_umpires_clubs.py     # Kenya's umpires abroad and Kenyan clubs in Africa: the files add up, a person's page at FIH read right
 python verify_tms_feed.py          # Kenya's tournaments from FIH's match system: read right, manual entries win
 python verify_predictions.py       # score predictions: which games, points, corrections, groups, what stays secret
+python verify_fantasy.py           # fantasy hockey: players and prices, which teams can be saved, points, the week that is fixed, friends' tables
 python verify_news_push.py         # news alerts: only who asked for the topic, each thing once, nothing old, nothing at night
 python verify_weather.py           # the weather: nothing asked before the admin agrees to MET Norway's terms, as seldom as they say, the right hour
 python verify_votes.py             # fan votes: one per phone, closed at the start, what is stored
