@@ -4,7 +4,7 @@ place on earth, ten days ahead, free for everybody under CC BY 4.0).
 
 MET's terms (docs.api.met.no/doc/TermsOfService and its FAQ, read on 29 December 2026) shape this module:
 - somebody in charge reads and accepts them before the service is used. So nothing is asked until the admin has said so and
-  switched the weather on ("Data & backups" on admin.html);
+  switched the weather on ("Backup and weather" on admin.html);
 - a place outside the Nordic countries is asked for at most every three hours, never before "Expires", with
   If-Modified-Since, and never at a fixed minute of the hour;
 - places have at most 4 decimals, the User-Agent says who we are, and only our server asks, never a fan's phone;

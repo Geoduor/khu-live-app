@@ -120,6 +120,16 @@ check("a published round-up is frozen", db.save_roundup_draft(dict(d, intro="cha
 check("hide takes it down", c.post(f"/api/admin/roundups/{d['slug']}/hide", headers=H).status_code == 200
       and c.get(f"/api/seo/news/{d['slug']}").status_code == 404 and c.get("/api/roundups/latest").json() == {})
 check("bad addresses are 404", c.get("/api/seo/news/..%2Fetc").status_code == 404 and c.get("/api/seo/news/NOPE").status_code == 404)
+check("the backup needs the admin's login", c.get("/api/admin/backup/download").status_code == 401)
+bk = c.get("/api/admin/backup/download", headers=H).json()
+check("the backup downloaded from the admin page is the whole one", {"results", "agents", "shop", "added_fixtures", "derived_leagues", "roundups", "matches"} <= set(bk))
+before = db.get_roundup(d["slug"])
+conn = db.get_connection(); conn.execute("DELETE FROM roundups"); conn.commit(); conn.close()
+check("a restore brings the round-up back with its status and the admin's words", c.post("/api/admin/restore", headers=H, json={"roundups": bk["roundups"]}).status_code == 200
+      and db.get_roundup(d["slug"]) == before and before["status"] == "hidden")
+db.update_roundup(d["slug"], edit={"note": "Newer words"})
+c.post("/api/admin/restore", headers=H, json={"roundups": bk["roundups"] + [{"slug": "bad", "week_start": "2026-01-05", "status": "??", "data": {}, "created_at": ""}]})
+check("a round-up still here is not overwritten, a damaged one is left out", db.get_roundup(d["slug"])["edit"]["note"] == "Newer words" and not db.get_roundup("bad"))
 check("unknown action refused", c.post(f"/api/admin/roundups/{d['slug']}/delete", headers=H).status_code == 404)
 
 # ── auto-publish ────────────────────────────────────────────────────────────
