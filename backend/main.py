@@ -5875,6 +5875,7 @@ async def admin_restore_backup(request: Request, x_admin_token: str = Header(def
                 _plists.set_hidden(db, pid, True)
     except Exception as e:
         errors.append(f"player_profiles: {type(e).__name__}")
+    run("roundups", data.get("roundups"), db.restore_roundup)
     # Frozen seasons are append-only: existing labels are never overwritten.
     run("seasons", data.get("seasons"), lambda sn: db.save_season_snapshot(
         str(sn["label"])[:40], str(sn.get("title") or sn["label"])[:120], sn["data"], str(sn.get("source", ""))[:200]))
@@ -6632,6 +6633,15 @@ def admin_backup_status(x_admin_token: str = Header(default="")):
     if not _is_admin(x_admin_token):
         raise HTTPException(status_code=401, detail="Missing or invalid admin token.")
     return _backup.status()
+
+
+@app.get("/api/admin/backup/download")
+def admin_backup_download(request: Request, x_admin_token: str = Header(default="")):
+    """Everything there is to restore, in one file: the same as the nightly copy. The admin page used to put it together from
+    nine lists and left out the shop, the fixtures added by hand and which tables are worked out from the results."""
+    _admin_only(x_admin_token)
+    _rate_limit(request, "backup-download", 10, 600)
+    return _backup.build_backup()
 
 
 @app.post("/api/admin/backup/run")

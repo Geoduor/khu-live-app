@@ -1594,6 +1594,21 @@ def save_roundup_draft(data: dict) -> str:
         conn.close()
 
 
+def restore_roundup(r: dict):
+    """Put back a round-up from a backup, with its status and the admin's words. One that is still here stays as it is."""
+    if r["status"] not in ("draft", "published", "hidden") or not isinstance(r["data"], dict):
+        raise ValueError("invalid round-up")
+    conn = get_connection()
+    try:
+        _ensure_roundup_table(conn)
+        conn.execute("INSERT INTO roundups (slug, week_start, status, data_json, edit_json, created_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(slug) DO NOTHING",
+                     (str(r["slug"])[:80], str(r["week_start"])[:10], r["status"], json.dumps(r["data"], ensure_ascii=False), json.dumps(r.get("edit") or {}, ensure_ascii=False),
+                      str(r["created_at"])[:40], str(r.get("published_at") or "")[:40]))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def get_roundup(slug: str):
     conn = get_connection()
     try:
