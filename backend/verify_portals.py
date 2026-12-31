@@ -98,6 +98,23 @@ main.cache["fixtures_results"]["results"].append(khu)
 r = add(ann, J, K, 5, 0, d(-7), walkover="home")
 check("when KHU has another score, whoever enters it is told", "KHU has 0-0" in r.json()["table_note"], r.text)
 
+print("A wrong date")
+mine = lambda h, a: [(r["date"], len(r["scorers"])) for r in db.load_manual_results() if (r["home_team"], r["away_team"]) == (h, a)]
+khu = {**F(B, S, d(-20)), "state": "FT", "home_score": 2, "away_score": 0}
+main.cache["fixtures_results"]["results"].append(khu)
+before = int(row_of(B)["played"])
+r = add(ann, B, S, 2, 0, d(-12, "11:00"), scorers=goal)
+check("the same score on another day goes to KHU's day, and the agent is told", mine(B, S) == [(d(-20, "11:00"), 1)] and "saved under that date" in r.json()["table_note"], r.text)
+check("the game shows once and is not counted again", len(shown("results", B, S)) == 1 and int(row_of(B)["played"]) == before, shown("results", B, S))
+r = add(ann, B, S, 1, 0, d(-12))
+check("another score on another day is refused, with KHU's date", r.status_code == 400 and "2-0" in r.json()["detail"], r.text)
+check("the return game is another game", add(ann, S, B, 2, 0, d(-11), replace=True).status_code == 200)
+db.delete_manual_result(main._match_key(khu))
+old = {**{k: v for k, v in khu.items()}, "date": d(-30, "09:00"), "scorers": goal, "cards": [], "entered_by": "Ann"}
+db.save_manual_result(old); db.save_manual_result({**old, "date": d(-31)})
+check("those already saved under a wrong date move at the next refresh, once", main.put_results_on_khus_day(main.cache["fixtures_results"]) == 2 and len(mine(B, S)) == 1 and mine(B, S)[0][0][:10] == d(-20)[:10] and mine(B, S)[0][1] == 1, mine(B, S))
+check("and then nothing more", main.put_results_on_khus_day(main.cache["fixtures_results"]) == 0)
+
 print("An agent who is switched off")
 def link(who, h):
     k = next(g["key"] for g in c.get("/api/admin/ground", headers=who).json()["games"] if g["home_team"] == h)

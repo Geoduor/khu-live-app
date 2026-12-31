@@ -2018,6 +2018,47 @@ def _note_retired(kind: str, key: str, why: str) -> None:
     logger.info(f"Auto-retired manual {kind} {key}: {why}")
 
 
+def _khu_on_another_day(r: dict, games: list):
+    """KHU's copy of a result entered by hand under a wrong date. Two clubs meet once at each one's home in a league
+    season, so the same home and away team on another day is the same game. None when KHU has it on the day given, or not at all."""
+    pair = lambda m: _result_signature(m)[:3]
+    if pair(r)[0] == _po.SHORT:
+        return None
+    theirs = [m for m in games or [] if m.get("source") not in ("manual", "pdf", "ground") and pair(m) == pair(r)
+              and _final_score(m) and _season_of(m) == _season_of(r)]
+    return theirs[0] if len(theirs) == 1 and _result_signature(theirs[0]) != _result_signature(r) else None
+
+
+def _on_day_of(r: dict, km: dict) -> dict:
+    """The result on the day KHU has for the game, with the time it was given."""
+    return {**{k: v for k, v in r.items() if k != "match_key"}, "date": " ".join([match_calendar_date_key(km["date"]), *str(r.get("date") or "").split(" ")[1:2]])}
+
+
+def put_results_on_khus_day(data: dict) -> int:
+    """A result entered under a wrong date would count twice in the table, beside KHU's own copy. With the same score it
+    moves to KHU's day, with its scorers and cards; a result with names that is there already stays."""
+    moved = 0
+    stored = {_result_signature(r): r for r in db.load_manual_results()}
+    named = lambda r: bool(r and (r.get("scorers") or r.get("cards")))
+    for r in list(stored.values()):
+        km = _khu_on_another_day(r, data.get("results"))
+        if not km or _final_score(km) != (_to_int(r.get("home_score")), _to_int(r.get("away_score"))):
+            continue
+        right, old = _on_day_of(r, km), r["match_key"]
+        if not named(stored.get(_result_signature(right))):
+            db.save_manual_result(right)
+            stored[_result_signature(right)] = right
+            if right.get("walkover"):
+                _mark_walkover(right, r.get("entered_by") or "")
+        if r.get("walkover"):
+            _mark_walkover({**r, "walkover": ""}, "")
+        db.delete_manual_result(old)
+        db.delete_archive_match_if_manual(old)
+        _note_retired("result", old, f"KHU has this game on {match_calendar_date_key(km['date'])}: moved there")
+        moved += 1
+    return moved
+
+
 def retire_caught_up_manual_edits(data: dict, complete_shorts: set) -> dict:
     """Delete manual results and match corrections KHU's own data now agrees
     with. `data` is the just-built fixtures/results snapshot; `complete_shorts`
@@ -2266,6 +2307,11 @@ def refresh_fixtures_results(only_leagues=None):
         # merge_manual_results_into_scraped only fills gaps — a result
         # the live scrape already found for that match is never
         # overwritten by a manual entry.
+        if AUTO_RETIRE and not quick:
+            try:
+                put_results_on_khus_day(data)
+            except Exception as e:  # noqa: BLE001 — must never break a refresh
+                logger.error(f"Results under a wrong date were not moved ({type(e).__name__})")
         manual_results = [r for r in db.load_manual_results() if r.get("league_short") != _po.SHORT or _season_of(r) == _playoff_season()]  # old play-offs are history
         if manual_results:
             merged_results = merge_manual_results_into_scraped(data.get("results", []), manual_results)
@@ -3751,6 +3797,12 @@ def add_manual_result(
         "cards": [{"team": c.team, "player_name": c.player_name.strip(), "card_type": c.card_type, "minute": c.minute} for c in payload.cards],
         **({"walkover": payload.walkover} if payload.walkover else {}),
     }
+    khu = _khu_on_another_day(result, (cache.get("fixtures_results") or {}).get("results"))
+    if khu:
+        hs, as_, day = *_final_score(khu), _parse_match_date(khu["date"]).strftime("%-d %B %Y")
+        if (hs, as_) != (result["home_score"], result["away_score"]):
+            raise HTTPException(status_code=400, detail=f"KHU has this game on {day}, {hs}-{as_}. Choose that date and save again.")
+        result = _on_day_of(result, khu)
     before = next((r for r in db.load_manual_results(over=True) if _match_key(r) == _match_key(result)), None)
     if before and not payload.replace and any((before.get(k) or []) != result[k] if k in ("scorers", "cards") else before.get(k) != result.get(k)
                                               for k in ("home_score", "away_score", "scorers", "cards", "walkover")):
@@ -3759,6 +3811,8 @@ def add_manual_result(
                             + (", a walkover" if before.get("walkover") else "")
                             + (f", with {names} scorer{'s' if names > 1 else ''} or cards" if names else "") + ".")
     saved = _put_result(result, league)
+    if khu:
+        saved["table_note"] = f"KHU has this game on {day}, so it was saved under that date."
     _mark_walkover(result, entered_by)
     return saved
 
