@@ -362,6 +362,7 @@ class ManualResultInput(BaseModel):
     away_team_url: Optional[str] = Field(default="", max_length=500)
     home_score: int = Field(ge=0, le=99)
     away_score: int = Field(ge=0, le=99)
+    walkover: str = Field(default="", pattern="^(home|away)?$")  # who was given the win: always 5-0. Scorers and cards of a game that began can go along
     date: str = Field(max_length=32)
     venue: Optional[str] = Field(default="", max_length=120)
     scorers: Optional[List[ScorerInput]] = Field(default=[], max_length=40)
@@ -3728,6 +3729,8 @@ def add_manual_result(
             raise HTTPException(status_code=400, detail=f"card_type must be one of {sorted(VALID_CARD_TYPES)}, got '{c.card_type}'.")
         if not c.player_name.strip():
             raise HTTPException(status_code=400, detail="Card player_name cannot be empty.")
+    if payload.walkover:
+        payload.home_score, payload.away_score = (5, 0) if payload.walkover == "home" else (0, 5)
 
     result = {
         "league_short": league["short"],
@@ -3746,14 +3749,31 @@ def add_manual_result(
         "entered_by": entered_by,
         "scorers": [{"team": s.team, "player_name": s.player_name.strip(), "minute": s.minute} for s in payload.scorers],
         "cards": [{"team": c.team, "player_name": c.player_name.strip(), "card_type": c.card_type, "minute": c.minute} for c in payload.cards],
+        **({"walkover": payload.walkover} if payload.walkover else {}),
     }
     before = next((r for r in db.load_manual_results(over=True) if _match_key(r) == _match_key(result)), None)
-    if before and not payload.replace and any((before.get(k) or []) != result[k] if k in ("scorers", "cards") else before.get(k) != result[k]
-                                              for k in ("home_score", "away_score", "scorers", "cards")):
+    if before and not payload.replace and any((before.get(k) or []) != result[k] if k in ("scorers", "cards") else before.get(k) != result.get(k)
+                                              for k in ("home_score", "away_score", "scorers", "cards", "walkover")):
         names = len(before.get("scorers") or []) + len(before.get("cards") or [])
         raise HTTPException(status_code=409, detail=f"{before.get('entered_by') or 'Somebody'} has entered {before['home_score']}-{before['away_score']} for this game"
+                            + (", a walkover" if before.get("walkover") else "")
                             + (f", with {names} scorer{'s' if names > 1 else ''} or cards" if names else "") + ".")
-    return _put_result(result, league)
+    saved = _put_result(result, league)
+    _mark_walkover(result, entered_by)
+    return saved
+
+
+def _mark_walkover(result: dict, who: str):
+    """A walkover carries the notice "awarded" with this reason. A notice stays with the game when KHU's own score takes the
+    place of ours, and gives no points in the predictions and in fantasy hockey. Without a walkover, ours goes again."""
+    key = _match_key(result)
+    if result.get("walkover"):
+        db.set_match_status(key, "awarded", reason=_seo.WALKOVER, by=who)
+    elif _seo.walkover({"status_info": db.load_match_statuses().get(key)}):
+        db.clear_match_status(key, who)
+    else:
+        return
+    _status_changed()
 
 
 def _put_result(result: dict, league: dict) -> dict:
@@ -3812,7 +3832,11 @@ def _put_result(result: dict, league: dict) -> dict:
         )
     )
 
-    if _result_signature(result) in published:
+    theirs = next((s for m in existing_results if m.get("source") != "manual" and _match_key(m) == _match_key(result) and (s := _final_score(m))), None)
+    if theirs and theirs != (result["home_score"], result["away_score"]):
+        table_updated = False
+        table_note = f"KHU has {theirs[0]}-{theirs[1]} for this game, and fans see KHU's score. The admin can correct it."
+    elif _result_signature(result) in published:
         table_updated = False
         table_note = "Live standings already publish this match — the table already reflects it."
     elif not matched_team:
@@ -3905,6 +3929,8 @@ def _take_result_out(match_key: str):
     if not db.delete_manual_result(match_key):
         return None
     removed_now = _purge_deleted_manual_from_views(record) if record else 0
+    if (record or {}).get("walkover"):
+        _mark_walkover({**record, "walkover": ""}, "")
     league = LEAGUES_BY_SHORT.get((record or {}).get("league_short", "").strip().upper())
     if league:
         recompute_league_standings(league["key"])

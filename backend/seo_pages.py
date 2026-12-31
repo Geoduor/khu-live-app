@@ -362,6 +362,15 @@ def off(m: dict) -> str:
     return status if status in ("postponed", "cancelled", "abandoned", "suspended") else ""
 
 
+WALKOVER = "Walkover"  # the reason a notice "awarded" has for a walkover
+
+
+def walkover(m: dict) -> bool:
+    """5-0 to one side by decision, whatever happened on the pitch."""
+    info = m.get("status_info") or {}
+    return bool(m.get("walkover")) or (info.get("status") == "awarded" and info.get("reason") == WALKOVER)
+
+
 def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
                  logos: dict = None) -> str:
     """Results or fixtures as small score cards (winner in bold, crest beside each team)."""
@@ -376,6 +385,8 @@ def matches_html(matches: list, parse_date, team_slugs: dict, results: bool,
         when = e(" · ".join(x for x in (_short_when(dt, m.get("date", "")), m.get("venue", "")) if x))
         if off(m) and not results:  # a game played later may still carry the notice of its first day
             when = f"<b>{off(m).capitalize()}</b> · {when}"
+        elif results and walkover(m):
+            when = f"<b>{WALKOVER}</b> · {when}"
 
         def team(n):
             s = team_slugs.get(n)

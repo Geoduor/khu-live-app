@@ -71,6 +71,33 @@ main.cache["fixtures_results"]["results"].append(khu); db.archive_matches([(main
 notice(H, khu, status="cancelled")
 check("KHU's own 0-0 of a cancelled game keeps its notice", any(x[3] == "cancelled" for x in shown("results", S, J)))
 
+print("A walkover")
+row_of = lambda t: next(r for r in main.cache["standings"]["premier_league_men"]["standings"] if r["team"] == t)
+main._pristine_standings["premier_league_men"] = [dict(r) for r in main.cache["standings"]["premier_league_men"]["standings"]]
+main.recompute_league_standings("premier_league_men")
+before = {t: (int(row_of(t)["points"]), int(row_of(t)["goals_for"])) for t in (K, J)}
+r = add(ann, K, J, 0, 0, d(-6), walkover="away", scorers=[{**goal[0], "team": "away"}])
+after = {t: (int(row_of(t)["points"]), int(row_of(t)["goals_for"])) for t in (K, J)}
+check("an agent's walkover is always 5-0, and keeps the scorers of a game that began", r.status_code == 200 and shown("results", K, J) == [(0, 5, d(-6), "awarded")] and len(r.json()["result"]["scorers"]) == 1, r.text)
+check("and counts in the table: 3 points and 5 goals", after == {K: before[K], J: (before[J][0] + 3, before[J][1] + 5)}, (before, after))
+check("the reason says walkover", main._statuses()[main._match_key(F(K, J, d(-6)))]["reason"] == "Walkover")
+check("a nonsense side is refused", add(ann, K, J, 0, 0, d(-6), walkover="both").status_code == 422)
+r = add(H, K, J, 0, 5, d(-6), scorers=[{**goal[0], "team": "away"}])
+check("the same score as a played game is asked about", r.status_code == 409 and "walkover" in r.json()["detail"], r.text)
+check("a yes: it was played, the notice goes", add(H, K, J, 1, 2, d(-6), replace=True).status_code == 200 and shown("results", K, J) == [(1, 2, d(-6), None)], shown("results", K, J))
+add(H, K, J, 9, 9, d(-6), walkover="home", replace=True)
+check("the admin can enter one too", shown("results", K, J) == [(5, 0, d(-6), "awarded")])
+check("deleted: the notice goes too", c.delete(f"/api/admin/results/{main._match_key(F(K, J, d(-6)))}", headers=H).status_code == 200 and shown("results", K, J) == [] and main._match_key(F(K, J, d(-6))) not in main._statuses())
+wo = {**F(K, J, d(-1)), "home_score": 5, "away_score": 0, "status_info": {"status": "awarded", "reason": "Walkover"}}
+art = main._rup.build(main._parse_match_date(d(-3)), [wo], [], [("PLM", "Premier League Men", [])], main._parse_match_date)
+check("the round-up does not call it a thrashing", "walkover" in art["sections"][0]["sentences"][0] and art["sections"][0]["results"][0]["walkover"], art)
+check("the pages for Google say it", "<b>Walkover</b>" in main._seo.matches_html([wo], main._parse_match_date, {}, True))
+check("the alert says it", main.matchday_push.render({"kind": "ft", "match": {**wo, "walkover": "home"}, "score": (5, 0)})["title"].startswith("Walkover: "))
+khu = {**F(J, K, d(-7)), "state": "FT", "home_score": 0, "away_score": 0}
+main.cache["fixtures_results"]["results"].append(khu)
+r = add(ann, J, K, 5, 0, d(-7), walkover="home")
+check("when KHU has another score, whoever enters it is told", "KHU has 0-0" in r.json()["table_note"], r.text)
+
 print("An agent who is switched off")
 def link(who, h):
     k = next(g["key"] for g in c.get("/api/admin/ground", headers=who).json()["games"] if g["home_team"] == h)

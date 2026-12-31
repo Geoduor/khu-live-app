@@ -20,7 +20,7 @@ the sitemap, and as the "Weekend round-up" link on the app's home screen.
 import re
 from datetime import datetime, timedelta, timezone
 
-from seo_pages import off
+from seo_pages import off, walkover
 
 EAT = timezone(timedelta(hours=3))
 MAX_NOTE = 2000
@@ -91,6 +91,8 @@ def _result_options(m: dict, pos: dict) -> tuple:
                            f"{h} and {a} finished level at {hs}–{as_}.",
                            f"It ended {hs}–{as_} between {h} and {a}."]
     w, l, ws, ls = (h, a, hs, as_) if hs > as_ else (a, h, as_, hs)
+    if walkover(m):
+        return 0, "walkover", [f"{w} were given a {ws}–{ls} walkover against {l}.", f"{w} won {ws}–{ls} by walkover against {l}."]
     margin = ws - ls
     where = "" if w == h else " away from home"
     pw, pl = pos.get(w), pos.get(l)
@@ -190,7 +192,7 @@ def build(week_start: datetime, results: list, fixtures: list, leagues: list, pa
         sections.append({
             "short": short, "league": name, "summary": summary, "sentences": sentences,
             "table_sentence": _table_sentence(rows),
-            "results": [{k: m.get(k) for k in ("date", "home_team", "away_team", "home_score", "away_score", "venue")}
+            "results": [{**{k: m.get(k) for k in ("date", "home_team", "away_team", "home_score", "away_score", "venue")}, **({"walkover": True} if walkover(m) else {})}
                         for _, m in mine],
             "table": [{k: r.get(k) for k in ("position", "team", "played", "won", "drawn", "lost", "goal_diff", "points", "team_logo_url")}
                       for r in rows[:6]],

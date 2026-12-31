@@ -7,7 +7,7 @@ import MatchActions from "./MatchActions";
 import MatchPreview from "./MatchPreview";
 import MatchWeather from "./MatchWeather";
 import { PredictLink } from "./ReviewLink";
-import { roundOf, shootout, statusLine, winnerOf } from "./MatchRows";
+import { isWalkover, roundOf, shootout, statusLine, winnerOf } from "./MatchRows";
 import { clockText } from "../utils/clock";
 import { daysBetween, inDays, todayKey } from "../utils/days";
 import { isoDay, friendlyDate, kickoff, parseKhuDate } from "../utils/khuDate";
@@ -26,6 +26,7 @@ const NOTICE = { postponed: "Postponed", suspended: "Stopped", abandoned: "Aband
 function stateOf(m, now = new Date()) {
   const notice = NOTICE[m.status_info?.status];
   if (notice) return notice;
+  if (isWalkover(m.status_info)) return "Walkover";
   if (m.home_score != null) return "Full time";
   const day = parseKhuDate(m.date);
   return day && day < new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? "No score yet" : "Upcoming";
@@ -174,7 +175,7 @@ export default function MatchDetail({ matchUrl, onBack, onOpenTeam, onOpenPlayer
             </div>
             {roundOf(data) && <div className="mh-matchday">{roundOf(data)}</div>}
             {shootout(data) && <div className="mh-matchday">{shootout(data)}</div>}
-            {data.status_info && <div className="mh-matchday">{[statusLine(data), data.status_info.reason, data.status_info.note].filter(Boolean).join(" ")}</div>}
+            {data.status_info && <div className="mh-matchday">{[statusLine(data), !isWalkover(data.status_info) && data.status_info.reason, data.status_info.note].filter(Boolean).join(" ")}</div>}
             <div className="mh-board">
               <HeroTeam name={data.home_team} logo={data.home_logo_url} url={data.home_team_url}
                 onOpen={() => onOpenTeam(data.home_team_url, data.home_team, data.playoff ? "" : data.league_short)} />

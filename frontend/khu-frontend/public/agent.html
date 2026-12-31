@@ -236,6 +236,12 @@
         <input id="awayScore" class="score" type="number" inputmode="numeric" min="0" aria-label="Away score" />
       </div>
 
+      <div class="label">How it ended</div>
+      <select id="walkover" aria-label="How it ended">
+        <option value="">Played</option>
+        <option value="home">Walkover, home team wins</option>
+        <option value="away">Walkover, away team wins</option>
+      </select>
       <div class="row">
         <div><label for="matchDate">Date</label><input id="matchDate" type="date" /></div>
         <div><label for="matchTime">Time</label><input id="matchTime" type="time" /></div>
@@ -590,7 +596,7 @@
       const rows = (id, cls) => Array.from($(id).querySelectorAll('.dyn-row')).map((r) => cls.map((c) => (r.querySelector(c) || {}).value || ''));
       const d = {
         league: $('league').value, home: $('homeTeam').value, away: $('awayTeam').value, hs: $('homeScore').value, as: $('awayScore').value,
-        date: $('matchDate').value, time: $('matchTime').value, venue: $('venue').value,
+        date: $('matchDate').value, time: $('matchTime').value, venue: $('venue').value, walkover: $('walkover').value,
         scorers: rows('scorersList', ['.team-side-select', '.scorer-name', '.scorer-minute']),
         cards: rows('cardsList', ['.team-side-select', '.card-name', '.card-type-select', '.card-minute']),
       };
@@ -613,6 +619,7 @@
     if (has($('awayTeam'), str(d.away))) $('awayTeam').value = str(d.away);
     $('homeScore').value = str(d.hs); $('awayScore').value = str(d.as);
     $('matchDate').value = str(d.date); $('matchTime').value = str(d.time); $('venue').value = str(d.venue);
+    khuScorerEntry.setWalkover(str(d.walkover));
     clearScorersAndCards();
     (Array.isArray(d.scorers) ? d.scorers : []).slice(0, 30).forEach((r) => {
       if (!Array.isArray(r)) return;
@@ -745,6 +752,7 @@
     const awayTeamUrl = $('awayTeam').selectedOptions[0]?.dataset.url || '';
     const homeScore = $('homeScore').value;
     const awayScore = $('awayScore').value;
+    const walkover = $('walkover').value;
     const date = $('matchDate').value;
     const time = $('matchTime').value; // left out when it is not known: fans saw a game at midnight
 
@@ -775,13 +783,14 @@
           venue: $('venue').value.trim(),
           scorers: collectScorers(),
           cards: collectCards(),
+          walkover,
           replace,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         if (res.status === 409 && !replace) {
-          if (confirm(`${data.detail} Put your ${homeScore}–${awayScore} in its place?`)) return await submitResult(true);
+          if (confirm(`${data.detail} Put your ${homeScore}–${awayScore}${walkover ? ' walkover' : ''} in its place?`)) return await submitResult(true);
           throw new Error(`Not saved. ${data.detail}`);
         }
         throw new Error(data.detail || 'Something went wrong.');
@@ -790,9 +799,10 @@
       const tableNote = data.table_note
         ? ` ${data.table_note}`
         : (data.table_updated ? ' Table updated.' : ' Saved, but the table was not updated.');
-      msg.textContent = `Added: ${homeTeam} ${homeScore}–${awayScore} ${awayTeam}.${tableNote}`;
+      msg.textContent = `Added: ${homeTeam} ${homeScore}–${awayScore} ${awayTeam}${walkover ? ', walkover' : ''}.${tableNote}`;
       msg.className = data.table_updated ? 'msg success' : 'msg warn';
       ['homeTeam', 'awayTeam', 'homeScore', 'awayScore', 'venue'].forEach((id) => $(id).value = '');
+      khuScorerEntry.setWalkover('');
       clearScorersAndCards();
       clearDraft();
       loadResults();
@@ -821,7 +831,7 @@
       setKids(container, data.results.map((r) => rowOf(
         h('div', {},
           h('div', {}, h('strong', {}, r.home_team), ` ${r.home_score}–${r.away_score} `, h('strong', {}, r.away_team)),
-          h('div', { class: 'result-meta' }, `${r.league_short} · ${r.date}${r.entered_by ? ' · by ' + r.entered_by : ''}`),
+          h('div', { class: 'result-meta' }, `${r.walkover ? 'Walkover · ' : ''}${r.league_short} · ${r.date}${r.entered_by ? ' · by ' + r.entered_by : ''}`),
           r.khu_conflict && h('div', { class: 'warn-text' }, `KHU has ${r.khu_conflict.khu_score}, and fans see that. If this one is right, tell the admin.`)),
         delBtn(`Delete ${r.home_team} v ${r.away_team}`, () => deleteResult(r.match_key)),
       )));

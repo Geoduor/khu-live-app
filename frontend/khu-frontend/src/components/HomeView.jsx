@@ -10,7 +10,7 @@ import HomeGames from "./HomeGames";
 import HighlightsCarousel from "./HighlightsCarousel";
 import AppLink from "./AppLink";
 import { cardLabel } from "./LeaguePills";
-import { placesOnly, winnerOf } from "./MatchRows";
+import { isWalkover, placesOnly, winnerOf } from "./MatchRows";
 import { clockText } from "../utils/clock";
 import { myGames } from "../utils/ground";
 import { parseKhuDate } from "../utils/khuDate";
@@ -119,7 +119,7 @@ function MiniCard({ m, d, mode, mine, onOpenMatch }) {
   const when = mode === "live" ? clockText(m.clock) || "LIVE" : mode === "year" ? String(d?.getFullYear() || "")
     : info && info.status !== "awarded" ? info.status.toUpperCase()
       : mode === "fixtures" ? [dayLabel(d), d && hasTime(d) && hhmm(d)].filter(Boolean).join(", ")
-        : `${d ? DAYS[d.getDay()] : ""} · FT`;
+        : `${d ? DAYS[d.getDay()] : ""} · ${isWalkover(info) ? "W/O" : "FT"}`;
   const row = (name, logo, score, won, lost) => (
     <span className={`hm-mrow ${won ? "hm-won" : ""} ${lost ? "hm-lost" : ""}`}>
       <TeamLogo src={logo} name={name} className="hm-crest-sm" />
