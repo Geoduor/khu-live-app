@@ -26,6 +26,9 @@ const STATUS_WORD = {
 /** "Semi-final" out of KHU's own label of a game. Its other labels ("PLM Match Sheets 2023 ssn") say nothing to a fan. */
 export const roundOf = (m) => (/^(quarter|semi)?-?final$|^third place$/i.test(m.matchday || "") ? m.matchday : "");
 
+/** 5–0 to one side by decision, whatever happened on the pitch. */
+export const isWalkover = (info) => Boolean(info && info.status === "awarded" && info.reason === "Walkover");
+
 /** One plain-English line telling fans what happened to the match. */
 export function statusLine(match) {
   const i = match.status_info;
@@ -44,6 +47,7 @@ export function statusLine(match) {
     case "cancelled":
       return "This match will not be played.";
     case "awarded":
+      if (isWalkover(i)) return `Walkover: ${{ home: match.home_team, away: match.away_team }[winnerOf(match)] || "one side"} were given the win.`;
       return "The result was awarded by the organisers.";
     default:
       return "";
@@ -154,12 +158,12 @@ function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
   const [part, minute] = state === "LIVE" ? clockParts(m.clock) : [];
   if (off) { label = STATUS_SHORT[info.status] || info.status.toUpperCase().slice(0, 5); kind = "off"; }
   else if (state === "LIVE") { label = <><span className="mr-part"><span className="mr-dot" aria-hidden="true" />{part || "LIVE"}</span>{minute}</>; kind = "live"; }
-  else if (state === "FT") { label = info && info.status === "awarded" ? "AWD" : "FT"; kind = "ft"; }
+  else if (state === "FT") { label = isWalkover(info) ? "W/O" : info && info.status === "awarded" ? "AWD" : "FT"; kind = "ft"; }
   else { label = kickoff(m.date) || "TBC"; kind = "time"; }
 
   const spoken = [
     score ? `${m.home_team} ${score[0]}, ${m.away_team} ${score[1]}` : `${m.home_team || "TBD"} against ${m.away_team || "TBD"}`,
-    off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? ["live now", part, minute].filter(Boolean).join(" ") : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
+    off ? STATUS_WORD[info.status] || info.status : state === "LIVE" ? ["live now", part, minute].filter(Boolean).join(" ") : isWalkover(info) ? "walkover" : state === "FT" ? "full time" : kickoff(m.date) || "time to be confirmed",
   ].join(", ");
   const goals = (side) => { const names = formatScorers((m.scorers || []).filter((s) => s.team === side)); return names && <div className="mr-goals">{names}</div>; };
   const round = [roundOf(m), shootout(m)].filter(Boolean).join(" · "); // "Semi-final · Multimedia University won 3-2 on shoot-outs"
@@ -194,7 +198,7 @@ function MatchRow({ m, onOpenMatch, openVersus, openPage, isFavorite }) {
         {goals("away")}
         {info && (
           <div className={`mr-note mr-note-${info.status}`}>
-            {statusLine(m)}{info.reason ? ` Reason: ${info.reason}` : ""}{info.note ? ` ${info.note}` : ""}
+            {statusLine(m)}{info.reason && !isWalkover(info) ? ` Reason: ${info.reason}` : ""}{info.note ? ` ${info.note}` : ""}
           </div>
         )}
         {state !== "FT" && !off && (m.venue || m.video) && <div className="mr-sub">{[state === "NS" && m.venue, m.video && "Live stream"].filter(Boolean).join(" · ")}</div>}

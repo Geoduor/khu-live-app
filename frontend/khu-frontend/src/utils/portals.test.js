@@ -48,6 +48,20 @@ const fill = async () => {
 };
 
 describe.each([["agent", "league"], ["admin", "results"]])("%s page: a result", (page, tab) => {
+  it("a walkover is 5–0 and locked, and keeps the scorers", async () => {
+    await open(page, tab); await fill();
+    $("homeTeam").dispatchEvent(new Event("change")); await settle();
+    window.addScorerRow(); document.querySelector("#scorersList .scorer-name").value = "Somebody";
+    const pick = (v) => { $("walkover").value = v; $("walkover").dispatchEvent(new Event("change", { bubbles: true })); };
+    pick("away");
+    expect([$("homeScore").value, $("awayScore").value, $("homeScore").readOnly]).toEqual(["0", "5", true]);
+    expect($("walkover").options[1].textContent).toBe("Walkover, Butali Warriors wins 5–0");
+    pick("");
+    expect([$("homeScore").value, $("homeScore").readOnly]).toEqual(["", false]);
+    pick("home"); await window.submitResult();
+    expect(sent.at(-1)[1]).toMatchObject({ home_score: 5, away_score: 0, walkover: "home", scorers: [{ team: "home", player_name: "Somebody" }], cards: [] });
+    expect([$("walkover").value, $("homeScore").readOnly, $("homeScore").value]).toEqual(["", false, ""]);
+  });
   it("somebody has entered the game already: it asks, and a yes replaces it", async () => {
     let n = 0;
     answer["/api/admin/results/add"] = () => (n++ ? [200, { table_updated: true, table_note: "" }] : [409, { detail: "Jo has entered 3-1 for this game." }]);

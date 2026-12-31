@@ -40,6 +40,12 @@ describe("MatchRows", () => {
     expect(container.querySelector(".mr-s")).toBeNull();
   });
 
+  it("a walkover says so, with its score and its winner", () => {
+    render(<MatchRows matches={[fx({ state: "FT", home_score: 0, away_score: 5, status_info: { status: "awarded", reason: "Walkover" } })]} />);
+    expect(screen.getByText("W/O")).toBeTruthy();
+    expect(screen.getByText("Walkover: Kenya Police were given the win.")).toBeTruthy();
+  });
+
   it("a live match says LIVE with its score", () => {
     render(<MatchRows matches={[fx({ state: "LIVE", home_score: 1, away_score: 0, match_url: "https://k/live" })]} onOpenMatch={vi.fn()} />);
     expect(screen.getByText("LIVE")).toBeTruthy();

@@ -261,6 +261,12 @@
           <select id="awayTeam" aria-label="Away team"><option value="">Away team</option></select>
           <input id="awayScore" class="score" type="number" inputmode="numeric" min="0" max="99" aria-label="Away score" />
         </div>
+        <div class="label">How it ended</div>
+        <select id="walkover" aria-label="How it ended">
+          <option value="">Played</option>
+          <option value="home">Walkover, home team wins</option>
+          <option value="away">Walkover, away team wins</option>
+        </select>
         <div class="row">
           <div><label for="matchDate">Date</label><input id="matchDate" type="date" /></div>
           <div><label for="matchTime">Time</label><input id="matchTime" type="time" /></div>
@@ -1144,6 +1150,7 @@
     const awayTeamUrl = $('awayTeam').selectedOptions[0]?.dataset.url || '';
     const homeScore = $('homeScore').value;
     const awayScore = $('awayScore').value;
+    const walkover = $('walkover').value;
     const date = $('matchDate').value;
     const time = $('matchTime').value; // left out when it is not known: fans saw a game at midnight
 
@@ -1173,21 +1180,23 @@
           venue: $('venue').value.trim(),
           scorers: collectScorers(),
           cards: collectCards(),
+          walkover,
           replace,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         if (res.status === 409 && !replace) {
-          if (confirm(`${data.detail} Put your ${homeScore}–${awayScore} in its place?`)) return await submitResult(true);
+          if (confirm(`${data.detail} Put your ${homeScore}–${awayScore}${walkover ? ' walkover' : ''} in its place?`)) return await submitResult(true);
           throw new Error(`Not saved. ${data.detail}`);
         }
         throw new Error(data.detail || 'Something went wrong.');
       }
 
       // The server says why the table did or did not move.
-      showMsg(msg, `Added: ${homeTeam} ${homeScore}–${awayScore} ${awayTeam}. ${data.table_note || ''}`, data.table_updated ? false : 'warn');
+      showMsg(msg, `Added: ${homeTeam} ${homeScore}–${awayScore} ${awayTeam}${walkover ? ', walkover' : ''}. ${data.table_note || ''}`, data.table_updated ? false : 'warn');
       ['homeTeam', 'awayTeam', 'homeScore', 'awayScore', 'venue'].forEach((id) => $(id).value = '');
+      khuScorerEntry.setWalkover('');
       clearScorersAndCards();
       loadResults();
       khuScorerEntry.reloadRecent();
@@ -1219,7 +1228,7 @@
         h('div', {},
           h('div', {}, h('strong', {}, r.home_team), ` ${r.home_score}–${r.away_score} `, h('strong', {}, r.away_team)),
           r.khu_conflict && h('div', { class: 'warn-text' }, `KHU has ${r.khu_conflict.khu_score}. Fans see KHU's score: if yours is right, add a correction.`),
-          h('div', { class: 'result-meta' }, `${r.league_short} · ${r.date}${r.venue ? ' · ' + r.venue : ''}${r.season_over ? ' · ' + r.season_over + ' season, over' : ''}${r.entered_by ? ' · by ' + r.entered_by : ''}`)),
+          h('div', { class: 'result-meta' }, `${r.walkover ? 'Walkover · ' : ''}${r.league_short} · ${r.date}${r.venue ? ' · ' + r.venue : ''}${r.season_over ? ' · ' + r.season_over + ' season, over' : ''}${r.entered_by ? ' · by ' + r.entered_by : ''}`)),
         delBtn('Delete', () => deleteResult(r.match_key), `${r.home_team} v ${r.away_team}`),
       )));
     } catch (e) {

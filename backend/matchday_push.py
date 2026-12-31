@@ -176,7 +176,7 @@ def render(event: dict) -> dict:
         many = "" if p["goals"] == 1 else f" {p['goals']} goals"
         title, body = f"{p['name']} scored{many}", f"{_versus(m, s)} · {league}"
     else:
-        title, body = f"Full time: {_versus(m, s)}", ". ".join(x for x in (m.get("score_note"), league) if x)
+        title, body = f"{'Walkover' if m.get('walkover') else 'Full time'}: {_versus(m, s)}", ". ".join(x for x in (m.get("score_note"), league) if x)
     tag = hashlib.sha1(f"{match_id(m)}{min(event['player']['ids']) if kind == 'scorer' else ''}".encode()).hexdigest()[:12]
     return {"title": title, "body": body, "url": match_link(m), "tag": f"{'player' if kind == 'scorer' else 'match'}-{tag}"}
 

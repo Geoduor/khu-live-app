@@ -8,6 +8,9 @@
  *     spelling so a player's goals never split across two spellings. Typed names get squad suggestions.
  *  3. A goal count per team ("2 of 3 goals named"); more scorers than goals asks before saving.
  *
+ *  4. "How it ended": a walkover is always 5–0, so the score is filled in and locked. Scorers and cards of a game
+ *     that began can go along.
+ *
  * It only fills the page's own form fields and rows (through the page's addScorerRow), so drafts,
  * submitting and clearing work exactly as before. Text from the API is only ever set as textContent.
  *
@@ -113,8 +116,11 @@
     await cfg.populateTeamDropdowns();
     const okH = selectTeam("homeTeam", m.home_team, m.home_team_url);
     const okA = selectTeam("awayTeam", m.away_team, m.away_team_url);
+    setWalkover("");
     $("homeScore").value = x.kind === "result" && Number.isInteger(m.home_score) ? String(m.home_score) : "";
     $("awayScore").value = x.kind === "result" && Number.isInteger(m.away_score) ? String(m.away_score) : "";
+    const info = m.status_info || {};
+    setWalkover(m.walkover || (info.status === "awarded" && info.reason === "Walkover" ? (m.home_score > m.away_score ? "home" : "away") : ""));
     $("matchDate").value = p.date;
     $("matchTime").value = p.time === "00:00" ? "" : p.time; // midnight: nobody knew the time
     // Names entered by hand for this game come along: saved without them, the result would lose them.
@@ -249,6 +255,28 @@
       over.map((s) => $(s === "home" ? "homeTeam" : "awayTeam").value || s).join(" and ") + ". Save anyway?");
   }
 
+  // ── 4. Walkover ────────────────────────────────────────────────────────
+  /** side: who gets the 5–0, "home" or "away"; "" when the game was played. */
+  function setWalkover(side) {
+    const sel = $("walkover");
+    if (!sel) return;
+    const was = $("homeScore").readOnly;
+    sel.value = side === "home" || side === "away" ? side : "";
+    const score = { home: ["5", "0"], away: ["0", "5"] }[sel.value];
+    ["homeScore", "awayScore"].forEach((id, i) => {
+      $(id).readOnly = Boolean(score);
+      if (score) $(id).value = score[i]; else if (was) $(id).value = "";
+    });
+    nameSides();
+    renderTally();
+  }
+  function nameSides() {
+    ["home", "away"].forEach((side) => {
+      const o = $("walkover") && $("walkover").querySelector(`[value="${side}"]`);
+      if (o) o.textContent = `Walkover, ${$(`${side}Team`).value || `${side} team`} wins 5–0`;
+    });
+  }
+
   // ── Setup ──────────────────────────────────────────────────────────────
   function injectStyles() {
     if ($("seStyles")) return;
@@ -286,7 +314,8 @@
     scorers.before(el("div", { id: "seChips" }));
     scorers.after(el("div", { id: "seTally", class: "se-tally" }));
     document.body.append(el("datalist", { id: "seNames" }));
-    ["homeTeam", "awayTeam", "league"].forEach((id) => $(id).addEventListener("change", () => setTimeout(refreshSquads, 0)));
+    ["homeTeam", "awayTeam", "league"].forEach((id) => $(id).addEventListener("change", () => setTimeout(() => { nameSides(); refreshSquads(); }, 0)));
+    if ($("walkover")) $("walkover").addEventListener("change", () => setWalkover($("walkover").value));
     ["homeScore", "awayScore"].forEach((id) => $(id).addEventListener("input", renderTally));
     scorers.addEventListener("input", () => { renderChips(); renderTally(); });
     scorers.addEventListener("change", () => { renderChips(); renderTally(); });
@@ -297,5 +326,5 @@
     refreshSquads();
   }
 
-  window.khuScorerEntry = { init, confirmBeforeSubmit, reloadRecent: loadRecent, refreshSquads, _parseDate: parseDate };
+  window.khuScorerEntry = { init, confirmBeforeSubmit, reloadRecent: loadRecent, refreshSquads, setWalkover, _parseDate: parseDate };
 })();
