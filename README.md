@@ -363,6 +363,7 @@ MIT — see [LICENSE](./LICENSE).
 ## Past matches and match status notices
 
 - **Permanent archive:** every fixture and result the app ever sees is copied into a `match_archive` table on every refresh and never deleted. A score, once archived, is never replaced by a score-less copy. Fans browse it under *Results → Past matches* (filter by league, season, team and dates); the API is `GET /api/matches/history`.
+- **A result under a wrong date:** two clubs meet once at each one's home in a season. A result whose game KHU has on another day moves to that day (same score) or is refused with KHU's date (another score), so no game counts twice.
 - **Walkovers:** admins and agents choose *How it ended* when they add a league result. A walkover is always 5–0, counts in the table, shows as W/O, and gives no points in the predictions and in fantasy hockey.
 - **Status notices:** admins and agents can mark a match postponed, rescheduled (with the new date), suspended, abandoned (minute and score when it stopped), cancelled or awarded, with a reason. The notice shows on the match card for fans, rescheduled matches move to their new date, and a stopped match leaves the Live list. Notices never change the table: enter a real score the normal way if a result stands. Every change is logged in `match_status_log`.
 - Both are included in backups and restores.
