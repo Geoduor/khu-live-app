@@ -111,6 +111,14 @@ describe("tabHash", () => {
     expect([{ view: "team" }, { view: "groups" }, { view: "groups", code: "K7M2QX", me }].map((x) => buildHash(P("home", { overlay: { type: "fantasy", ...x } })))).toEqual(["#/?o=fantasy", "#/?o=fantasy&v=groups", "#/?o=fantasy&g=K7M2QX"]);
     expect([o("#/?o=constructor"), o("#/?o=toString"), o("#/?o=__proto__")]).toEqual([null, null, null]);
   });
+
+  it("fantasy hockey of another league has its own address; the men's Premier League needs none", () => {
+    const o = (h) => parseHash(h).overlay;
+    expect([o("#/?o=fantasy&l=PLW"), o("#/?o=fantasy&l=slm&v=points"), o("#/?o=fantasy&l=PLM"), o("#/?o=fantasy&l=NLM"), o("#/?o=predict&l=PLW")]).toEqual([
+      { type: "fantasy", view: "team", league: "PLW" }, { type: "fantasy", view: "points", league: "SLM" }, { type: "fantasy", view: "team" }, { type: "fantasy", view: "team" }, { type: "predict", view: "games" }]);
+    expect([{ league: "PLW", view: "team" }, { league: "SLW", view: "points" }, { league: "PLM", view: "groups" }, { league: "PLW", view: "groups", code: "K7M2QX" }].map((x) => buildHash(P("home", { overlay: { type: "fantasy", ...x } }))))
+      .toEqual(["#/?o=fantasy&l=PLW", "#/?o=fantasy&l=SLW&v=points", "#/?o=fantasy&v=groups", "#/?o=fantasy&l=PLW&g=K7M2QX"]);
+  });
   it("what if: a league's page; another league is no new screen", () => {
     const W = (league) => P("table", { league: "super_league_men", overlay: { type: "whatif", league } });
     expect(parseHash("#/?o=whatif&l=super_league_men").overlay).toEqual({ type: "whatif", league: "super_league_men" });

@@ -8,13 +8,13 @@ import LoadingState from "./LoadingState";
 import Sheet from "./Sheet";
 
 /** The fantasy team that somebody in a group has this week, with the points so far. */
-export default function FriendTeam({ code, n, name, onClose }) {
-  const [game, setGame] = useState(() => peekFantasy()), [team, setTeam] = useState(null), [off, setOff] = useState(false);
+export default function FriendTeam({ code, n, name, league, onClose }) {
+  const [game, setGame] = useState(() => peekFantasy(league)), [team, setTeam] = useState(null), [off, setOff] = useState(false);
   useEffect(() => {
     let alive = true;
-    Promise.all([getFantasy(), getFriendTeam(playerNumber(), code, n)]).then(([g, t]) => { if (alive) { setGame(g); setTeam(t); } }).catch(() => { if (alive) setOff(true); });
+    Promise.all([getFantasy(league), getFriendTeam(playerNumber(), code, n, league)]).then(([g, t]) => { if (alive) { setGame(g); setTeam(t); } }).catch(() => { if (alive) setOff(true); });
     return () => { alive = false; };
-  }, [code, n]);
+  }, [code, n, league]);
   const by = Object.fromEntries((game?.players || []).map((p) => [p.n, p])), points = Object.fromEntries(team?.players || []);
   const worth = (p) => points[p.n] * (p.n === team.captain ? 2 : 1);
   return (

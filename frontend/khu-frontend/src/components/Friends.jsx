@@ -28,7 +28,7 @@ const GAMES = {
   },
   fantasy: {
     name: "Fantasy", table: "season", empty: "Everybody in a group picks a team of eleven. The table shows whose players do best.",
-    about: (people, one) => `${people} in this group ${one ? "plays" : "play"} fantasy hockey: pick eleven Premier League players, and they score points for you in the real games.`,
+    about: (people, one) => `${people} in this group ${one ? "plays" : "play"} fantasy hockey: pick eleven players of a league, and they score points for you in the real games.`,
     seen: "once a week has started, your team", invite: "Play fantasy hockey with us",
   },
 };
@@ -125,10 +125,14 @@ export function Groups({ me, game, onShow }) {
 export const Score = ({ s }) => `${s[0]}–${s[1]}`;
 const got = (p) => (p == null ? "–" : pointsText(p));
 
-/** One group, with the table of the game it was opened from; both when fantasy hockey is open. */
-export function Group({ code, game, onBack }) {
+export const LEAGUE_WORDS = { PLM: "Premier Men", PLW: "Premier Women", SLM: "Super Men", SLW: "Super Women" }; // the leagues with a fantasy game (backend: fantasy.LEAGUES)
+
+/** One group, with the table of the game it was opened from; both when fantasy hockey is open. league: the fantasy game it
+ * was opened from; each open league's game has its own table. */
+export function Group({ code, game, league = "PLM", onBack }) {
   const [g, setG] = useState(null), [problem, setProblem] = useState(""), [who, setWho] = useState(nick);
   const [play, setPlay] = useState(game), [period, setPeriod] = useState(""), [act, setAct] = useState(""), [told, setTold] = useState(""), [friend, setFriend] = useState(null);
+  const [lg, setLg] = useState(league);
   useEffect(() => {
     let alive = true;
     const look = () => getGroup(playerNumber(), code).then((d) => { if (alive) { setG(d); setProblem(""); } }).catch((e) => { if (alive) setProblem(e.response?.status === 404 ? "gone" : "off"); });
@@ -141,7 +145,8 @@ export function Group({ code, game, onBack }) {
   if (!g) {
     return <div className="section">{back}{problem === "gone" ? <EmptyState title="No group with this code" message="Check the code, or ask for the link again." /> : problem ? <ErrorState title="Could not load the group" message="Check your internet connection and try again." /> : <LoadingState message="Loading the group..." />}</div>;
   }
-  const people = `${g.people} ${g.people === 1 ? "person" : "people"}`, now = play === "fantasy" && !g.fantasy && g.inside ? "predict" : play, words = GAMES[now];
+  const leagues = g.fantasy_games || (g.fantasy ? { PLM: g.fantasy } : {}), shown = leagues[lg] ? lg : Object.keys(leagues)[0], gf = leagues[shown]; // an app's server before the leagues sends only `fantasy`
+  const people = `${g.people} ${g.people === 1 ? "person" : "people"}`, now = play === "fantasy" && !gf && g.inside ? "predict" : play, words = GAMES[now];
   if (!g.inside) {
     return (
       <div className="section">
@@ -156,19 +161,20 @@ export function Group({ code, game, onBack }) {
     );
   }
   const invite = async () => {
-    const how = await shareWords(`${shareText(`${words.invite} in "${g.name}"`, ["Join here", buildHash({ overlay: { type: now, code: g.code } })])}\nCode of the group: ${g.code}`).catch(() => "failed");
+    const how = await shareWords(`${shareText(`${words.invite} in "${g.name}"`, ["Join here", buildHash({ overlay: { type: now, code: g.code, ...(now === "fantasy" ? { league: shown } : {}) } })])}\nCode of the group: ${g.code}`).catch(() => "failed");
     setTold(how === "copied" ? "The invitation is copied. Paste it in WhatsApp." : how === "failed" ? `Send your friends this code: ${g.code}` : "");
   };
-  const fantasy = now === "fantasy", kinds = !fantasy ? periods() : g.fantasy.days ? [["season", "Season"], ["week", "This week"]] : [];
+  const fantasy = now === "fantasy", kinds = !fantasy ? periods() : gf.days ? [["season", "Season"], ["week", "This week"]] : [];
   const kind = kinds.some(([k]) => k === period) ? period : words.table;
-  const rows = (fantasy ? g.fantasy : g)[kind], started = rows.some((r) => r.games);
-  const about = (r) => (!r.games ? (fantasy ? (g.fantasy.days ? "No team yet" : "") : "No game with a result yet") : !fantasy ? `${r.exact} exact, ${r.games} ${r.games === 1 ? "game" : "games"}` : kind === "season" ? `${r.games} ${r.games === 1 ? "week" : "weeks"}` : "");
+  const rows = (fantasy ? gf : g)[kind], started = rows.some((r) => r.games);
+  const about = (r) => (!r.games ? (fantasy ? (gf.days ? "No team yet" : "") : "No game with a result yet") : !fantasy ? `${r.exact} exact, ${r.games} ${r.games === 1 ? "game" : "games"}` : kind === "season" ? `${r.games} ${r.games === 1 ? "week" : "weeks"}` : "");
   return (
     <div className="section">
       {back}
       <div className="sec-head"><h2 className="sec-title">{g.name}</h2></div>
       <p className="ch-lead">{people} · Code {g.code}</p>
-      {g.fantasy && <Pages list={["fantasy", "predict"].map((k) => [k, GAMES[k].name])} value={now} onPick={(k) => { setPlay(k); setPeriod(""); }} label="Game" />}
+      {gf && <Pages list={["fantasy", "predict"].map((k) => [k, GAMES[k].name])} value={now} onPick={(k) => { setPlay(k); setPeriod(""); }} label="Game" />}
+      {fantasy && Object.keys(leagues).length > 1 && <Kinds list={Object.keys(leagues).map((k) => [k, LEAGUE_WORDS[k] || k])} value={shown} onPick={(k) => { setLg(k); setFriend(null); }} label="League" />}
       <button type="button" className={g.people === 1 ? "btn-main pd-wide" : "btn-quiet pd-wide"} onClick={invite}>Invite friends</button>
       {told && <p className="pd-note" role="status">{told}</p>}
       {kinds.length > 0 ? <Kinds list={kinds} value={kind} onPick={setPeriod} label="Points of" /> : <p className="pd-note">Points start with the first game of the league.</p>}
@@ -189,8 +195,8 @@ export function Group({ code, game, onBack }) {
           })}
         </ol>
       </div>
-      {fantasy && g.fantasy.days && <p className="pd-note">Tap a name to see the team of this week.</p>}
-      {friend && <FriendTeam code={g.code} n={friend.n} name={friend.nick} onClose={() => setFriend(null)} />}
+      {fantasy && gf.days && <p className="pd-note">Tap a name to see the team of this week.</p>}
+      {friend && <FriendTeam code={g.code} n={friend.n} name={friend.nick} league={shown} onClose={() => setFriend(null)} />}
       {!fantasy && (
         <Fragment>
           {g.games.length > 0 && <h3 className="rv-more">What everybody said</h3>}

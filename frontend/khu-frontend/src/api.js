@@ -318,16 +318,21 @@ export const leaveGroup = (number, code) => api.post(groupPath(code, "leave"), {
 export const removeFromGroup = (number, code, n) => api.post(groupPath(code, "remove"), { n }, asPlayer(number)).then((r) => r.data);
 
 // ── Fantasy hockey (backend: fantasy.py). The groups of friends are those of the predictions. ──
-/** The game, the same for everybody: rules, clubs, players with prices and points, and the week to come. */
-export const getFantasy = () => kept("/api/fantasy");
-export const peekFantasy = () => peek("/api/fantasy");
-/** This player's team, points and places. */
-export const myFantasy = (number) => api.get("/api/fantasy/me", asPlayer(number)).then((r) => r.data);
-export const saveFantasy = (number, players, captain) => api.post("/api/fantasy", { players, captain }, asPlayer(number)).then((r) => r.data);
+// One game per league (PLM, PLW, SLM, SLW). The men's Premier League goes without ?league=, as before the leagues.
+export const FANTASY_LEAGUE = "PLM";
+const inLeague = (path, league) => (league && league !== FANTASY_LEAGUE ? `${path}${path.includes("?") ? "&" : "?"}league=${encodeURIComponent(league)}` : path);
+/** The leagues that have a game, and which of them are open: {leagues: [{short, name, open}]}. */
+export const getFantasyLeagues = () => kept("/api/fantasy/leagues");
+/** A league's game, the same for everybody: rules, clubs, players with prices and points, and the week to come. */
+export const getFantasy = (league) => kept(inLeague("/api/fantasy", league));
+export const peekFantasy = (league) => peek(inLeague("/api/fantasy", league));
+/** This player's team, points and places in a league's game. */
+export const myFantasy = (number, league) => api.get(inLeague("/api/fantasy/me", league), asPlayer(number)).then((r) => r.data);
+export const saveFantasy = (number, players, captain, league) => api.post(inLeague("/api/fantasy", league), { players, captain }, asPlayer(number)).then((r) => r.data);
 /** Where a player's points come from, game by game. */
-export const getFantasyPlayer = (n) => read(`/api/fantasy/player/${n}`);
+export const getFantasyPlayer = (n, league) => read(inLeague(`/api/fantasy/player/${n}`, league));
 /** The team of somebody in a group, in the week that started last. */
-export const getFriendTeam = (number, code, n) => api.get(`/api/fantasy/groups/${encodeURIComponent(code)}/${n}`, asPlayer(number)).then((r) => r.data);
+export const getFriendTeam = (number, code, n, league) => api.get(inLeague(`/api/fantasy/groups/${encodeURIComponent(code)}/${n}`, league), asPlayer(number)).then((r) => r.data);
 
 // ── Shop ──
 export const getShopStores = () => api.get("/api/shop/stores").then(r => r.data);

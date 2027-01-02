@@ -503,7 +503,7 @@ function App() {
         )}
         {overlay?.type === "fantasy" && (
           <Suspense fallback={<LoadingState message="Opening..." />}>
-            <Fantasy view={overlay.view} code={overlay.code} me={overlay.me} onShow={(p) => openPage({ type: "fantasy", ...p })} onOpenPlayer={openPlayer} onBack={() => setOverlay(overlay.from || null)} />
+            <Fantasy view={overlay.view} league={overlay.league} code={overlay.code} me={overlay.me} onShow={(p) => openPage({ type: "fantasy", ...p })} onOpenPlayer={openPlayer} onBack={() => setOverlay(overlay.from || null)} />
           </Suspense>
         )}
         {overlay?.type === "whatif" && (

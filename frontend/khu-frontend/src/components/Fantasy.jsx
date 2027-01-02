@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { fullLogoUrl, teamLogoUrl } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { FANTASY_LEAGUE, fullLogoUrl, getFantasyLeagues, teamLogoUrl } from "../api";
 import { useFantasy } from "../hooks/useFantasy";
 import { dayText, weekdayRange } from "../utils/days";
 import { SHAPES, spots } from "../utils/eleven";
@@ -12,7 +12,7 @@ import { buildHash } from "../utils/tabHash";
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import FantasyPitch from "./FantasyPitch";
-import { Group, Groups, Moved, MyPhone, Pages } from "./Friends";
+import { Group, Groups, Kinds, LEAGUE_WORDS, Moved, MyPhone, Pages } from "./Friends";
 import LoadingState from "./LoadingState";
 import PictureSet from "./PictureSet";
 import PlayerPoints from "./PlayerPoints";
@@ -107,7 +107,7 @@ function Team({ all, onShow }) {
     return (
       <>
         <button className="back-btn" onClick={() => setCard(false)}>← My team</button>
-        <PictureSet cards={cards} file="fantasy-hockey" text="My fantasy hockey team" link={["Pick yours", buildHash({ overlay: { type: "fantasy" } })]} />
+        <PictureSet cards={cards} file="fantasy-hockey" text="My fantasy hockey team" link={["Pick yours", buildHash({ overlay: { type: "fantasy", league: game.short } })]} />
       </>
     );
   }
@@ -169,13 +169,25 @@ function Points({ all, onForgotten, onOpenPlayer }) {
       ) : <p className="pd-note">{game.locked ? "Your team counts from the next week with games." : `Points start with the first game of the ${game.season} league.`}</p>}
       <Rules rules={game.rules} open={!w} />
       <MyPhone game="fantasy" onForgotten={onForgotten} />
-      {who && <PlayerPoints player={who} club={game.clubs[who.club].name} onOpenPlayer={onOpenPlayer} onClose={() => setWho(null)} />}
+      {who && <PlayerPoints player={who} league={game.short} club={game.clubs[who.club].name} onOpenPlayer={onOpenPlayer} onClose={() => setWho(null)} />}
     </>
   );
 }
 
-function Views({ view, onShow, onForgotten, onOpenPlayer }) {
-  const all = useFantasy(), { game, me, team, failed } = all;
+/** The leagues whose game is open, to switch between; nothing while only one is. */
+function Leagues({ league, onPick }) {
+  const [open, setOpen] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    getFantasyLeagues().then((d) => { if (alive) setOpen(d.leagues.filter((x) => x.open || x.short === league).map((x) => x.short)); }).catch(() => {});
+    return () => { alive = false; };
+  }, [league]);
+  if (open.length < 2) return null;
+  return <Kinds list={open.map((k) => [k, LEAGUE_WORDS[k] || k])} value={league} onPick={onPick} label="League" />;
+}
+
+function Views({ league, view, onShow, onForgotten, onOpenPlayer }) {
+  const all = useFantasy(league), { game, me, team, failed } = all;
   if (!game) return failed ? <ErrorState title="Could not load the game" message="Check your internet connection and try again." /> : <LoadingState message="Loading the game..." />;
   if (!game.open) {
     return (
@@ -196,16 +208,19 @@ function Views({ view, onShow, onForgotten, onOpenPlayer }) {
   );
 }
 
-/** view: "team", "points" or "groups"; code: a group's page instead; me: the number out of a personal link; onShow({view} or {code}): another of these pages. */
-export default function Fantasy({ view = "team", code = "", me = "", onShow, onOpenPlayer, onBack }) {
+/** view: "team", "points" or "groups"; league: whose game (PLM, the men's Premier League, when none); code: a group's page
+ * instead; me: the number out of a personal link; onShow({view} or {code} or {league}): another of these pages. */
+export default function Fantasy({ view = "team", league = FANTASY_LEAGUE, code = "", me = "", onShow, onOpenPlayer, onBack }) {
   const [round, setRound] = useState(0); // another player: everything is read again
-  if (code) return <Group key={code} code={code} game="fantasy" onBack={() => onShow({ view: "groups" })} />;
+  const show = (p) => onShow(league === FANTASY_LEAGUE || p.league ? p : { league, ...p }); // the pages of the same league, unless another is picked
+  if (code) return <Group key={code} code={code} game="fantasy" league={league} onBack={() => show({ view: "groups" })} />;
   return (
     <div className="section">
       <button className="back-btn" onClick={onBack}>← Back</button>
       <div className="sec-head"><h2 className="sec-title">Fantasy hockey</h2></div>
-      {me ? <Moved number={me} onDone={() => { setRound((n) => n + 1); onShow({ view: "team" }); }} />
-        : <Views key={round} view={view} onShow={onShow} onOpenPlayer={onOpenPlayer} onForgotten={() => { becomePlayer(""); setRound((n) => n + 1); }} />}
+      {!me && <Leagues league={league} onPick={(k) => show({ league: k, view })} />}
+      {me ? <Moved number={me} onDone={() => { setRound((n) => n + 1); show({ view: "team" }); }} />
+        : <Views key={`${round} ${league}`} league={league} view={view} onShow={show} onOpenPlayer={onOpenPlayer} onForgotten={() => { becomePlayer(""); setRound((n) => n + 1); }} />}
     </div>
   );
 }
