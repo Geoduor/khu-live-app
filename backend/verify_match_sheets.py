@@ -203,6 +203,13 @@ main._th.refresh(db.load_played_archive)
 days = [g["date"] for g in main._th.games(db.load_played_archive) if g["match_url"] == url("a")]
 check("a game moved to another day is kept once, on the new day", days == ["2026-05-31"] and db.count_played_archive() == before, (days, before, db.count_played_archive()))
 check("games without a page (entered by hand, old papers) are left alone", main._th.moved_copies([("k", {"match_url": ""})]) == [])
+flipped = res("", "31-05-2026 15:00", "Kenya Police", 0, 1, "Butali Warriors")
+db.archive_matches([(main._match_key(flipped), flipped)]); main._th.refresh(db.load_played_archive)
+ghost = main._match_key(flipped)
+check("a hand copy with home and away swapped stays while KHU has no copy with a page", main._th.moved_copies([(k, {**m, "match_url": ""}) for k, m in [(main._match_key(r), r) for r in main.cache["fixtures_results"]["results"]]]) == [])
+main.archive_current_matches(); main._th.refresh(db.load_played_archive)
+kept = [(g["home_team"], g["away_team"]) for g in main._th.games(db.load_played_archive) if g["date"] == "2026-05-31"]
+check("a copy of a game that KHU shows with home and away swapped is forgotten, so it counts once", ghost not in main._th._INDEX["rows"] and kept == [("Butali Warriors", "Kenya Police")] and db.count_played_archive() == before, (kept, before, db.count_played_archive()))
 
 print("9. The figures")
 P = lambda day, h, hs, as_, a: {"date": f"2026-05-{day:02d}", "home_team": h, "away_team": a, "home_score": hs, "away_score": as_}

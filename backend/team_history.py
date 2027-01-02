@@ -138,10 +138,21 @@ def drop(keys):
 
 
 def moved_copies(current: list) -> list:
-    """Archive keys of old copies of a game that KHU has since moved to another day. The key holds the date, so the
-    game is written again under the new one. current: [(key, match)] as KHU shows them now."""
+    """Archive keys of old copies of a game that KHU has since moved to another day, or shows with home and away swapped.
+    The key holds the date and the teams, so the game is written again under the new one. current: [(key, match)] as KHU
+    shows them now."""
     keys, pages = {k for k, _ in current}, {m["match_url"] for _, m in current if m.get("match_url")}
-    return [k for k, r in _INDEX["rows"].items() if r and k not in keys and r["match_url"] in pages]
+    return [k for k, r in _INDEX["rows"].items() if r and k not in keys and (r["match_url"] in pages or _swapped_copy(r, current))]
+
+
+def _swapped_copy(r: dict, current: list) -> bool:
+    """An old copy without KHU's page of a game that KHU now shows on the same day with home and away the other way round.
+    Two clubs never meet twice in a day, so the copy is the same game and would count it twice (tables, head-to-heads,
+    fantasy points). A copy entered by hand is only dropped against KHU's own copy, never against another hand entry."""
+    if r["match_url"]:
+        return False
+    flipped = "|".join([r["league_short"].upper(), r["away_team"].strip().lower(), r["home_team"].strip().lower(), r["date"]])
+    return any(k == flipped and m.get("match_url") for k, m in current)
 
 
 def _is(team: str, side: str, gender: str, row_gender: str, same_team) -> bool:
