@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
-  ...Object.fromEntries(["getFantasy", "myFantasy", "saveFantasy", "getFantasyPlayer", "getFriendTeam", "makeGroup", "getGroup", "joinGroup", "leaveGroup", "removeFromGroup", "forgetPredictions"].map((k) => [k, (...a) => api[k](...a)])),
-  peekFantasy: () => null, teamLogoUrl: (u) => u, fullLogoUrl: (u) => u, playerPhotoUrl: (id) => id, pictureElsewhere: () => "", API_BASE: "",
+  ...Object.fromEntries(["getFantasy", "getFantasyLeagues", "myFantasy", "saveFantasy", "getFantasyPlayer", "getFriendTeam", "makeGroup", "getGroup", "joinGroup", "leaveGroup", "removeFromGroup", "forgetPredictions"].map((k) => [k, (...a) => api[k](...a)])),
+  FANTASY_LEAGUE: "PLM", peekFantasy: () => null, teamLogoUrl: (u) => u, fullLogoUrl: (u) => u, playerPhotoUrl: (id) => id, pictureElsewhere: () => "", API_BASE: "",
 }));
 const drawn = vi.hoisted(() => ({ calls: [] }));
 vi.mock("../utils/poster", async (real) => ({ ...(await real()), poster: (o) => { drawn.calls.push(o); return Promise.resolve(new Blob(["x"], { type: "image/png" })); } }));
@@ -36,7 +36,7 @@ beforeEach(() => {
     rules: { budget: 1000, club: 3, changes: 3, shapes: ["4-3-3"], win: 3, draw: 1, clean: { GK: 4, DEF: 4, MID: 1, FWD: 0 }, goal: { GK: 6, DEF: 6, MID: 5, FWD: 4 }, card: { green: -1, yellow: -2, red: -4 } } };
   mine = { team: null, base: null, weeks: [], season: sum(0, 0, 0), week: sum(0, 0, 0), groups: [] };
   Object.assign(api, {
-    getFantasy: vi.fn(async () => game), myFantasy: vi.fn(async () => mine),
+    getFantasy: vi.fn(async () => game), myFantasy: vi.fn(async () => mine), getFantasyLeagues: vi.fn(async () => ({ leagues: [{ short: "PLM", name: "Premier League Men", open: true }, { short: "PLW", name: "Premier League Women", open: false }] })),
     saveFantasy: vi.fn(async (who, ns, captain) => { saved.push([who, ns, captain]); mine = { ...mine, team: { players: ns, captain } }; return mine; }),
     getFantasyPlayer: vi.fn(async (n) => ({ n, games: [{ date: "2027-05-09", opponent: "Wazalendo", home: true, score: [2, 1], why: [["win", 1, 3], ["goal", 2, 8], ["green", 1, -1]] }, { date: "2027-05-08", opponent: "Jaguars", home: false, score: [0, 1], why: [] }] })),
   });
@@ -222,13 +222,40 @@ describe("fantasy hockey: points and friends", () => {
     await press("Invite friends");
     expect(navigator.share.mock.calls[0][0].text).toBe('Play fantasy hockey with us in "Office"\nJoin here: https://khulive.co.ke/#/?o=fantasy&g=K7M2QX\nCode of the group: K7M2QX');
     await press(/^2?1?Mary/);
-    expect(api.getFriendTeam).toHaveBeenCalledWith(ME, "K7M2QX", 2);
+    expect(api.getFriendTeam).toHaveBeenCalledWith(ME, "K7M2QX", 2, "PLM");
     expect(await sheet().findByText("Sat 8 – Sun 9 May 2027. 20 points.")).toBeInTheDocument();
     expect(sheet().getByRole("img", { name: "Defender: Second Butali, Butali Warriors, captain. -2 points" })).toBeInTheDocument();
     expect(sheet().getAllByRole("button")).toHaveLength(1); // to look at only: nothing but "Close"
     await press("Close", sheet());
     await press("Predictions");
     expect(names()).toEqual(["Mary0 exact, 2 games"]);
+  });
+
+  it("one game per league: the open leagues to switch between, each with its own team, and in a group its own table", async () => {
+    api.getFantasyLeagues = vi.fn(async () => ({ leagues: [{ short: "PLM", open: true }, { short: "PLW", open: true }, { short: "SLM", open: false }] }));
+    const { go, unmount } = show();
+    await press("Premier Women");
+    expect(go).toHaveBeenCalledWith({ league: "PLW", view: "team" });
+    expect(screen.queryByRole("button", { name: "Super Men" })).toBeNull();
+    unmount();
+    const women = show({ league: "PLW", view: "points" });
+    await screen.findByText("Season 2027");
+    expect(api.getFantasy).toHaveBeenLastCalledWith("PLW");
+    expect(api.myFantasy.mock.calls.at(-1)[1]).toBe("PLW");
+    await press("Groups");
+    expect(women.go).toHaveBeenCalledWith({ league: "PLW", view: "groups" });
+    women.unmount();
+    const person = (n, nick, points, more = {}) => ({ n, nick, team: true, ...sum(points, n, 2), ...more });
+    const table = (a, b) => ({ days: ["2027-05-08", "2027-05-09"], season: [person(1, a, 9), person(2, b, 7)], week: [person(1, a, 9), person(2, b, 7)] });
+    api.getGroup = vi.fn(async () => ({ code: "K7M2QX", name: "Office", people: 2, inside: true, owner: true, games: [], month: [], year: [], fantasy: table("Men1", "Men2"), fantasy_games: { PLM: table("Men1", "Men2"), PLW: table("Women1", "Women2") } }));
+    api.getFriendTeam = vi.fn(async () => ({ nick: "Women2", ...week(["2027-05-08", "2027-05-09"], 7, 2) }));
+    show({ code: "K7M2QX", league: "PLW" });
+    expect(await screen.findByText("Women1")).toBeInTheDocument();
+    await press("Premier Men");
+    expect(await screen.findByText("Men1")).toBeInTheDocument();
+    await press("Premier Women");
+    await press(/Women2/);
+    expect(api.getFriendTeam).toHaveBeenCalledWith(ME, "K7M2QX", 2, "PLW");
   });
 
   it("before the first week a group has names and no table to choose", async () => {

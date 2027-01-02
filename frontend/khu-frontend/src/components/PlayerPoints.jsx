@@ -7,13 +7,13 @@ import LoadingState from "./LoadingState";
 import Sheet from "./Sheet";
 
 /** Where the points of a player in the fantasy game come from: his club's games of this season, the newest first. */
-export default function PlayerPoints({ player, club, onOpenPlayer, onClose }) {
+export default function PlayerPoints({ player, league, club, onOpenPlayer, onClose }) {
   const [games, setGames] = useState(null), [off, setOff] = useState(false);
   useEffect(() => {
     let alive = true;
-    getFantasyPlayer(player.n).then((d) => { if (alive) setGames(d.games); }).catch(() => { if (alive) setOff(true); });
+    getFantasyPlayer(player.n, league).then((d) => { if (alive) setGames(d.games); }).catch(() => { if (alive) setOff(true); });
     return () => { alive = false; };
-  }, [player.n]);
+  }, [player.n, league]);
   return (
     <Sheet title={player.name} onClose={onClose}>
       <p className="ch-lead">{club}, {money(player.price)}. {pointsText(player.points)} this season.</p>

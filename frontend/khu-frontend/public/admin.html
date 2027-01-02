@@ -600,6 +600,9 @@
   </div>
 
   <div class="admin-panel" id="apanel-fantasy">
+    <div class="form"><label for="faGameOf">Game</label>
+    <select id="faGameOf" onchange="faGameChanged()"><option value="PLM">Premier League Men</option><option value="PLW">Premier League Women</option><option value="SLM">Super League Men</option><option value="SLW">Super League Women</option></select>
+    <p class="hint">Each league has a game of its own, with its own players, prices and fans. Open each one when it has players enough.</p></div>
     <section class="page" data-page="Players">
       <p class="hint">Tap where a player plays: he is in the game at once, at a price worked out from last season. Tap the same place again to take him out.</p>
       <div class="form"><label for="faClub">Club</label>
@@ -2300,21 +2303,27 @@
   const FA_WORD = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' };
   const faMoney = (price) => `${(price / 10).toFixed(1).replace('.0', '')}M`;
   let faRows = [], faBefore = ''; // the season that the points and the prices come from
+  const FA_BELOW = { SLM: 'Super League Men', SLW: 'Super League Women' }; // whose top two can come up
+  const faGame = () => $('faGameOf').value; // the league whose game this is (backend: fantasy.LEAGUES)
+  function faGameChanged() { sessionStorage.setItem('khu_admin_fantasy', faGame()); $('faClub').value = ''; faLoad(); }
   async function faLoad() {
-    try { faShow(await ask('fantasy')); } catch (e) { setKids($('faGame'), note(e.message)); setKids($('faList'), note(e.message)); return; }
+    const kept = sessionStorage.getItem('khu_admin_fantasy');
+    if (kept && [...$('faGameOf').options].some((o) => o.value === kept)) $('faGameOf').value = kept;
+    try { faShow(await ask(`fantasy?${new URLSearchParams({ game: faGame() })}`)); } catch (e) { setKids($('faGame'), note(e.message)); setKids($('faList'), note(e.message)); return; }
     faPlayers();
   }
   function faShow(d) {
     faBefore = String(Number(d.season) - 1);
+    const game = d.game || faGame(), below = Object.keys(FA_BELOW).find((lg) => lg !== game && d.clubs.some((c) => c.league === lg)) || '';
     const was = $('faClub').value, of = (league) => d.clubs.filter((c) => c.league === league);
     const options = (league) => of(league).map((c) => h('option', { value: c.club, 'data-league': league }, `${c.club}: ${c.players} in the game`));
-    setKids($('faClub'), opt('', 'Choose'), h('optgroup', { label: 'Premier League Men' }, options('PLM')), h('optgroup', { label: 'Super League Men, for the two that come up' }, options('SLM')));
+    setKids($('faClub'), opt('', 'Choose'), h('optgroup', { label: d.league || game }, options(game)), below && h('optgroup', { label: `${FA_BELOW[below]}, for the two that come up` }, options(below)));
     $('faClub').value = was;
     const button = (text, body, question, plain) => h('button', { type: 'button', class: 'btn' + (plain ? ' plain' : ''), onclick: () => { if (confirm(question)) faDecide(body); } }, text);
-    const open = button('Open the game for fans', { open: true }, 'Open the game for all fans now?');
+    const open = button('Open the game for fans', { open: true }, `Open the ${d.league || game} game for all fans now?`);
     open.disabled = !!d.missing;
     setKids($('faGame'),
-      h('h3', {}, `Season ${d.season}`),
+      h('h3', {}, `${d.league || game}, season ${d.season}`),
       h('p', { class: d.open ? 'now' : 'hint' }, d.open ? `Open. ${d.fans} ${d.fans === 1 ? 'fan has' : 'fans have'} a team.` : 'Not open yet: fans read "Opens soon", and the rules.'),
       Object.entries(FA_WORD).map(([pos, word]) => h('div', { class: 'num-line' }, h('span', {}, `${word}s in the game`), h('b', {}, String(d.players[pos])))),
       !d.open && d.missing && h('p', { class: 'warn-text' }, d.missing),
@@ -2327,11 +2336,11 @@
       return h('label', { class: 'tick' }, box, c.club);
     };
     setKids($('faClubs'), d.leaving.length > 0 && h('p', { class: 'warn-text' }, `${d.leaving.join(' and ')} were last in ${faBefore}. If they go down, take them out here.`),
-      of('PLM').map(tick), of('SLM').filter((c) => c.inside).map(tick),
-      h('details', { class: 'more' }, h('summary', {}, 'Put in a club of the Super League'), of('SLM').filter((c) => !c.inside).map(tick)));
+      of(game).map(tick), below && of(below).filter((c) => c.inside).map(tick),
+      below && h('details', { class: 'more' }, h('summary', {}, `Put in a club of the ${FA_BELOW[below]}`), of(below).filter((c) => !c.inside).map(tick)));
   }
   async function faDecide(body) {
-    try { faShow(await ask('fantasy', body)); } catch (e) { toast(e.message, true); faLoad(); }
+    try { faShow(await ask('fantasy', { game: faGame(), ...body })); } catch (e) { toast(e.message, true); faLoad(); }
   }
   async function faPlayers() {
     const club = $('faClub').value, box = $('faList');
@@ -2340,7 +2349,7 @@
     if (!club) { setKids(box); return; }
     if (box.dataset.club !== club) setKids(box, note('Loading…'));
     try {
-      const d = await ask(`fantasy/players?${new URLSearchParams({ club, league: $('faClub').selectedOptions[0].dataset.league })}`);
+      const d = await ask(`fantasy/players?${new URLSearchParams({ club, league: $('faClub').selectedOptions[0].dataset.league, game: faGame() })}`);
       if ($('faClub').value !== club) return; // another club was chosen meanwhile
       faRows = d.players;
       box.dataset.club = club;
@@ -2353,7 +2362,7 @@
     const row = h('div', { class: 'fa-row' });
     const save = async (what) => {
       row.querySelectorAll('button, input').forEach((b) => { b.disabled = true; });
-      try { Object.assign(p, await ask('fantasy/players', { club, name: p.name, id: p.id, n: p.n || 0, ...what })); } catch (e) { toast(e.message, true); }
+      try { Object.assign(p, await ask('fantasy/players', { club, name: p.name, id: p.id, n: p.n || 0, game: faGame(), ...what })); } catch (e) { toast(e.message, true); }
       draw();
       if ($('faClub').value === club) $('faClub').selectedOptions[0].textContent = `${club}: ${faRows.filter((x) => x.inside).length} in the game`;
     };
@@ -2375,7 +2384,7 @@
     if (!name || !pos) { showMsg(msg, 'Type the name and choose where he plays.', true); return; }
     $('faAddBtn').disabled = true;
     try {
-      const d = await ask('fantasy/players', { club, league: $('faClub').selectedOptions[0].dataset.league, name, pos, new: true, price: $('faPrice').value ? Number($('faPrice').value) : null });
+      const d = await ask('fantasy/players', { club, league: $('faClub').selectedOptions[0].dataset.league, game: faGame(), name, pos, new: true, price: $('faPrice').value ? Number($('faPrice').value) : null });
       ['faName', 'faPrice'].forEach((id) => { $(id).value = ''; });
       await faLoad();
       showMsg(msg, `${name} is in the game at ${faMoney(d.price)}.`);

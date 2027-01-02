@@ -17,7 +17,7 @@ export default function HomeGames() {
   const openPage = useContext(OpenPageContext);
   if (!openPage) return null;
   const games = [
-    [{ type: "fantasy", view: "team" }, "Fantasy hockey", "Pick eleven Premier League players. They score for you.", PITCH],
+    [{ type: "fantasy", view: "team" }, "Fantasy hockey", "Pick eleven hockey players. They score for you.", PITCH],
     [{ type: "predict", view: "games" }, "Predictions", "Say how the next games end, before they start.", <><i>2</i><i>1</i></>],
   ];
   return (
