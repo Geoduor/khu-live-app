@@ -18,7 +18,8 @@ from datetime import date, timedelta
 import predictions
 from predictions import Refused
 
-LEAGUE = "PLM"
+LEAGUE = "PLM"           # the league a call is for when it names none: the game was for this league only at first
+LEAGUES = ("PLM", "PLW", "SLM", "SLW")  # one game each, with its own players, teams, weeks and tables
 BUDGET = 1000            # every price is in tenths of a million
 LEAST, MOST = 30, 200    # that a player can cost
 FROM_CLUB = 3            # players of one club in a team
@@ -41,7 +42,7 @@ predictions.TABLES += (
 )
 FIELDS = ("club", "name", "player_id", "pos", "price", "by_hand", "last", "inside")  # of a player: by_hand: the admin set the price; last: points of the season before
 _run, _lock = predictions._run, predictions._lock
-_kept = {}  # "game", "players" and the teams of each season, read from the database once
+_kept = {}  # "<league> game", "<league> players" and "<league> teams <season>", read from the database once
 version = 0  # goes up with every change of the admin's
 
 
@@ -135,110 +136,121 @@ def _read(db, what: str, load):
         return _kept[what]
 
 
-def about(db) -> dict:
-    """What the admin decided: {open, season, clubs: {club: in the game or not, where the league's table does not say it}}."""
+def about(db, league: str = LEAGUE) -> dict:
+    """What the admin decided for a league: {open, season, clubs: {club: in the game or not, where the league's table does
+    not say it}}."""
     def load(conn):
-        r = conn.execute("SELECT data FROM fantasy_game WHERE league = ?", (LEAGUE,)).fetchone()
+        r = conn.execute("SELECT data FROM fantasy_game WHERE league = ?", (league,)).fetchone()
         return json.loads(r["data"]) if r else {}
-    return {"open": False, "season": "", "clubs": {}, **_read(db, "game", load)}
+    return {"open": False, "season": "", "clubs": {}, **_read(db, f"{league} game", load)}
 
 
-def decide(db, **what) -> dict:
+def decide(db, league: str = LEAGUE, **what) -> dict:
     global version
-    now = {**about(db), **what}
+    now = {**about(db, league), **what}
     _run(db, lambda conn: conn.execute("INSERT INTO fantasy_game (league, data) VALUES (?,?) ON CONFLICT(league) DO UPDATE SET data=excluded.data",
-                                       (LEAGUE, json.dumps(now, ensure_ascii=False))), write=True)
+                                       (league, json.dumps(now, ensure_ascii=False))), write=True)
     with _lock:
-        _kept["game"] = now
+        _kept[f"{league} game"] = now
         version += 1
     return now
 
 
-def players(db) -> dict:
-    """{n: {n, club, name, player_id, pos, price, by_hand, last, inside}} of everybody who is or was in the game. n stays the
-    same whatever is corrected: the teams know a player by it."""
-    load = lambda conn: {r["n"]: {"n": r["n"], **{k: r[k] for k in FIELDS}} for r in conn.execute("SELECT * FROM fantasy_players WHERE league = ?", (LEAGUE,)).fetchall()}
+def players(db, league: str = LEAGUE) -> dict:
+    """{n: {n, club, name, player_id, pos, price, by_hand, last, inside}} of everybody who is or was in a league's game. n
+    stays the same whatever is corrected, and is never used twice, in no league: the teams know a player by it."""
+    load = lambda conn: {r["n"]: {"n": r["n"], **{k: r[k] for k in FIELDS}} for r in conn.execute("SELECT * FROM fantasy_players WHERE league = ?", (league,)).fetchall()}
     with _lock:
-        return dict(_read(db, "players", load))
+        return dict(_read(db, f"{league} players", load))
 
 
 def position(db, ids) -> str:
-    """Where the game says that somebody plays, by any id of his page in the app: "Defender", or ""."""
-    return next((WORDS[r["pos"]] for r in players(db).values() if r["player_id"] in ids and r["inside"]), "")
+    """Where a game says that somebody plays, by any id of his page in the app: "Defender", or ""."""
+    return next((WORDS[r["pos"]] for league in LEAGUES for r in players(db, league).values() if r["player_id"] in ids and r["inside"]), "")
 
 
-def put(db, rows: list) -> list:
-    """Save players, new ones without an n. Returns them as they are now."""
+def put(db, rows: list, league: str = LEAGUE) -> list:
+    """Save players of a league, new ones without an n. Returns them as they are now."""
     global version
     with _lock:
-        last, out = max(players(db), default=0), []
+        mine = _read(db, f"{league} players", lambda conn: {r["n"]: {"n": r["n"], **{k: r[k] for k in FIELDS}} for r in conn.execute("SELECT * FROM fantasy_players WHERE league = ?", (league,)).fetchall()})
+        taken = _run(db, lambda conn: conn.execute("SELECT MAX(n) AS n FROM fantasy_players").fetchone()["n"]) or 0  # n is shared by all leagues
+        last, out = max(taken, max(mine, default=0)), []
         for r in rows:
             last += not r.get("n")
             out.append({"n": r.get("n") or last, **{k: r[k] for k in FIELDS}, "by_hand": int(r["by_hand"]), "inside": int(r["inside"])})
         sets = ", ".join(f"{k}=excluded.{k}" for k in FIELDS)
         _run(db, lambda conn: [conn.execute(f"INSERT INTO fantasy_players (n, league, {', '.join(FIELDS)}) VALUES (?,?{',?' * len(FIELDS)}) ON CONFLICT(n) DO UPDATE SET {sets}",
-                                            (r["n"], LEAGUE, *(r[k] for k in FIELDS))) for r in out], write=True)
-        _kept["players"].update({r["n"]: r for r in out})
+                                            (r["n"], league, *(r[k] for k in FIELDS))) for r in out], write=True)
+        mine.update({r["n"]: r for r in out})
         version += 1
     return out
 
 
-def teams(db, season: str) -> dict:
-    """{fan: {the week from which it counts, "" for the start of the season: {players, captain}}}"""
+def teams(db, season: str, league: str = LEAGUE) -> dict:
+    """{fan: {the week from which it counts, "" for the start of the season: {players, captain}}} of a league's game."""
     def load(conn):
         out = {}
-        for r in conn.execute("SELECT player, week, team FROM fantasy_teams WHERE league = ? AND season = ?", (LEAGUE, season)).fetchall():
+        for r in conn.execute("SELECT player, week, team FROM fantasy_teams WHERE league = ? AND season = ?", (league, season)).fetchall():
             out.setdefault(r["player"], {})[r["week"]] = json.loads(r["team"])
         return out
     with _lock:
-        return {fan: dict(mine) for fan, mine in _read(db, f"teams {season}", load).items()}
+        return {fan: dict(mine) for fan, mine in _read(db, f"{league} teams {season}", load).items()}
 
 
-def team_of(db, season: str, player: str) -> dict:
-    teams_ = _kept.get(f"teams {season}")
-    return dict((teams(db, season) if teams_ is None else teams_).get(player) or {})
+def team_of(db, season: str, player: str, league: str = LEAGUE) -> dict:
+    teams_ = _kept.get(f"{league} teams {season}")
+    return dict((teams(db, season, league) if teams_ is None else teams_).get(player) or {})
 
 
-def save(db, season: str, player: str, week: str, team: dict):
+def save(db, season: str, player: str, week: str, team: dict, league: str = LEAGUE):
     """Keep somebody's team from this week on, in place of the one kept for it before."""
     team = {"players": team["players"], "captain": team["captain"]}
-    team_of(db, season, player)  # the teams of the season are read
+    team_of(db, season, player, league)  # the teams of the season are read
     _run(db, lambda conn: conn.execute("""INSERT INTO fantasy_teams (league, season, player, week, team) VALUES (?,?,?,?,?)
                                           ON CONFLICT(league, season, player, week) DO UPDATE SET team=excluded.team""",
-                                       (LEAGUE, season, player, week, json.dumps(team, separators=(",", ":")))), write=True)
+                                       (league, season, player, week, json.dumps(team, separators=(",", ":")))), write=True)
     with _lock:
-        _kept[f"teams {season}"].setdefault(player, {})[week] = team
+        _kept[f"{league} teams {season}"].setdefault(player, {})[week] = team
 
 
 def forget(db, player: str):
-    """Everything of a fan."""
+    """Everything of a fan, in every league."""
     _run(db, lambda conn: conn.execute("DELETE FROM fantasy_teams WHERE player = ?", (player,)), write=True)
     with _lock:
         for what in _kept:
-            if what.startswith("teams "):
+            if " teams " in what:
                 _kept[what].pop(player, None)
 
 
 def tidy(db, today: date):
-    """The teams of a season go a year after it."""
+    """The teams of a season go a year after it, in every league."""
     before = str(today.year - 1)
     _run(db, lambda conn: conn.execute("DELETE FROM fantasy_teams WHERE season < ?", (before,)), write=True)
     with _lock:
-        for what in [w for w in _kept if w.startswith("teams ") and w[6:] < before]:
+        for what in [w for w in _kept if " teams " in w and w.rsplit(" ", 1)[1] < before]:
             del _kept[what]
 
 
 # ── Backup: what the admin entered. The fans' teams are not in it, as their predictions are not. ──
 def export_all(db) -> dict:
-    return {"game": about(db), "players": list(players(db).values())}
+    """{league: {game, players}} of every league the admin has started. A backup from before the leagues holds the one
+    game as {game, players}: restore() reads both."""
+    return {league: {"game": about(db, league), "players": list(players(db, league).values())} for league in LEAGUES if players(db, league) or about(db, league)["season"]}
 
 
 def restore(db, data) -> int:
-    """Only into a game that has no players yet."""
-    rows = [r for r in (data or {}).get("players") or [] if isinstance(r, dict) and r.get("pos") in WORDS and isinstance(r.get("n"), int) and all(k in r for k in FIELDS)]
-    if not rows or players(db):
-        return 0
-    put(db, rows)
-    game = data.get("game") or {}
-    decide(db, open=bool(game.get("open")), season=str(game.get("season") or "")[:4], clubs={str(c)[:120]: bool(on) for c, on in (game.get("clubs") or {}).items()})
-    return len(rows)
+    """Each league only into a game that has no players yet. Returns how many players came back."""
+    data = data if isinstance(data, dict) else {}
+    parts = {LEAGUE: data} if "players" in data else {lg: data.get(lg) for lg in LEAGUES}
+    back = 0
+    for league, part in parts.items():
+        part = part if isinstance(part, dict) else {}
+        rows = [r for r in part.get("players") or [] if isinstance(r, dict) and r.get("pos") in WORDS and isinstance(r.get("n"), int) and all(k in r for k in FIELDS)]
+        if not rows or players(db, league):
+            continue
+        put(db, rows, league)
+        game = part.get("game") or {}
+        decide(db, league, open=bool(game.get("open")), season=str(game.get("season") or "")[:4], clubs={str(c)[:120]: bool(on) for c, on in (game.get("clubs") or {}).items()})
+        back += len(rows)
+    return back

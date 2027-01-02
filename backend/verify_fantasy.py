@@ -190,7 +190,7 @@ c.request("DELETE", f"/api/admin/players/profile/{P[(CLUBS[4], name(4, 0))]['pla
 check("who is removed from the app is out of the game", fa.players(db)[n(4, 0)]["inside"] == 0)
 
 print("6. Next season, backup, leaving")
-copy = json.loads(json.dumps(__import__("backup").build_backup()["fantasy"]))
+copy = json.loads(json.dumps(__import__("backup").build_backup()["fantasy"][fa.LEAGUE]))
 check("the backup has what the admin entered and no fan's team", len(copy["players"]) == len(fa.players(db)) and copy["game"]["open"] and pr.who(phone(1)["x-player"]) not in json.dumps(copy))
 main.cache["standings"]["premier_league_men"] = table(CLUBS, 10)
 main._fantasy_kept.clear()
@@ -216,6 +216,44 @@ fa.tidy(db, date(2028, 2, 1))
 check("teams go a year after their season", fa.teams(db, "2026") == {} and not db.get_connection().execute("SELECT 1 FROM fantasy_teams WHERE season = '2026'").fetchone())
 copy["players"][0]["price"] = 95
 conn = db.get_connection(); conn.execute("DELETE FROM fantasy_players"); conn.execute("DELETE FROM fantasy_game"); conn.commit(); conn.close(); fa._kept.clear()
-check("and a backup brings the game back", fa.restore(db, copy) == len(copy["players"]) and fa.about(db)["open"] and fa.players(db)[copy["players"][0]["n"]]["price"] == 95 and fa.restore(db, copy) == 0 and fa.restore(db, None) == 0)
+check("and a backup brings the game back, also one from before the leagues", fa.restore(db, copy) == len(copy["players"]) and fa.about(db)["open"] and fa.players(db)[copy["players"][0]["n"]]["price"] == 95 and fa.restore(db, copy) == 0 and fa.restore(db, None) == 0)
+
+print("7. One game per league")
+main._rate_hits.clear(); main._fantasy_kept.clear()
+WCLUBS = ["Blazers Hockey Club", "Lakers Hockey Club", "Strathmore University Ladies", "Kisumu Queens", "USIU – A Ladies"]
+WLINE = ["GK", "DEF", "DEF", "DEF", "MID", "MID", "MID", "FWD", "FWD"]
+wname = lambda club, i: f"{FIRST[i % 6]}a {LAST[club]} {i}"
+main.cache["standings"]["premier_league_women"] = table(WCLUBS, short="PLW")
+pl.save(db, str(main._year_of("PLW")), "PLW", {club: [[f"w-{k}-{i}", wname(k, i), i + 1] for i in range(len(WLINE))] for k, club in enumerate(WCLUBS)})
+wpublic = lambda: c.get("/api/fantasy", params={"league": "PLW"}).json()
+men_before = {x["n"] for x in public()["players"]}
+check("each league has its own game: the women's is closed while the men's is open", wpublic()["open"] is False and wpublic()["short"] == "PLW" and wpublic()["league"] == "Premier League Women" and public()["open"] and public()["short"] == "PLM")
+check("a league without a game is none", [c.get("/api/fantasy", params={"league": "XYZ"}).status_code, c.get("/api/admin/fantasy", params={"game": "NLM"}, headers=ADMIN).status_code] == [404, 404])
+def wsquad(club): return {p["name"]: p for p in c.get("/api/admin/fantasy/players", params={"club": club, "league": "PLW", "game": "PLW"}, headers=ADMIN).json()["players"]}
+for k, club in enumerate(WCLUBS):
+    s = wsquad(club)
+    for i, pos in enumerate(WLINE):
+        put(club=club, name=wname(k, i), id=s[wname(k, i)]["id"], pos=pos, game="PLW")
+W = {(r["club"], r["name"]): r for r in fa.players(db, "PLW").values()}
+wn = lambda k, i: W[(WCLUBS[k], wname(k, i))]["n"]
+check("the admin fills it by itself, and a number is never used by two leagues", len(W) == 45 and not {r["n"] for r in W.values()} & set(fa.players(db)) and min(r["n"] for r in W.values()) > max(fa.players(db)), sorted(r["n"] for r in W.values())[:3])
+check("the men's game has not changed", {x["n"] for x in public()["players"]} == men_before and all(r["club"] not in WCLUBS for r in fa.players(db).values()))
+g = c.post("/api/admin/fantasy", json={"game": "PLW", "open": True}, headers=ADMIN)
+check("the women's game opens on its own", g.status_code == 200 and g.json()["open"] and g.json()["game"] == "PLW" and wpublic()["open"] and len(wpublic()["players"]) == 45, g.text)
+lg = {x["short"]: x["open"] for x in c.get("/api/fantasy/leagues").json()["leagues"]}
+check("the app learns which leagues have an open game", lg == {"PLM": True, "PLW": True, "SLM": False, "SLW": False}, lg)
+wteam = [wn(0, 0), wn(1, 1), wn(1, 2), wn(2, 1), wn(2, 2), wn(3, 4), wn(3, 5), wn(4, 4), wn(4, 7), wn(0, 7), wn(0, 8)]  # 4-3-3
+r = c.post("/api/fantasy", params={"league": "PLW"}, json={"players": wteam, "captain": wn(4, 7)}, headers=phone(5))
+wme = lambda who=5: c.get("/api/fantasy/me", params={"league": "PLW"}, headers=phone(who)).json()
+check("a team in the women's game", r.status_code == 200 and wme()["team"]["players"] == wteam and me(5)["team"] is None, r.text)
+mixed = [*wteam[:10], max(fa.players(db))]
+check("with no player of another league", c.post("/api/fantasy", params={"league": "PLW"}, json={"players": mixed, "captain": mixed[0]}, headers=phone(5)).status_code == 400)
+G2 = c.post("/api/predict/groups", json={"name": "Club", "nick": "Akinyi"}, headers=phone(5)).json()
+c.post(f"/api/predict/groups/{G2['code']}/join", json={"nick": "Wanjiru"}, headers=phone(6))
+grp = c.get(f"/api/predict/groups/{G2['code']}", headers=phone(6)).json()
+check("a group has a table for each open game, and the men's as before", set(grp["fantasy_games"]) == {"PLM", "PLW"} and grp["fantasy"] == grp["fantasy_games"]["PLM"] and grp["fantasy_games"]["PLW"]["season"][0]["nick"] in ("Akinyi", "Wanjiru"), grp.get("fantasy_games"))
+both = json.loads(json.dumps(__import__("backup").build_backup()["fantasy"]))
+conn = db.get_connection(); conn.execute("DELETE FROM fantasy_players"); conn.execute("DELETE FROM fantasy_game"); conn.commit(); conn.close(); fa._kept.clear()
+check("a backup brings every league's game back", set(both) == {"PLM", "PLW"} and fa.restore(db, both) == len(both["PLM"]["players"]) + 45 and fa.about(db, "PLW")["open"] and len(fa.players(db, "PLW")) == 45 and fa.players(db))
 
 print("\nALL PASSED" if not fails else f"\n{len(fails)} FAILED: " + "; ".join(fails)); sys.exit(bool(fails))
