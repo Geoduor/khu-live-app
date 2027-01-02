@@ -4820,8 +4820,8 @@ def admin_save_player_profile(payload: PlayerProfileInput, x_admin_token: str = 
         raise HTTPException(status_code=422, detail=str(e))
     _plists.set_hidden(db, pid, False)
     _search_list.cache_clear()
-    if league["short"] == _fantasy.LEAGUE:
-        _fantasy_profile_saved(payload.existing_id, pid)
+    if league["short"] in _fantasy.LEAGUES:
+        _fantasy_profile_saved(payload.existing_id, pid, league["short"])
     logger.info(f"Player profile saved by {who}: {pid}")
     return {"message": f"Saved the profile for {payload.player_name.strip()}.", "player_id": pid}
 
@@ -4836,7 +4836,8 @@ def admin_delete_player_profile(player_id: str, x_admin_token: str = Header(defa
     if not _pp.delete_profile(pid) and not listed:
         raise HTTPException(status_code=404, detail="That player is not on the app.")
     _plists.set_hidden(db, pid, True)
-    _fantasy.put(db, [{**r, "inside": 0} for r in _fantasy.players(db).values() if r["player_id"] == pid])
+    for game in _fantasy.LEAGUES:
+        _fantasy.put(db, [{**r, "inside": 0} for r in _fantasy.players(db, game).values() if r["player_id"] == pid], game)
     _season_index["at"] = 0
     _search_list.cache_clear()
     return {"message": "Removed from the app. If KHU's website still names this player, the app leaves the name out. To show them again, save them with the form."}
@@ -8614,8 +8615,11 @@ def _group_view(g: dict, me: str) -> dict:
         said.setdefault(x["game"], []).append({"nick": names[x["player"]]["nick"], **({"me": True} if x["player"] == me else {}), "said": x["said"], "points": x["points"]})
     out["games"] = [{"game": game, **_shown(known[game]), "said": sorted(said[game], key=lambda x: (-(x["points"] or 0), x["nick"].casefold()))}
                     for game in started if game in said][:GAMES_IN_A_GROUP]
-    if _fantasy.about(db)["open"]:
-        out["fantasy"] = _fantasy_in_group(people, me)
+    games = {game: _fantasy_in_group(people, me, game) for game in _fantasy.LEAGUES if _fantasy.about(db, game)["open"]}
+    if games:
+        out["fantasy_games"] = games  # each league's game that is open
+    if _fantasy.LEAGUE in games:
+        out["fantasy"] = games[_fantasy.LEAGUE]  # as before the leagues, for an app that has not been updated
     return {**out, "owner": people[0]["player"] == me}
 
 
@@ -8749,53 +8753,62 @@ def _predictions_job():
 # ── Fantasy hockey (fantasy.py) ──
 FANTASY_FANS = 20000  # the teams are kept in memory
 _NOT_PLAYED = ("postponed", "cancelled", "suspended", "abandoned")
-_fantasy_kept = {}    # what follows from the games, worked out at most once a minute
+_fantasy_kept = {}    # {league: what follows from its games}, worked out at most once a minute
+_FANTASY_BELOW = {"PLM": "SLM", "PLW": "SLW"}  # the league whose top two can come up into a game's league
+
+
+def _fantasy_league(league: str) -> str:
+    """The game a request is for, by its league's short name; 404 for one that has none."""
+    game = (league or _fantasy.LEAGUE).strip().upper()
+    if game not in _fantasy.LEAGUES:
+        raise HTTPException(status_code=404, detail="There is no fantasy hockey for that league.")
+    return game
 _fantasy_alike = functools.lru_cache(maxsize=20000)(_plists.alike)
 
 
-def _fantasy_table() -> list:
+def _fantasy_table(league: str) -> list:
     """The rows of the league's table."""
-    return [r for b in cache["standings"].values() if b.get("short") == _fantasy.LEAGUE for r in b.get("standings") or [] if r.get("team") and not r.get("is_placeholder")]
+    return [r for b in cache["standings"].values() if b.get("short") == league for r in b.get("standings") or [] if r.get("team") and not r.get("is_placeholder")]
 
 
-def _fantasy_clubs() -> list:
-    """The clubs in the game: those of the league's table that the admin has not taken out, and any he has put in."""
-    said, table = _fantasy.about(db)["clubs"], [r["team"] for r in _fantasy_table()] or sorted({r["club"] for r in _fantasy.players(db).values()})
+def _fantasy_clubs(league: str) -> list:
+    """The clubs in a league's game: those of the league's table that the admin has not taken out, and any he has put in."""
+    said, table = _fantasy.about(db, league)["clubs"], [r["team"] for r in _fantasy_table(league)] or sorted({r["club"] for r in _fantasy.players(db, league).values()})
     return [c for c in table if said.get(c, True)] + sorted(c for c, inside in said.items() if inside and c not in table)
 
 
-def _fantasy_season() -> str:
+def _fantasy_season(league: str) -> str:
     """The season to play for: the league's own, or the next one when nearly all of its games are played."""
-    rows, year = _fantasy_table(), int(_year_of(_fantasy.LEAGUE))
+    rows, year = _fantasy_table(league), int(_year_of(league))
     return str(year + (len(rows) > 3 and sum(int(r.get("played") or 0) for r in rows) / 2 >= 0.95 * len(rows) * (len(rows) - 1)))
 
 
-def _fantasy_games(season: str) -> list:
+def _fantasy_games(season: str, league: str) -> list:
     """The league's games of a season that were played to the end, oldest first, with their goals, cards and `day`. An awarded
     game was not played: nobody gets points for it."""
-    now, out = season == _year_of(_fantasy.LEAGUE), []
+    now, out = season == _year_of(league), []
     for m in _with_status((cache.get("fixtures_results") or {}).get("results") or [] if now else _th.games(db.load_played_archive)):
         day = _parse_match_date(m.get("date") or "")
-        if ((m.get("league_short") or "").upper() == _fantasy.LEAGUE and (_season_of(m) if now else m["season"]) == season and day != datetime.min
+        if ((m.get("league_short") or "").upper() == league and (_season_of(m) if now else m["season"]) == season and day != datetime.min
                 and m.get("home_team") and m.get("away_team") and m.get("home_score") is not None and m.get("away_score") is not None
                 and (m.get("status_info") or {}).get("status") not in (*_NOT_PLAYED, "awarded")):
             out.append({**_with_sheet(m), "day": day.date()})
     return sorted(out, key=lambda m: m["day"])
 
 
-def _fantasy_add_up(rows: list, season: str) -> list:
+def _fantasy_add_up(rows: list, season: str, league: str) -> list:
     """For each of these players, in the same order, his club's games of a season: [{date, opponent, home, score, why}]. A
     match sheet means a player by his page at KHU or by his name, also when it is spelt another way."""
     person, clubs, out = {pid: p["ids"] for p in _plists.people(db) for pid in p["ids"]}, collections.defaultdict(list), [[] for _ in rows]
     for i, r in enumerate(rows):
         clubs[r["club"]].append((i, r, person.get(r["player_id"]) or {r["player_id"]}))
     club_of = functools.lru_cache(maxsize=None)(lambda team: next((c for c in clubs if _th_same_team(c, team)), ""))
-    for m in _fantasy_games(season):
+    for m in _fantasy_games(season, league):
         for side, other in (("home", "away"), ("away", "home")):
             here, did = clubs.get(club_of(m[f"{side}_team"]), []), collections.defaultdict(list)
             for x in [x for x in [*m["scorers"], *m["cards"]] if here and x.get("team") == side]:
                 name = x["player_name"].strip().lower()
-                pid = x.get("player_id") or _pp.player_id(_fantasy.LEAGUE, m[f"{side}_team"], name)
+                pid = x.get("player_id") or _pp.player_id(league, m[f"{side}_team"], name)
                 sure = [i for i, r, ids in here if pid in ids or r["name"].lower() == name]
                 near = sure or [i for i, r, _ in here if _fantasy_alike(name, r["name"].lower())]
                 for i in near if sure or len(near) == 1 else ():
@@ -8810,30 +8823,30 @@ def _fantasy_total(games: list) -> int:
     return sum(points for g in games for _, _, points in g["why"])
 
 
-def _fantasy_priced(rows: list) -> list:
+def _fantasy_priced(rows: list, league: str) -> list:
     """These players with their points of the season before and, unless the admin set one, the price that follows from them. A
     club that was in another league then counts like the third from below."""
-    before = str(int(_fantasy.about(db)["season"] or _fantasy_season()) - 1)
-    clubs = sorted({m[f"{side}_team"] for m in _fantasy_games(before) for side in ("home", "away")})
-    level = {pos: sorted(map(_fantasy_total, _fantasy_add_up([{"club": c, "name": "", "player_id": "", "pos": pos} for c in clubs], before)))[:3][-1:] for pos in {r["pos"] for r in rows}}
+    before = str(int(_fantasy.about(db, league)["season"] or _fantasy_season(league)) - 1)
+    clubs = sorted({m[f"{side}_team"] for m in _fantasy_games(before, league) for side in ("home", "away")})
+    level = {pos: sorted(map(_fantasy_total, _fantasy_add_up([{"club": c, "name": "", "player_id": "", "pos": pos} for c in clubs], before, league)))[:3][-1:] for pos in {r["pos"] for r in rows}}
     out = []
-    for r, games in zip(rows, _fantasy_add_up(rows, before)):
+    for r, games in zip(rows, _fantasy_add_up(rows, before, league)):
         last = _fantasy_total(games) if games else None
         out.append({**r, "last": last, "price": r["price"] if r["by_hand"] else _fantasy.price_for(last if games else (level[r["pos"]] or [0])[0])})
     return out
 
 
-def _fantasy_state() -> dict:
-    """What follows from the games: `games` of each player, his points by week, the tables of the fans, which week was the last
-    to start (`locked`, "" before the first) and the one after it (`next`)."""
-    now, about, fr = _kenya_time(), _fantasy.about(db), cache.get("fixtures_results") or {}
-    key = (now.strftime("%Y-%m-%d %H:%M"), _fantasy.version, id(fr))
-    if _fantasy_kept.get("key") == key:
-        return _fantasy_kept["state"]
-    season, rows, starts = about["season"], _fantasy.players(db), []
+def _fantasy_state(league: str) -> dict:
+    """What follows from a league's games: `games` of each player, his points by week, the tables of the fans, which week was
+    the last to start (`locked`, "" before the first) and the one after it (`next`)."""
+    now, about, fr = _kenya_time(), _fantasy.about(db, league), cache.get("fixtures_results") or {}
+    key, kept = (now.strftime("%Y-%m-%d %H:%M"), _fantasy.version, id(fr)), _fantasy_kept.setdefault(league, {})
+    if kept.get("key") == key:
+        return kept["state"]
+    season, rows, starts = about["season"], _fantasy.players(db, league), []
     for m in _with_status([m for part in ("fixtures", "live", "results") for m in fr.get(part) or []]):
         start = _parse_match_date(m.get("date") or "")
-        if (m.get("league_short") or "").upper() == _fantasy.LEAGUE and start != datetime.min and _season_of(m) == season and (m.get("status_info") or {}).get("status") not in _NOT_PLAYED:
+        if (m.get("league_short") or "").upper() == league and start != datetime.min and _season_of(m) == season and (m.get("status_info") or {}).get("status") not in _NOT_PLAYED:
             starts.append((start, m))
     days, week_of = {}, lambda start: _fantasy.week_of(start.date())
     for start, _ in sorted(starts, key=lambda s: s[0]):
@@ -8841,28 +8854,36 @@ def _fantasy_state() -> dict:
     locked = max((week_of(start) for start, _ in starts if start <= now), default="")
     ahead = min((week_of(start) for start, _ in starts if start > now and week_of(start) > locked), default="")
     coming = sorted(((start, m) for start, m in starts if week_of(start) == ahead), key=lambda s: s[0])
-    games = dict(zip(rows, _fantasy_add_up(list(rows.values()), season)))
+    games = dict(zip(rows, _fantasy_add_up(list(rows.values()), season, league)))
     weeks = {w: collections.Counter() for w in days if w <= locked}
     for n, played in games.items():
         for g in played:
             weeks.setdefault(_fantasy.week_of(datetime.fromisoformat(g["date"]).date()), collections.Counter())[n] += _fantasy_total([g])
-    of_season, of_week = _fantasy.table(_fantasy.teams(db, season), weeks)
-    state = {"season": season, "clubs": _fantasy_clubs(), "rows": rows, "games": games, "weeks": weeks, "days": days, "locked": locked, "tables": {"season": of_season, "week": of_week},
+    of_season, of_week = _fantasy.table(_fantasy.teams(db, season, league), weeks)
+    state = {"league": league, "season": season, "clubs": _fantasy_clubs(league), "rows": rows, "games": games, "weeks": weeks, "days": days, "locked": locked, "tables": {"season": of_season, "week": of_week},
              "next": {"week": ahead, "days": days[ahead], "closes": int(coming[0][0].replace(tzinfo=_seo.EAT).timestamp()), "games": [m for _, m in coming]} if ahead else None}
-    _fantasy_kept.update(key=key, state=state)
+    kept.update(key=key, state=state)
     return state
 
 
-@app.get("/api/fantasy")
-def fantasy_hockey(request: Request):
-    """The game, the same for everybody: its rules, the clubs, the players with prices and points, and the week to come."""
+@app.get("/api/fantasy/leagues")
+def fantasy_leagues(request: Request):
+    """The leagues that have a game, and which of them are open."""
     _rate_limit(request, "fantasy-read", 120, 60)
-    about = _fantasy.about(db)
-    out = {"open": about["open"], "season": about["season"] or _fantasy_season(), "league": LEAGUES_BY_SHORT[_fantasy.LEAGUE]["name"], "rules": _fantasy.rules(), "now": int(time.time())}
+    return {"leagues": [{"short": game, "name": LEAGUES_BY_SHORT[game]["name"], "open": _fantasy.about(db, game)["open"]} for game in _fantasy.LEAGUES if game in LEAGUES_BY_SHORT]}
+
+
+@app.get("/api/fantasy")
+def fantasy_hockey(request: Request, league: str = Query(default=_fantasy.LEAGUE, max_length=4)):
+    """A league's game, the same for everybody: its rules, the clubs, the players with prices and points, and the week to come."""
+    _rate_limit(request, "fantasy-read", 120, 60)
+    game = _fantasy_league(league)
+    about = _fantasy.about(db, game)
+    out = {"open": about["open"], "season": about["season"] or _fantasy_season(game), "short": game, "league": LEAGUES_BY_SHORT[game]["name"], "rules": _fantasy.rules(), "now": int(time.time())}
     if not about["open"]:
         return out
-    s, profiles = _fantasy_state(), _pp.load_profiles()
-    picked = {n for mine in _fantasy.teams(db, s["season"]).values() for team in mine.values() for n in team["players"]}
+    s, profiles = _fantasy_state(game), _pp.load_profiles()
+    picked = {n for mine in _fantasy.teams(db, s["season"], game).values() for team in mine.values() for n in team["players"]}
     inside = lambda r: r["inside"] and r["club"] in s["clubs"]
     rows = [r for r in s["rows"].values() if inside(r) or r["n"] in picked]
     clubs = {c: i for i, c in enumerate([*s["clubs"], *sorted({r["club"] for r in rows} - set(s["clubs"]))])}
@@ -8870,15 +8891,16 @@ def fantasy_hockey(request: Request):
     week = s["weeks"].get(s["locked"], {})
     players = [{"n": r["n"], "name": r["name"], "club": clubs[r["club"]], "pos": r["pos"], "price": r["price"], "last": r["last"], "points": _fantasy_total(s["games"][r["n"]]), "week": week.get(r["n"], 0),
                 "id": r["player_id"], "photo": bool((profiles.get(r["player_id"]) or {}).get("has_photo")), **({} if inside(r) else {"out": True})} for r in rows]
-    return {**out, "clubs": [{"name": c, "logo": _badge_of(c, _fantasy.LEAGUE)} for c in clubs], "players": sorted(players, key=lambda p: (-p["price"], -p["points"], p["name"].lower())),
+    return {**out, "clubs": [{"name": c, "logo": _badge_of(c, game)} for c in clubs], "players": sorted(players, key=lambda p: (-p["price"], -p["points"], p["name"].lower())),
             "locked": s["days"].get(s["locked"]), "next": s["next"] and {**s["next"], "games": [[at(m["home_team"]), at(m["away_team"]), m["date"]] for m in s["next"]["games"]]}}
 
 
 @app.get("/api/fantasy/player/{n}")
-def fantasy_player(n: int, request: Request):
+def fantasy_player(n: int, request: Request, league: str = Query(default=_fantasy.LEAGUE, max_length=4)):
     """Where a player's points of this season come from, the newest game first."""
     _rate_limit(request, "fantasy-read", 120, 60)
-    games = _fantasy_state()["games"].get(n) if _fantasy.about(db)["open"] else None
+    game = _fantasy_league(league)
+    games = _fantasy_state(game)["games"].get(n) if _fantasy.about(db, game)["open"] else None
     if games is None:
         raise HTTPException(status_code=404, detail="No such player in the game.")
     return {"n": n, "games": games[::-1]}
@@ -8889,10 +8911,11 @@ def _fantasy_with_points(team: dict, week: str, s: dict) -> dict:
     return {"week": week, "days": s["days"].get(week), "captain": team["captain"], "points": _fantasy.points_of(team, got), "players": [[n, got.get(n, 0)] for n in team["players"]]}
 
 
-def _fantasy_mine(me: str) -> dict:
-    """A fan's side of the game: the team as saved last, the one it is changed from, the points week by week, and the places."""
-    s = _fantasy_state()
-    mine = _fantasy.team_of(db, s["season"], me)
+def _fantasy_mine(me: str, league: str) -> dict:
+    """A fan's side of a league's game: the team as saved last, the one it is changed from, the points week by week, and the
+    places."""
+    s = _fantasy_state(league)
+    mine = _fantasy.team_of(db, s["season"], me, league)
     base = _fantasy.team_for(mine, s["locked"]) if s["locked"] else None
     return {"team": mine[max(mine)] if mine else None, "base": base and base["players"],
             "weeks": [_fantasy_with_points(team, w, s) for w in sorted(s["weeks"], reverse=True) if (team := _fantasy.team_for(mine, w))],
@@ -8901,9 +8924,9 @@ def _fantasy_mine(me: str) -> dict:
 
 
 @app.get("/api/fantasy/me")
-def my_fantasy(request: Request, x_player: str = Header(default="")):
+def my_fantasy(request: Request, x_player: str = Header(default=""), league: str = Query(default=_fantasy.LEAGUE, max_length=4)):
     _rate_limit(request, "fantasy-read", 120, 60)
-    return _fantasy_mine(_player(x_player))
+    return _fantasy_mine(_player(x_player), _fantasy_league(league))
 
 
 class FantasyTeam(BaseModel):
@@ -8912,70 +8935,72 @@ class FantasyTeam(BaseModel):
 
 
 @app.post("/api/fantasy")
-def save_fantasy_team(payload: FantasyTeam, request: Request, x_player: str = Header(default="")):
-    """Save a team. It counts from the first week that has not started."""
+def save_fantasy_team(payload: FantasyTeam, request: Request, x_player: str = Header(default=""), league: str = Query(default=_fantasy.LEAGUE, max_length=4)):
+    """Save a team in a league's game. It counts from the first week that has not started."""
     _rate_limit(request, "fantasy", 60, 60)
     _rate_limit(request, "fantasy-day", PREDICTIONS_PER_ADDRESS, 86400)
-    me = _player(x_player)
-    if not _fantasy.about(db)["open"]:
+    me, game = _player(x_player), _fantasy_league(league)
+    if not _fantasy.about(db, game)["open"]:
         raise HTTPException(status_code=409, detail="The game is not open yet.")
-    s, team = _fantasy_state(), payload.model_dump()
-    mine = _fantasy.team_of(db, s["season"], me)
+    s, team = _fantasy_state(game), payload.model_dump()
+    mine = _fantasy.team_of(db, s["season"], me, game)
     try:
-        if not mine and len(_fantasy.teams(db, s["season"])) >= FANTASY_FANS:
+        if not mine and len(_fantasy.teams(db, s["season"], game)) >= FANTASY_FANS:
             raise _pred.Refused("The game is full for this season.")
         _fantasy.check(team, s["rows"], s["clubs"], mine[max(mine)] if mine else None, _fantasy.team_for(mine, s["locked"]) if s["locked"] else None)
     except _pred.Refused as e:
         _refuse(e)
-    _fantasy.save(db, s["season"], me, _fantasy.after(s["locked"]) if s["locked"] else "", team)
-    return _fantasy_mine(me)
+    _fantasy.save(db, s["season"], me, _fantasy.after(s["locked"]) if s["locked"] else "", team, game)
+    return _fantasy_mine(me, game)
 
 
-def _fantasy_in_group(people: list, me: str) -> dict:
-    """The tables of a group: this season's and that of the last week, best first. `team`: somebody's can be looked at."""
-    s, fans = _fantasy_state(), [p["player"] for p in people]
-    has = {p["player"]: bool(s["locked"] and _fantasy.team_for(_fantasy.team_of(db, s["season"], p["player"]), s["locked"])) for p in people}
+def _fantasy_in_group(people: list, me: str, league: str) -> dict:
+    """The tables of a group in a league's game: this season's and that of the last week, best first. `team`: somebody's can be
+    looked at."""
+    s, fans = _fantasy_state(league), [p["player"] for p in people]
+    has = {p["player"]: bool(s["locked"] and _fantasy.team_for(_fantasy.team_of(db, s["season"], p["player"], league), s["locked"])) for p in people}
     rows = lambda t: sorted(({"n": p["n"], "nick": p["nick"], **({"me": True} if p["player"] == me else {}), "team": has[p["player"]], **_pred.standing(t, p["player"], fans)} for p in people),
                             key=lambda r: (r["place"], r["nick"].casefold()))
     return {**{k: rows(t) for k, t in s["tables"].items()}, "days": s["days"].get(s["locked"])}
 
 
 @app.get("/api/fantasy/groups/{code}/{n}")
-def fantasy_team_in_group(code: str, n: int, request: Request, x_player: str = Header(default="")):
+def fantasy_team_in_group(code: str, n: int, request: Request, x_player: str = Header(default=""), league: str = Query(default=_fantasy.LEAGUE, max_length=4)):
     """The team that somebody in my group has in the week that started last. Before a week starts nobody sees another's team."""
     _rate_limit(request, "fantasy-read", 120, 60)
-    me, g, s = _player(x_player), _group_or_404(request, code), _fantasy_state()
+    game = _fantasy_league(league)
+    me, g, s = _player(x_player), _group_or_404(request, code), _fantasy_state(game)
     person = next((p for p in g["people"] if p["n"] == n), None) if any(p["player"] == me for p in g["people"]) else None
-    team = person and s["locked"] and _fantasy.team_for(_fantasy.team_of(db, s["season"], person["player"]), s["locked"])
+    team = person and s["locked"] and _fantasy.team_for(_fantasy.team_of(db, s["season"], person["player"], game), s["locked"])
     if not team:
         raise HTTPException(status_code=404, detail="No team to show.")
     return {"nick": person["nick"], **_fantasy_with_points(team, s["locked"], s)}
 
 
 # The admin's side: who is in the game, where he plays and what he costs.
-def _fantasy_take_in():
-    """Everybody of the league whose profile says where he plays is in the game. Who was taken out of it stays out."""
-    known, words = {r["player_id"] for r in _fantasy.players(db).values()}, {word: pos for pos, word in _fantasy.WORDS.items()}
+def _fantasy_take_in(league: str):
+    """Everybody of the league whose profile says where he plays is in its game. Who was taken out of it stays out."""
+    known, words = {r["player_id"] for r in _fantasy.players(db, league).values()}, {word: pos for pos, word in _fantasy.WORDS.items()}
     new = [{"club": p["team_name"], "name": p["player_name"], "player_id": pid, "pos": words[p["position"]], "by_hand": 0, "inside": 1}
-           for pid, p in _pp.load_profiles().items() if p["league_short"] == _fantasy.LEAGUE and p["position"] in words and pid not in known]
+           for pid, p in _pp.load_profiles().items() if p["league_short"] == league and p["position"] in words and pid not in known]
     if new:
-        _fantasy.put(db, _fantasy_priced(new))
+        _fantasy.put(db, _fantasy_priced(new, league), league)
 
 
-def _fantasy_profile_saved(old: str, pid: str):
-    """Somebody's profile was corrected: the game takes over the name and the position."""
-    row, p = next((r for r in _fantasy.players(db).values() if r["player_id"] in (old, pid)), None), _pp.load_profiles().get(pid) or {}
+def _fantasy_profile_saved(old: str, pid: str, league: str):
+    """Somebody's profile was corrected: the league's game takes over the name and the position."""
+    row, p = next((r for r in _fantasy.players(db, league).values() if r["player_id"] in (old, pid)), None), _pp.load_profiles().get(pid) or {}
     pos = next((pos for pos, word in _fantasy.WORDS.items() if word == p.get("position")), "")
     if not row:
-        _fantasy_take_in()
+        _fantasy_take_in(league)
     elif p and (row["name"], row["player_id"], row["pos"]) != (p["player_name"], pid, pos or row["pos"]):
-        _fantasy.put(db, _fantasy_priced([{**row, "name": p["player_name"], "player_id": pid, "pos": pos or row["pos"]}]))
+        _fantasy.put(db, _fantasy_priced([{**row, "name": p["player_name"], "player_id": pid, "pos": pos or row["pos"]}], league), league)
 
 
-def _fantasy_missing() -> str:
-    """What the game still needs before it can open, "" when it can."""
-    clubs = _fantasy_clubs()
-    rows = [r for r in _fantasy.players(db).values() if r["inside"] and r["club"] in clubs]
+def _fantasy_missing(league: str) -> str:
+    """What a league's game still needs before it can open, "" when it can."""
+    clubs = _fantasy_clubs(league)
+    rows = [r for r in _fantasy.players(db, league).values() if r["inside"] and r["club"] in clubs]
     have, plays = collections.Counter(r["pos"] for r in rows), len({r["club"] for r in rows})
     short = [f"{least} {_fantasy.WORDS[pos].lower()}s (now {have[pos]})" for pos, least in _fantasy.ENOUGH.items() if have[pos] < least]
     short += [f"players of {_fantasy.ENOUGH_CLUBS} clubs (now {plays})"] if plays < _fantasy.ENOUGH_CLUBS else []
@@ -8983,23 +9008,27 @@ def _fantasy_missing() -> str:
 
 
 @app.get("/api/admin/fantasy")
-def admin_fantasy(x_admin_token: str = Header(default="")):
-    """How the game stands, and its clubs. The clubs of the league below can be prepared: two of them come up. `leaving`: the
-    last two of a season that is over, while its table still says who plays."""
+def admin_fantasy(x_admin_token: str = Header(default=""), game: str = Query(default=_fantasy.LEAGUE, max_length=4)):
+    """How a league's game stands, and its clubs. The clubs of the league below can be prepared: two of them come up.
+    `leaving`: the last two of a season that is over, while its table still says who plays."""
     _admin_only(x_admin_token)
-    _fantasy_take_in()
-    about, inside, table = _fantasy.about(db), _fantasy_clubs(), [r["team"] for r in _fantasy_table()]
-    count = collections.Counter(r["club"] for r in _fantasy.players(db).values() if r["inside"])
-    below = [r["team"] for b in cache["standings"].values() if b.get("short") == "SLM" for r in b.get("standings") or [] if r.get("team") and not r.get("is_placeholder")]
-    clubs = [*((c, _fantasy.LEAGUE) for c in table), *((c, "SLM") for c in dict.fromkeys([*(c for c in inside if c not in table), *below]))]
-    pos = collections.Counter(r["pos"] for r in _fantasy.players(db).values() if r["inside"] and r["club"] in inside)
-    season = about["season"] or _fantasy_season()
-    return {"open": about["open"], "season": season, "leaving": [c for c in table[-2:] if c in inside] if season > _year_of(_fantasy.LEAGUE) else [], "new_season": _fantasy_season() if about["season"] and about["season"] < _fantasy_season() else "",
-            "missing": _fantasy_missing(), "fans": len(_fantasy.teams(db, about["season"])), "players": {p: pos[p] for p in _fantasy.WORDS},
+    game = _fantasy_league(game)
+    _fantasy_take_in(game)
+    about, inside, table = _fantasy.about(db, game), _fantasy_clubs(game), [r["team"] for r in _fantasy_table(game)]
+    count = collections.Counter(r["club"] for r in _fantasy.players(db, game).values() if r["inside"])
+    lower = _FANTASY_BELOW.get(game, "")
+    below = [r["team"] for b in cache["standings"].values() if lower and b.get("short") == lower for r in b.get("standings") or [] if r.get("team") and not r.get("is_placeholder")]
+    clubs = [*((c, game) for c in table), *((c, lower or game) for c in dict.fromkeys([*(c for c in inside if c not in table), *below]))]
+    pos = collections.Counter(r["pos"] for r in _fantasy.players(db, game).values() if r["inside"] and r["club"] in inside)
+    season = about["season"] or _fantasy_season(game)
+    return {"game": game, "league": LEAGUES_BY_SHORT[game]["name"], "open": about["open"], "season": season, "leaving": [c for c in table[-2:] if c in inside] if season > _year_of(game) else [],
+            "new_season": _fantasy_season(game) if about["season"] and about["season"] < _fantasy_season(game) else "",
+            "missing": _fantasy_missing(game), "fans": len(_fantasy.teams(db, about["season"], game)), "players": {p: pos[p] for p in _fantasy.WORDS},
             "clubs": [{"club": c, "league": lg, "inside": c in inside, "players": count[c]} for c, lg in clubs]}
 
 
 class FantasyDecision(BaseModel):
+    game: str = Field(default=_fantasy.LEAGUE, max_length=4)  # the league whose game this is for
     open: Optional[bool] = None
     club: str = Field(default="", max_length=120)
     inside: bool = True
@@ -9008,30 +9037,34 @@ class FantasyDecision(BaseModel):
 
 @app.post("/api/admin/fantasy")
 def admin_change_fantasy(payload: FantasyDecision, x_admin_token: str = Header(default="")):
-    """Open or close the game, take a club in or out, or start the next season (everybody picks a new team, at new prices)."""
+    """Open or close a league's game, take a club in or out, or start the next season (everybody picks a new team, at new
+    prices)."""
     _admin_only(x_admin_token)
-    about = _fantasy.about(db)
+    game = _fantasy_league(payload.game)
+    about = _fantasy.about(db, game)
     if payload.club:  # kept only where the table does not say the same, so that a new season's table changes the clubs by itself
         others = {c: inside for c, inside in about["clubs"].items() if c != payload.club}
-        _fantasy.decide(db, clubs=others if payload.inside == any(r["team"] == payload.club for r in _fantasy_table()) else {**others, payload.club: payload.inside})
-    if payload.open and (missing := _fantasy_missing()):
+        _fantasy.decide(db, game, clubs=others if payload.inside == any(r["team"] == payload.club for r in _fantasy_table(game)) else {**others, payload.club: payload.inside})
+    if payload.open and (missing := _fantasy_missing(game)):
         raise HTTPException(status_code=400, detail=missing)
     if payload.open is not None:
-        _fantasy.decide(db, open=payload.open, season=about["season"] or _fantasy_season())
-    if payload.new_season and about["season"] < _fantasy_season():
-        _fantasy.decide(db, season=_fantasy_season(), clubs={c: True for c, inside in about["clubs"].items() if inside})
-        _fantasy.put(db, _fantasy_priced([{**r, "by_hand": 0} for r in _fantasy.players(db).values()]))
-    return admin_fantasy(x_admin_token)
+        _fantasy.decide(db, game, open=payload.open, season=about["season"] or _fantasy_season(game))
+    if payload.new_season and about["season"] < _fantasy_season(game):
+        _fantasy.decide(db, game, season=_fantasy_season(game), clubs={c: True for c, inside in about["clubs"].items() if inside})
+        _fantasy.put(db, _fantasy_priced([{**r, "by_hand": 0} for r in _fantasy.players(db, game).values()], game), game)
+    return admin_fantasy(x_admin_token, game)
 
 
 @app.get("/api/admin/fantasy/players")
-def admin_fantasy_players(club: str = Query(max_length=120), league: str = Query(default=_fantasy.LEAGUE, max_length=10), x_admin_token: str = Header(default="")):
+def admin_fantasy_players(club: str = Query(max_length=120), league: str = Query(default=_fantasy.LEAGUE, max_length=10), x_admin_token: str = Header(default=""),
+                          game: str = Query(default=_fantasy.LEAGUE, max_length=4)):
     """Everybody the app knows at a club, with what the game says of him. `listed`: the season KHU last named him for the club,
     when that is not this one; `now_at`: his new club, by KHU's lists; `keeper`: he kept goal for Kenya, by FIH's line-ups."""
     _admin_only(x_admin_token)
-    _fantasy_take_in()
+    game = _fantasy_league(game)
+    _fantasy_take_in(game)
     keepers = {p["khu"] for e in _kenya_events() for p in e.get("squad") or [] if p.get("gk") and p.get("khu")}
-    rows, recs, season = [r for r in _fantasy.players(db).values() if r["club"] == club], _player_records(), _year_of(league)
+    rows, recs, season = [r for r in _fantasy.players(db, game).values() if r["club"] == club], _player_records(), _year_of(league)
     pairs, others = _club_players(club, league, recs)
     out, seen_rows = [], set()
     for seen, mine in pairs + [(None, [r]) for r in others]:
@@ -9059,20 +9092,22 @@ class FantasyPlayer(BaseModel):
     price: Optional[float] = Field(default=None, ge=_fantasy.LEAST / 10, le=_fantasy.MOST / 10)  # in millions; None: as it is, or worked out
     new: bool = False               # on no list yet: he gets a profile, in this league
     league: str = Field(default=_fantasy.LEAGUE, max_length=10)
+    game: str = Field(default=_fantasy.LEAGUE, max_length=4)  # the league whose game this is for
 
 
 @app.post("/api/admin/fantasy/players")
 def admin_save_fantasy_player(payload: FantasyPlayer, x_admin_token: str = Header(default="")):
     """Put a player in the game, change his position or price, or take him out."""
     _admin_only(x_admin_token)
-    name, rows = " ".join(payload.name.split()), _fantasy.players(db)
+    game = _fantasy_league(payload.game)
+    name, rows = " ".join(payload.name.split()), _fantasy.players(db, game)
     row, pid = rows.get(payload.n) or next((r for r in rows.values() if payload.id and r["player_id"] == payload.id), None), payload.id
     if payload.pos not in ("", *_fantasy.WORDS) or not (row or payload.pos and (payload.new or re.fullmatch(r"[0-9a-f]{12}", pid))):
         raise HTTPException(status_code=422, detail="Choose a player and a position: GK, DEF, MID or FWD.")
     if payload.new:
         if payload.league not in LEAGUES_BY_SHORT:
             raise HTTPException(status_code=400, detail="Unknown league.")
-        if any(p["name"].lower() == name.lower() for p in admin_fantasy_players(payload.club, payload.league, x_admin_token)["players"]):
+        if any(p["name"].lower() == name.lower() for p in admin_fantasy_players(payload.club, payload.league, x_admin_token, game)["players"]):
             raise HTTPException(status_code=400, detail=f"{name} is in this club's list already.")
         pid = _pp.save_profile(payload.league, payload.club, name, None, _fantasy.WORDS[payload.pos], "", False, "", by="Admin")
         _plists.set_hidden(db, pid, False)
@@ -9081,7 +9116,7 @@ def admin_save_fantasy_player(payload: FantasyPlayer, x_admin_token: str = Heade
     row.update({"inside": 1, "pos": payload.pos} if payload.pos else {"inside": 0})
     if payload.price is not None:
         row.update(price=round(payload.price * 10), by_hand=1)
-    saved = _fantasy.put(db, _fantasy_priced([row]))[0]
+    saved = _fantasy.put(db, _fantasy_priced([row], game), game)[0]
     if payload.pos:
         _pp.set_position(saved["player_id"], _fantasy.WORDS[payload.pos])
     return _fantasy_shown(saved)
@@ -9121,9 +9156,10 @@ scheduler.add_job(_predictions_job, "interval", seconds=60, id="predictions", re
 
 
 def _games_with_friends_tidy():
-    today, season = _seo_today(), _fantasy.about(db)["season"]
+    today = _seo_today()
     _fantasy.tidy(db, today)
-    _pred.tidy(db, today, busy=set(_fantasy.teams(db, season)) if season else ())
+    busy = {fan for game in _fantasy.LEAGUES if (season := _fantasy.about(db, game)["season"]) for fan in _fantasy.teams(db, season, game)}
+    _pred.tidy(db, today, busy=busy)
 
 
 scheduler.add_job(_games_with_friends_tidy, "interval", hours=24, id="predictions_tidy", replace_existing=True, max_instances=1,
